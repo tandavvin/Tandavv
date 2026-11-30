@@ -188,7 +188,7 @@ export default function WebsiteOverview() {
   const handleVisitLive = () => {
     if (store?.slug) {
       window.open(
-        `/store/${store.slug}`,
+        `/s/${store.slug}`,
         "_blank",
         "noopener,noreferrer"
       );

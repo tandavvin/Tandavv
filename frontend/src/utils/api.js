@@ -2,7 +2,7 @@
 // src/utils/api.js
 
 export const API_ORIGIN = (
-    import.meta.env.CLIENT_KEY|| "http://localhost:5000"
+    import.meta.env.CLIENT_KEY|| "https://tandavv.onrender.com" || "http://localhost:5000"
 ).replace(/\/+$/, "");
 
 export const API_URL = `${API_ORIGIN}/api`;
