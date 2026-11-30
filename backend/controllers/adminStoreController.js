@@ -7,6 +7,7 @@ const StoreConfig = require("../models/StoreConfig");
 const User = require("../models/User");
 const Notification = require("../models/Notification");
 const sendEmail = require("../utils/sendEmail");
+const StoreDomain = require("../models/StoreDomain");
 
 const isValidId = (id) =>
     typeof id === "string" && mongoose.isValidObjectId(id);
@@ -484,6 +485,7 @@ const getAllStores = async (req, res) => {
     }
 };
 
+
 // ======================================
 // GET SINGLE STORE DETAILS
 // GET /api/admin/stores/:storeId
@@ -499,6 +501,7 @@ const getStoreDetails = async (req, res) => {
             });
         }
 
+        // Fetch store information and owner details
         const store = await StoreConfig.findById(storeId)
             .populate("userId", OWNER_FIELDS)
             .lean();
@@ -510,9 +513,18 @@ const getStoreDetails = async (req, res) => {
             });
         }
 
+        // Fetch all domains connected to this store
+        const domains = await StoreDomain.find({ storeId })
+            .select("-verificationTokenHash")
+            .sort({ isPrimary: -1, createdAt: -1 })
+            .lean();
+
         return res.status(200).json({
             success: true,
-            data: store,
+            data: {
+                ...store,
+                domains,
+            },
         });
     } catch (error) {
         console.error("Admin get store details error:", error);
@@ -523,6 +535,7 @@ const getStoreDetails = async (req, res) => {
         });
     }
 };
+
 
 // ======================================
 // UPDATE STORE INFORMATION

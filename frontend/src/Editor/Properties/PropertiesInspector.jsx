@@ -1,3 +1,5 @@
+// Editor/Properties/PropertiesInspector.jsx
+
 
 import { useEffect, useState } from "react";
 import {

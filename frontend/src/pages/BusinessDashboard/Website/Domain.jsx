@@ -1,3 +1,5 @@
+// pages/Website/Domain.jsx
+
 import { useState, useEffect } from "react";
 import ResourcePage from "../../../components/BusinessDashboard/ResourcePage";
 import { apiFetch } from "../../../utils/api";

@@ -1,3 +1,5 @@
+//Editor/Sidebar/SectionsTab.jsx
+
 import {
     Layers3,
     Plus,

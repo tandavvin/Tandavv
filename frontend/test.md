@@ -4,6 +4,8 @@ src/
 │
 ├── components/
 │   ├── RequireAuth.jsx
+|   |__ OrganizationSchema.jsx
+|   |__ SEO.jsx
 │   │
 │   └── BusinessDashboard/
 │       ├── DashboardLayout.jsx
@@ -16,6 +18,7 @@ src/
 │       |── ConfirmModal.jsx
 |       |__ ResourcePage.jsx
 |       |__ FormPage.jsx
+|       |__ ConfirmModal.jsx
 │
 ├── Editor/
 │   ├── TemplateEditor.jsx

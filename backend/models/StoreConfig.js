@@ -53,6 +53,14 @@ const storeConfigSchema = new Schema(
     // which starter template this store began from (informational)
     templateId: { type: String, default: "default" },
 
+    // ---- storefront subscription plan ----
+    plan: {
+      type: String,
+      enum: ["starter", "pro", "business_growth"],
+      default: "starter",
+      index: true,
+    },
+
     // ---- page sections (shape owned by the frontend editor) ----
     navbar: mixed(),
     hero: mixed(),
@@ -67,6 +75,12 @@ const storeConfigSchema = new Schema(
     sectionsOrder: { type: [sectionOrderSchema], default: [] },
     // settings of user-added sections, keyed by section id
     customSections: mixed(),
+
+    // ---- multi-page website support ----
+    pages: {
+      type: [Schema.Types.Mixed],
+      default: [],
+    },
   },
   { timestamps: true, minimize: false }
 );

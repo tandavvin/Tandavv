@@ -1,3 +1,5 @@
+//Editor/Sidebar/EditorSidebar.jsx
+
 import { useState } from "react";
 import {
     Plus,
@@ -6,6 +8,7 @@ import {
     Layers3,
     ChevronLeft,
     ChevronRight,
+    Settings,
     X,
 } from "lucide-react";
 
@@ -14,6 +17,7 @@ import SectionsTab from "./SectionsTab";
 import PagesTab from "./PagesTab";
 import LayersTab from "./LayersTab";
 import { getStoredUser } from "../../utils/api";
+import SettingsTab from "./SettingsTab";
 
 const ASIDE_NAV_ITEMS = [
     {
@@ -36,6 +40,11 @@ const ASIDE_NAV_ITEMS = [
         label: "Layers Tree",
         icon: Layers3,
     },
+    {
+        id: "settings",
+        label: "Settings",
+        icon: Settings,
+    },
 ];
 
 export default function EditorSidebar({
@@ -46,6 +55,11 @@ export default function EditorSidebar({
     setActiveSection,
     setSelectedElement,
     openAddModal,
+    selectedPageId,
+    onSelectPage,
+    onAddPage,
+    onRenamePage,
+    onDeletePage,
 }) {
     const [activePanel, setActivePanel] = useState("sections");
     const [isCollapsed, setIsCollapsed] = useState(false);
@@ -92,11 +106,10 @@ export default function EditorSidebar({
                                 title={item.label}
                                 aria-label={item.label}
                                 aria-pressed={isActive}
-                                className={`group relative flex h-10 w-10 items-center justify-center rounded-xl transition-all duration-200 cursor-pointer ${
-                                    isActive
-                                        ? "bg-orange-600 text-white shadow-md shadow-orange-600/20"
-                                        : "text-gray-500 hover:bg-orange-50 hover:text-orange-600"
-                                }`}
+                                className={`group relative flex h-10 w-10 items-center justify-center rounded-xl transition-all duration-200 cursor-pointer ${isActive
+                                    ? "bg-orange-600 text-white shadow-md shadow-orange-600/20"
+                                    : "text-gray-500 hover:bg-orange-50 hover:text-orange-600"
+                                    }`}
                             >
                                 <Icon
                                     size={19}
@@ -219,7 +232,14 @@ export default function EditorSidebar({
                         )}
 
                         {activePanel === "pages" && (
-                            <PagesTab />
+                            <PagesTab
+                                config={config}
+                                selectedPageId={selectedPageId}
+                                onSelectPage={onSelectPage}
+                                onAddPage={onAddPage}
+                                onRenamePage={onRenamePage}
+                                onDeletePage={onDeletePage}
+                            />
                         )}
 
                         {activePanel === "layers" && (
@@ -229,6 +249,14 @@ export default function EditorSidebar({
                                 onSelectSection={setActiveSection}
                             />
                         )}
+
+                        {activePanel === "settings" && (
+                            <SettingsTab
+                                config={config}
+                                setConfig={setConfig}
+                            />
+                        )}
+
                     </div>
                 </div>
             )}

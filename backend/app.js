@@ -1,21 +1,25 @@
 // app.js
-// Builds the Express app (no database connection, no listening)
 
-const express = require("express");
+
+// ---------- Environment variables ----------
 const dotenv = require("dotenv");
+dotenv.config({ quiet: true });
+
+// ---------- Core imports ----------
+const express = require("express");
 const cors = require("cors");
 const fs = require("fs");
 const passport = require("passport");
-const teamRoutes = require("./routes/teamRoutes");
 const cookieParser = require("cookie-parser");
+
+// ---------- Models and utilities ----------
+const StoreDomain = require("./models/StoreDomain");
+const { normalizeDomain } = require("./utils/domainUtils");
+
+// ---------- Routes ----------
+const teamRoutes = require("./routes/teamRoutes");
 const adminProductRoutes = require("./routes/adminProductRoutes");
-
-// Load environment variables first
-dotenv.config({ quiet: true });
-
-// Register Google authentication strategy
-require("./config/passport");
-
+const domainRoutes = require("./routes/domainRoutes");
 const configRoutes = require("./routes/configRoutes");
 const authRoutes = require("./routes/authRoutes");
 const publicRoutes = require("./routes/publicRoutes");
@@ -23,9 +27,14 @@ const uploadRoutes = require("./routes/uploadRoutes");
 const adminRoutes = require("./routes/adminRoutes");
 const notificationRoutes = require("./routes/notificationRoutes");
 
+// ---------- Controllers and middleware ----------
 const { UPLOAD_ROOT } = require("./controllers/uploadController");
 const { notFound, errorHandler } = require("./middleware/errorHandler");
 
+// ---------- Passport configuration ----------
+require("./config/passport");
+
+// ---------- Express app ----------
 const app = express();
 
 // ---------- Passport initialization ----------
@@ -45,29 +54,97 @@ app.use((req, res, next) => {
     next();
 });
 
-// ---------- CORS ----------
-const allowedOrigins = (
-    process.env.CLIENT_URL ||
-    "http://localhost:5173,http://127.0.0.1:5173"
-)
+// ---------- CORS configuration ----------
+
+const configuredOrigins = (process.env.CLIENT_URL || "")
     .split(",")
     .map((origin) => origin.trim().replace(/\/$/, ""))
     .filter(Boolean);
 
+const allowedOrigins = new Set([
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "https://tandavv.in",
+    "https://www.tandavv.in",
+    ...configuredOrigins,
+]);
+
 app.use(
     cors({
-        origin(origin, callback) {
-            if (!origin || allowedOrigins.includes(origin)) {
+        origin: async (origin, callback) => {
+            // Allow requests without an Origin header.
+            if (!origin) {
                 return callback(null, true);
             }
 
-            const error = new Error(
-                `Origin ${origin} is not allowed by CORS`
-            );
+            try {
+                const parsedOrigin = new URL(origin);
+                const normalizedOrigin = parsedOrigin.origin;
 
-            error.status = 403;
-            return callback(error);
+                // Allow configured platform origins.
+                if (allowedOrigins.has(normalizedOrigin)) {
+                    return callback(null, true);
+                }
+
+                // Production tenant domains must use HTTPS.
+                if (
+                    process.env.NODE_ENV === "production" &&
+                    parsedOrigin.protocol !== "https:"
+                ) {
+                    return callback(new Error("Origin not allowed by CORS"));
+                }
+
+                const hostname = normalizeDomain(parsedOrigin.hostname);
+
+                // Find the registered tenant domain.
+                const domainRecord = await StoreDomain.findOne({
+                    domain: hostname,
+                }).select(
+                    "status isVerified isRoutingReady domainType"
+                );
+
+                // Reject unregistered or disabled domains.
+                if (
+                    !domainRecord ||
+                    domainRecord.status === "disabled"
+                ) {
+                    return callback(new Error("Origin not allowed by CORS"));
+                }
+
+                // Production: require complete domain activation.
+                if (process.env.NODE_ENV === "production") {
+                    const isSubdomainReady =
+                        domainRecord.domainType === "subdomain";
+
+                    const isCustomDomainReady =
+                        domainRecord.domainType === "custom" &&
+                        domainRecord.isVerified === true;
+
+                    if (
+                        domainRecord.status !== "active" ||
+                        domainRecord.isRoutingReady !== true ||
+                        (!isSubdomainReady && !isCustomDomainReady)
+                    ) {
+                        return callback(new Error("Origin not allowed by CORS"));
+                    }
+
+                    return callback(null, true);
+                }
+
+                // Local development: allow only the registered test subdomain.
+                if (
+                    hostname === "myshop.tandavv.in" &&
+                    domainRecord.domainType === "subdomain"
+                ) {
+                    return callback(null, true);
+                }
+
+                return callback(new Error("Origin not allowed by CORS"));
+            } catch (error) {
+                return callback(new Error("Origin not allowed by CORS"));
+            }
         },
+
         credentials: true,
     })
 );
@@ -75,7 +152,7 @@ app.use(
 // ---------- Request cookies ----------
 app.use(cookieParser());
 
-// ... your other routes
+// ---------- Team routes ----------
 app.use("/api/team", teamRoutes);
 
 // ---------- Uploaded images ----------
@@ -95,7 +172,7 @@ app.use(
     })
 );
 
-// Upload routes must be mounted BEFORE express.json
+// Upload routes must be mounted BEFORE express.json.
 app.use("/api/upload", uploadRoutes);
 
 // ---------- Request body parser ----------
@@ -108,6 +185,7 @@ app.use("/api/public", publicRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/admin/products", adminProductRoutes);
+app.use("/api/domains", domainRoutes);
 
 // ---------- Health checks ----------
 app.get("/", (req, res) => {
@@ -126,4 +204,5 @@ app.get("/api/health", (req, res) => {
 app.use(notFound);
 app.use(errorHandler);
 
+// ---------- Export ----------
 module.exports = app;

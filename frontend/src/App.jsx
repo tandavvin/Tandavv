@@ -1,3 +1,4 @@
+//src/App.jsx
 
 import { Navigate, Route, Routes } from "react-router-dom";
 
@@ -19,6 +20,7 @@ import Overview from "./pages/BusinessDashboard/Overview";
 import WebsiteOverview from "./pages/BusinessDashboard/Website/WebsiteOverview";
 import Pages from "./pages/BusinessDashboard/Website/Pages";
 import Domain from "./pages/BusinessDashboard/Website/Domain";
+import DomainSettings from "./pages/BusinessDashboard/Website/DomainSettings";
 import ManagePages from "./pages/BusinessDashboard/Website/ManagePages";
 
 import Products from "./pages/BusinessDashboard/Products/Products";
@@ -66,8 +68,80 @@ import Users from "./admin/pages/Users";
 import ForgotPassword from "./pages/ForgetPassword";
 import Stores from "./admin/pages/Stores";
 import AdminProducts from "./admin/pages/Products";
+import DomainManagement from "./admin/pages/DomainManagement";
+
+
+
+
+
+//identify whether the visitor is on the main TANDAVV website or a tenant domain
+const PLATFORM_HOSTS = new Set(
+    (
+        import.meta.env.VITE_PLATFORM_HOSTS ||
+        "tandavv.in,www.tandavv.in,localhost,127.0.0.1"
+    )
+        .split(",")
+        .map((host) => host.trim().toLowerCase())
+        .filter(Boolean)
+);
+
+const RESERVED_SUBDOMAINS = new Set([
+    "www",
+    "api",
+    "admin",
+    "app",
+    "dashboard",
+    "mail",
+    "support",
+    "status",
+    "cdn",
+    "assets",
+    "static",
+]);
+
+function isPlatformHost(hostname) {
+    if (PLATFORM_HOSTS.has(hostname)) {
+        return true;
+    }
+
+    if (hostname.endsWith(".tandavv.in")) {
+        const subdomain = hostname.slice(
+            0,
+            -".tandavv.in".length
+        );
+
+        return RESERVED_SUBDOMAINS.has(subdomain);
+    }
+
+    return false;
+}
+
 
 export default function App() {
+
+    const hostname = window.location.hostname.toLowerCase();
+    const isMainWebsite = isPlatformHost(hostname);
+
+    // Tenant storefront routing
+    if (!isMainWebsite) {
+        return (
+            <Routes>
+                {/* Product details on customer domains */}
+                <Route
+                    path="/product/:productId"
+                    element={<PublicStore domainMode />}
+                />
+
+                {/* Store homepage and future nested pages */}
+                <Route
+                    path="*"
+                    element={<PublicStore domainMode />}
+                />
+            </Routes>
+        );
+    }
+
+
     return (
         <Routes>
 
@@ -84,7 +158,7 @@ export default function App() {
                 path="/templates/preview/:templateId"
                 element={<TemplatePreviewPage />}
             />
-            
+
             <Route
                 path="/templates/:templateId/preview"
                 element={<TemplatePreviewPage />}
@@ -110,36 +184,25 @@ export default function App() {
                     </RequireAuth>
                 }
             >
-                <Route
-                    index
-                    element={<Navigate to="dashboard" replace />}
-                />
+                <Route index element={<Navigate to="dashboard" replace />} />
 
                 <Route path="dashboard" element={<Dashboard />} />
 
-                {/* Sub Admin Management */}
                 <Route path="sub-admins" element={<SubAdminList />} />
 
-                <Route
-                    path="sub-admins/create"
-                    element={<SubAdminForm />}
-                />
+                <Route path="sub-admins/create" element={<SubAdminForm />} />
 
-                <Route
-                    path="sub-admins/view/:subAdminId"
-                    element={<SubAdminDetails />}
-                />
+                <Route path="sub-admins/view/:subAdminId" element={<SubAdminDetails />} />
 
-                <Route
-                    path="sub-admins/edit/:subAdminId"
-                    element={<SubAdminForm />}
-                />
+                <Route path="sub-admins/edit/:subAdminId" element={<SubAdminForm />} />
 
                 <Route path="permissions" element={<Permissions />} />
 
                 <Route path="users" element={<Users />} />
 
                 <Route path="stores" element={<Stores />} />
+
+                <Route path="domains" element={<DomainManagement />} />
 
                 <Route path="products" element={<AdminProducts />} />
 
@@ -160,6 +223,10 @@ export default function App() {
                 <Route path="website" element={<WebsiteOverview />} />
                 <Route path="website/pages" element={<Pages />} />
                 <Route path="website/domain" element={<Domain />} />
+                <Route
+                    path="website/domain/settings"
+                    element={<DomainSettings />}
+                />
                 <Route
                     path="website/manage-pages"
                     element={<ManagePages />}

@@ -253,8 +253,8 @@ const sendSignupOTP = async (req, res) => {
 
     await sendEmail({
       to: cleanEmail,
-      subject: "Verify your Tandav account",
-      text: `Your Tandav verification code is ${otp}. It expires in 5 minutes.`,
+      subject: "Verify your tandavv account",
+      text: `Your tandavv verification code is ${otp}. It expires in 5 minutes.`,
       attachments: [LOGO_ATTACHMENT],
       html: `
 <!DOCTYPE html>
@@ -263,7 +263,7 @@ const sendSignupOTP = async (req, res) => {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="color-scheme" content="light" />
-  <title>Verify your Tandav account</title>
+  <title>Verify your tandavv account</title>
 </head>
 <body style="margin:0; padding:0; background-color:#f3f4f6; font-family:Arial, Helvetica, sans-serif; color:#111827;">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#f3f4f6;">
@@ -280,7 +280,7 @@ const sendSignupOTP = async (req, res) => {
                   <td valign="middle" style="padding-right:12px;">
                     <img
                       src="cid:tandav-logo"
-                      alt="Tandav"
+                      alt="tandavv"
                       width="36"
                       height="36"
                       style="display:block; width:36px; height:36px; border:0; border-radius:8px; object-fit:contain;"
@@ -288,7 +288,7 @@ const sendSignupOTP = async (req, res) => {
                   </td>
                   <td valign="middle">
                     <span style="font-size:18px; line-height:24px; font-weight:700; letter-spacing:1px; color:#111827; text-transform:uppercase;">
-                      Tandav
+                      tandavv
                     </span>
                   </td>
                 </tr>
@@ -301,7 +301,7 @@ const sendSignupOTP = async (req, res) => {
                 Account verification
               </p>
               <h1 style="margin:0 0 12px; font-size:24px; line-height:32px; font-weight:700; color:#111827;">
-                Verify your Tandav account
+                Verify your tandavv account
               </h1>
               <p style="margin:0 0 24px; font-size:15px; line-height:24px; color:#4b5563;">
                 Enter the code below to complete your registration. This code expires in <strong style="color:#111827;">5 minutes</strong>.
@@ -323,7 +323,7 @@ const sendSignupOTP = async (req, res) => {
           <tr>
             <td style="padding:18px 32px; background-color:#f9fafb; border-top:1px solid #e5e7eb;">
               <p style="margin:0; font-size:12px; line-height:18px; color:#9ca3af; text-align:center;">
-                &copy; ${new Date().getFullYear()} Tandav. All rights reserved.
+                &copy; ${new Date().getFullYear()} tandavv. All rights reserved.
               </p>
             </td>
           </tr>
@@ -473,6 +473,7 @@ const loginUser = async (req, res) => {
         success: true,
         message: "Login successful",
         user: publicUser(user),
+        data: token,
       });
     }
 
@@ -556,8 +557,8 @@ const forgotPassword = async (req, res) => {
 
     await sendEmail({
       to: user.email,
-      subject: "Your Tandav password reset code",
-      text: `Your Tandav password reset code is ${otp}. It expires in 10 minutes. If you didn't request this code, you can ignore this email.`,
+      subject: "Your tandavv password reset code",
+      text: `Your tandavv password reset code is ${otp}. It expires in 10 minutes. If you didn't request this code, you can ignore this email.`,
       attachments: [LOGO_ATTACHMENT],
       html: `
 <!DOCTYPE html>
@@ -566,13 +567,13 @@ const forgotPassword = async (req, res) => {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="color-scheme" content="light" />
-  <title>Your Tandav password reset code</title>
+  <title>Your tandavv password reset code</title>
 </head>
 <body style="margin:0; padding:0; background-color:#f3f4f6; font-family:Arial, Helvetica, sans-serif; color:#111827;">
 
   <!-- Preheader text -->
   <div style="display:none; max-height:0; overflow:hidden; opacity:0; color:transparent;">
-    Your Tandav password reset code expires in 10 minutes.
+    Your tandavv password reset code expires in 10 minutes.
   </div>
 
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#f3f4f6;">
@@ -594,7 +595,7 @@ const forgotPassword = async (req, res) => {
                   <td valign="middle" style="padding-right:12px;">
                     <img
                       src="cid:tandav-logo"
-                      alt="Tandav"
+                      alt="tandavv"
                       width="36"
                       height="36"
                       style="display:block; width:36px; height:36px; border:0; border-radius:8px; object-fit:contain;"
@@ -602,7 +603,7 @@ const forgotPassword = async (req, res) => {
                   </td>
                   <td valign="middle">
                     <span style="font-size:18px; line-height:24px; font-weight:700; letter-spacing:1px; color:#111827; text-transform:uppercase;">
-                      Tandav
+                      tandavv
                     </span>
                   </td>
                 </tr>
@@ -622,7 +623,7 @@ const forgotPassword = async (req, res) => {
               </h1>
 
               <p style="margin:0 0 24px; font-size:15px; line-height:24px; color:#4b5563;">
-                Enter the code below to continue resetting your Tandav password. For your security, this code expires in <strong style="color:#111827;">10 minutes</strong>.
+                Enter the code below to continue resetting your tandavv password. For your security, this code expires in <strong style="color:#111827;">10 minutes</strong>.
               </p>
 
               <!-- Verification code -->
@@ -649,7 +650,7 @@ const forgotPassword = async (req, res) => {
                 This is an automated security email. Please don’t reply.
               </p>
               <p style="margin:6px 0 0; font-size:12px; line-height:18px; color:#9ca3af; text-align:center;">
-                &copy; ${new Date().getFullYear()} Tandav. All rights reserved.
+                &copy; ${new Date().getFullYear()} tandavv. All rights reserved.
               </p>
             </td>
           </tr>

@@ -95,12 +95,12 @@ const templates = [
 
 const faqs = [
   {
-    q: "Do I need any coding or technical skills to use Tandav?",
-    a: "Not at all! Tandav is built with a powerful visual drag-and-drop editor. You can design pages, add products, and customize themes with zero code.",
+    q: "Do I need any coding or technical skills to use Tandavv?",
+    a: "Not at all! Tandavv is built with a powerful visual drag-and-drop editor. You can design pages, add products, and customize themes with zero code.",
   },
   {
     q: "Can I use my own custom domain name?",
-    a: "Yes. Every store starts with a free subdomain (e.g., yourstore.tandav.com), but you can easily connect your own custom domain name anytime.",
+    a: "Yes. Every store starts with a free subdomain (e.g., yourstore.tandavv.in), but you can easily connect your own custom domain name anytime.",
   },
   {
     q: "How do I add and manage my store products?",
@@ -133,9 +133,9 @@ function EditorPreview() {
             ←
           </span>
           <div className="flex items-center gap-1.5 shrink-0">
-            <img src="/favicon-16x16.png" alt="Tandav" className="h-4 w-4 object-contain" />
+            <img src="/favicon-16x16.png" alt="Tandavv" className="h-4 w-4 object-contain" />
             <div className="leading-none">
-              <div className="text-[11px] font-bold text-slate-900">Tandav</div>
+              <div className="text-[11px] font-bold text-slate-900">Tandavv</div>
               <div className="text-[8px] font-semibold tracking-widest text-slate-400 uppercase">
                 Studio
               </div>
@@ -414,7 +414,7 @@ export default function LandingPage() {
       <OrganizationSchema />
       <SEO
         title="Website Builder for Your Business"
-        description="Build, customize, and launch your business website with TANDAVV. Choose professional templates and create your online presence with ease."
+        description="Build, customize, and launch your business website with Tandavv. Choose professional templates and create your online presence with ease."
         path="/"
       />
       <Navbar activeLink="home" />
@@ -430,7 +430,7 @@ export default function LandingPage() {
               <span className="block text-orange-600">Your Way.</span>
             </h1>
             <p className="max-w-xl text-base leading-8 text-slate-600 sm:text-lg">
-              Build, customize, and manage a professional business website with Tandav. Choose a design, personalize your storefront, and launch without writing code.
+              Build, customize, and manage a professional business website with Tandavv. Choose a design, personalize your storefront, and launch without writing code.
             </p>
             <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:items-center">
               <Link
@@ -462,7 +462,7 @@ export default function LandingPage() {
       {/* FEATURES */}
       <section id="features" className="mx-auto max-w-7xl px-5 py-16 sm:px-8 sm:py-20 lg:py-24">
         <div className="mx-auto mb-16 max-w-2xl space-y-3 text-center">
-          <h2 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Why Choose Tandav?</h2>
+          <h2 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Why Choose Tandavv?</h2>
           <p className="text-sm leading-7 text-slate-600 sm:text-base">Everything you need to build, customize and grow your online business — all in one place.</p>
         </div>
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
@@ -501,7 +501,7 @@ export default function LandingPage() {
         </div>
         <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-4">
           {[
-            { step: "01", title: "Create Your Account", desc: "Sign up on Tandav in seconds and set up your brand profile.", icon: "👤" },
+            { step: "01", title: "Create Your Account", desc: "Sign up on Tandavv in seconds and set up your brand profile.", icon: "👤" },
             { step: "02", title: "Pick a Pro Template", desc: "Choose from curated industry-specific storefront designs tailored to convert.", icon: "🎯" },
             { step: "03", title: "Customize & Add Products", desc: "Personalize text, images, and upload products using our easy visual builder.", icon: "✨" },
             { step: "04", title: "Launch & Grow", desc: "Publish your store instantly to a custom subdomain or your own domain name.", icon: "🚀" },
@@ -529,7 +529,7 @@ export default function LandingPage() {
               Everything you need to launch online
             </h2>
             <p className="mt-4 text-sm leading-7 text-slate-600 sm:text-base">
-              From your first storefront to managing products and publishing your website, Tandav keeps the process simple.
+              From your first storefront to managing products and publishing your website, Tandavv keeps the process simple.
             </p>
           </div>
 
@@ -560,7 +560,7 @@ export default function LandingPage() {
               Frequently Asked <span className="text-orange-600">Questions</span>
             </h2>
             <p className="text-sm leading-relaxed text-slate-600">
-              Everything you need to know about setting up your digital storefront, custom subdomains, and managing products with Tandav.
+              Everything you need to know about setting up your digital storefront, custom subdomains, and managing products with Tandavv.
             </p>
             <div className="pt-4">
               <div className="space-y-2 rounded-2xl border border-orange-100 bg-orange-50 p-5">

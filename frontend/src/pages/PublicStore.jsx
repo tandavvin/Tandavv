@@ -22,77 +22,138 @@ function upsertTag(selector, create) {
     return { el, created };
 }
 
-// Writes SEO details into <head> and restores them when leaving the page.
-function useSeo(config) {
+// Updates a head element and remembers its original state for cleanup.
+function updateHeadElement(selector, create, attribute, value, touched) {
+    const { el, created } = upsertTag(selector, create);
+    const previousValue = el.getAttribute(attribute);
+
+    if (value === null || value === undefined || value === "") {
+        el.removeAttribute(attribute);
+    } else {
+        el.setAttribute(attribute, value);
+    }
+
+    touched.push(() => {
+        if (created) {
+            el.remove();
+        } else if (previousValue === null) {
+            el.removeAttribute(attribute);
+        } else {
+            el.setAttribute(attribute, previousValue);
+        }
+    });
+}
+
+// Writes SEO details into the document head.
+function useSeo(config, isProductPage = false) {
     useEffect(() => {
         if (!config) return;
 
-        const { seo, storeName } = config;
+        const seo = config.seo || {};
+        const storeName = config.storeName || "Online Store";
         const previousTitle = document.title;
         const touched = [];
 
-        document.title = seo.title || storeName;
+        const pageTitle = seo.title?.trim() || storeName;
+        const socialTitle = seo.ogTitle?.trim() || pageTitle;
+        const description = seo.description?.trim() || "";
+        const socialDescription =
+            seo.ogDescription?.trim() || description;
 
-        const setMeta = (attr, key, content) => {
-            if (!content) return;
+        // Use the current published URL by default.
+        // A custom canonical URL can override it.
+        const currentUrl =
+            `${window.location.origin}${window.location.pathname}`;
 
-            const { el, created } = upsertTag(
-                `meta[${attr}="${key}"]`,
+        let canonicalUrl = currentUrl;
+
+        if (seo.canonicalUrl?.trim()) {
+            try {
+                canonicalUrl = new URL(
+                    seo.canonicalUrl.trim()
+                ).href;
+            } catch {
+                canonicalUrl = currentUrl;
+            }
+        }
+
+        document.title = pageTitle;
+
+        const setMeta = (attribute, key, content) => {
+            updateHeadElement(
+                `meta[${attribute}="${key}"]`,
                 () => {
-                    const m = document.createElement("meta");
-                    m.setAttribute(attr, key);
-                    return m;
-                }
-            );
-
-            const before = el.getAttribute("content");
-            el.setAttribute("content", content);
-
-            touched.push(() =>
-                created
-                    ? el.remove()
-                    : el.setAttribute("content", before ?? "")
+                    const meta = document.createElement("meta");
+                    meta.setAttribute(attribute, key);
+                    return meta;
+                },
+                "content",
+                content,
+                touched
             );
         };
 
-        setMeta("name", "description", seo.description);
-        setMeta("property", "og:title", seo.title || storeName);
-        setMeta("property", "og:description", seo.description);
-        setMeta("property", "og:image", seo.shareImage);
-        setMeta("property", "og:type", "website");
+        // Search engine metadata
+        setMeta("name", "description", description);
+        setMeta(
+            "name",
+            "robots",
+            seo.allowIndexing === false
+                ? "noindex,follow"
+                : "index,follow"
+        );
 
-        if (seo.favicon) {
-            const { el, created } = upsertTag(
+        // Open Graph metadata
+        setMeta("property", "og:title", socialTitle);
+        setMeta("property", "og:description", socialDescription);
+        setMeta("property", "og:image", seo.shareImage || "");
+        setMeta(
+            "property",
+            "og:type",
+            isProductPage ? "product" : "website"
+        );
+        setMeta("property", "og:url", canonicalUrl);
+        setMeta("property", "og:site_name", storeName);
+
+        // Canonical URL
+        updateHeadElement(
+            'link[rel="canonical"]',
+            () => {
+                const link = document.createElement("link");
+                link.rel = "canonical";
+                return link;
+            },
+            "href",
+            canonicalUrl,
+            touched
+        );
+
+        // Favicon: leave the existing favicon untouched when none is set.
+        if (seo.favicon?.trim()) {
+            updateHeadElement(
                 'link[rel="icon"]',
                 () => {
-                    const l = document.createElement("link");
-                    l.rel = "icon";
-                    return l;
-                }
-            );
-
-            const before = el.getAttribute("href");
-            el.setAttribute("href", seo.favicon);
-
-            touched.push(() =>
-                created
-                    ? el.remove()
-                    : el.setAttribute("href", before ?? "")
+                    const link = document.createElement("link");
+                    link.rel = "icon";
+                    return link;
+                },
+                "href",
+                seo.favicon.trim(),
+                touched
             );
         }
 
         return () => {
             document.title = previousTitle;
-            touched.forEach((undo) => undo());
+            touched.reverse().forEach((undo) => undo());
         };
-    }, [config]);
+    }, [config, isProductPage]);
 }
 
 function SuspendedStore() {
     return (
         <div className="flex min-h-screen items-center justify-center bg-gray-50 px-4">
             <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-8 text-center shadow-sm">
-
                 <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-orange-50">
                     <svg
                         xmlns="http://www.w3.org/2000/svg"
@@ -124,18 +185,18 @@ function SuspendedStore() {
                         We apologize for the inconvenience.
                     </p>
                 </div>
-
             </div>
         </div>
     );
 }
 
-
-function PublicStore() {
+function PublicStore({ domainMode = false }) {
     const { slug, productId } = useParams();
+    const hostname = window.location.hostname.toLowerCase();
+    const requestKey = domainMode ? hostname : slug;
 
     const [result, setResult] = useState({
-        slug: null,
+        key: null,
         config: null,
         notFound: false,
         suspended: false,
@@ -145,14 +206,18 @@ function PublicStore() {
     useEffect(() => {
         let cancelled = false;
 
-        apiFetch(`/public/${encodeURIComponent(slug)}`, {
+        const endpoint = domainMode
+            ? `/public/domain/resolve?domain=${encodeURIComponent(hostname)}`
+            : `/public/${encodeURIComponent(slug)}`;
+
+        apiFetch(endpoint, {
             auth: false,
         })
             .then((res) => {
                 if (cancelled) return;
 
                 setResult({
-                    slug,
+                    key: requestKey,
                     config: configFromDoc(res.data),
                     notFound: false,
                     suspended: false,
@@ -163,7 +228,7 @@ function PublicStore() {
                 if (cancelled) return;
 
                 setResult({
-                    slug,
+                    key: requestKey,
                     config: null,
                     notFound: err.status === 404,
                     suspended: err.code === "STORE_SUSPENDED",
@@ -174,11 +239,11 @@ function PublicStore() {
         return () => {
             cancelled = true;
         };
-    }, [slug]);
+    }, [domainMode, hostname, slug, requestKey]);
 
-    const current = result.slug === slug ? result : null;
+    const current = result.key === requestKey ? result : null;
 
-    useSeo(current?.config || null);
+    useSeo(current?.config || null, Boolean(productId));
 
     if (!current) {
         return (
@@ -205,7 +270,10 @@ function PublicStore() {
         return (
             <NotFound
                 title="Something went wrong"
-                text={current.error || "We could not load this store. Please try again later."}
+                text={
+                    current.error ||
+                    "We could not load this store. Please try again later."
+                }
             />
         );
     }
@@ -216,13 +284,11 @@ function PublicStore() {
             (item) => String(item._id) === String(productId)
         );
 
-        const availableProduct = product || null;
-
         return (
             <ProductDetails
-                product={availableProduct}
+                product={product || null}
                 storeName={current.config.storeName}
-                storeSlug={slug}
+                storeSlug={current.config.slug}
             />
         );
     }
@@ -231,10 +297,9 @@ function PublicStore() {
     return (
         <Storefront
             config={current.config}
-            storeSlug={slug}
+            storeSlug={current.config.slug}
         />
     );
 }
-
 
 export default PublicStore;

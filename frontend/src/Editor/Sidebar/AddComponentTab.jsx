@@ -1,3 +1,5 @@
+//Editor/Sidebar/AddComponentTab.jsx
+
 import { useState, useMemo } from "react";
 import {
     Heading1,

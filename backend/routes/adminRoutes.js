@@ -4,6 +4,13 @@ const express = require("express");
 const router = express.Router();
 
 const {
+    getAllDomains,
+    getDomainDetails,
+    activateDomain,
+    disableDomain,
+} = require("../controllers/adminDomainController");
+
+const {
     getAllUsers,
     getUserDetails,
     updateUser,
@@ -125,6 +132,26 @@ router.patch(
     requirePermission("Suspend Stores"),
     reactivateStore
 );
+
+
+// ==========================================
+// DOMAIN MANAGEMENT
+// SUPER ADMIN ONLY
+// ==========================================
+
+router.use("/domains", requireSuperAdmin);
+
+// Get all registered domains
+router.get("/domains", getAllDomains);
+
+// Get individual domain details
+router.get("/domains/:domainId", getDomainDetails);
+
+// Activate domain
+router.patch("/domains/:domainId/activate", activateDomain);
+
+// Disable domain
+router.patch("/domains/:domainId/disable", disableDomain);
 
 
 

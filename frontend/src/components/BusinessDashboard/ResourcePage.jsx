@@ -1,3 +1,5 @@
+// components/BusinessDashboard/ResourcePage.jsx
+
 import { useMemo, useState, useEffect, useRef } from "react";
 import {
   Search,

@@ -6,6 +6,7 @@ import {
     Users,
     ShieldCheck,
     Store,
+    Globe,
     PanelsTopLeft,
     Package,
     CreditCard,
@@ -115,6 +116,12 @@ const AdminSidebar = ({ onNavigate, onClose }) => {
                     icon: Store,
                     path: "/admin/stores",
                     visible: hasPermission("View Stores"),
+                },
+                {
+                    name: "Domain Management",
+                    icon: Globe,
+                    path: "/admin/domains",
+                    visible: isSuperAdmin,
                 },
                 {
                     name: "Templates",
@@ -251,10 +258,9 @@ const AdminSidebar = ({ onNavigate, onClose }) => {
                                         to={item.path}
                                         onClick={onNavigate}
                                         className={({ isActive }) =>
-                                            `w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition ${
-                                                isActive
-                                                    ? "bg-orange-50 text-orange-600"
-                                                    : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+                                            `w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition ${isActive
+                                                ? "bg-orange-50 text-orange-600"
+                                                : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
                                             }`
                                         }
                                     >

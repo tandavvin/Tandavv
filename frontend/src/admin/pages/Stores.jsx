@@ -16,11 +16,11 @@ import {
     X,
     Loader2,
     AlertCircle,
-    ExternalLink,
     CalendarDays,
     User,
     Mail,
     LayoutTemplate,
+    CircleAlert,
 } from "lucide-react";
 
 import { apiFetch, getStoredUser } from "../../utils/api";
@@ -64,10 +64,192 @@ function DetailItem({ label, value, icon: Icon }) {
 
             <div className="min-w-0">
                 <p className="text-xs text-gray-400">{label}</p>
+
                 <p className="text-sm font-medium text-gray-800 break-words mt-1">
                     {value || "Not available"}
                 </p>
             </div>
+        </div>
+    );
+}
+
+// ==========================================
+// DOMAIN STATUS BADGE
+// ==========================================
+function DomainStatusBadge({ status }) {
+    const styles = {
+        active: "bg-green-50 text-green-700",
+        pending: "bg-yellow-50 text-yellow-700",
+        disabled: "bg-gray-100 text-gray-600",
+        failed: "bg-red-50 text-red-700",
+    };
+
+    const normalizedStatus = (status || "pending").toLowerCase();
+
+    return (
+        <span
+            className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium ${
+                styles[normalizedStatus] || styles.pending
+            }`}
+        >
+            {normalizedStatus.charAt(0).toUpperCase() +
+                normalizedStatus.slice(1)}
+        </span>
+    );
+}
+
+// ==========================================
+// DOMAIN INFORMATION SECTION
+// ==========================================
+function DomainInformation({ domains }) {
+    const domainList = Array.isArray(domains) ? domains : [];
+
+    return (
+        <div className="mt-7">
+            <div className="flex items-center justify-between mb-2">
+                <h3 className="text-sm font-semibold text-gray-900">
+                    Domains
+                </h3>
+
+                <span className="text-xs text-gray-400">
+                    {domainList.length} domain(s)
+                </span>
+            </div>
+
+            {domainList.length > 0 ? (
+                <div className="space-y-3">
+                    {domainList.map((domain, index) => (
+                        <div
+                            key={domain._id || domain.domain || index}
+                            className="border border-gray-200 rounded-xl p-4"
+                        >
+                            {/* DOMAIN HEADER */}
+                            <div className="flex items-start justify-between gap-3">
+                                <div className="flex items-start gap-3 min-w-0">
+                                    <div className="w-9 h-9 rounded-lg bg-orange-50 flex items-center justify-center shrink-0">
+                                        <Globe
+                                            size={18}
+                                            className="text-orange-600"
+                                        />
+                                    </div>
+
+                                    <div className="min-w-0">
+                                        <p className="text-sm font-medium text-gray-900 break-all">
+                                            {domain.domain ||
+                                                "Unknown domain"}
+                                        </p>
+
+                                        <p className="text-xs text-gray-400 mt-1 capitalize">
+                                            {domain.domainType || "Domain"}
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <DomainStatusBadge
+                                    status={domain.status}
+                                />
+                            </div>
+
+                            {/* DOMAIN LABELS */}
+                            <div className="flex flex-wrap gap-2 mt-3">
+                                {domain.isPrimary && (
+                                    <span className="px-2 py-1 rounded-full text-xs font-medium bg-orange-50 text-orange-700">
+                                        Primary
+                                    </span>
+                                )}
+
+                                {domain.domainType === "custom" && (
+                                    <span className="px-2 py-1 rounded-full text-xs font-medium bg-purple-50 text-purple-700">
+                                        Custom Domain
+                                    </span>
+                                )}
+
+                                {domain.domainType === "subdomain" && (
+                                    <span className="px-2 py-1 rounded-full text-xs font-medium bg-blue-50 text-blue-700">
+                                        Platform Subdomain
+                                    </span>
+                                )}
+                            </div>
+
+                            {/* VERIFICATION AND ROUTING */}
+                            <div className="grid grid-cols-2 gap-3 mt-4 pt-3 border-t border-gray-100">
+                                <div>
+                                    <p className="text-xs text-gray-400 mb-1">
+                                        Verification
+                                    </p>
+
+                                    <div
+                                        className={`flex items-center gap-1.5 text-xs font-medium ${
+                                            domain.isVerified
+                                                ? "text-green-700"
+                                                : "text-yellow-700"
+                                        }`}
+                                    >
+                                        {domain.isVerified ? (
+                                            <CheckCircle size={14} />
+                                        ) : (
+                                            <CircleAlert size={14} />
+                                        )}
+
+                                        {domain.isVerified
+                                            ? "Verified"
+                                            : "Not Verified"}
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <p className="text-xs text-gray-400 mb-1">
+                                        Routing
+                                    </p>
+
+                                    <div
+                                        className={`flex items-center gap-1.5 text-xs font-medium ${
+                                            domain.isRoutingReady
+                                                ? "text-green-700"
+                                                : "text-yellow-700"
+                                        }`}
+                                    >
+                                        {domain.isRoutingReady ? (
+                                            <CheckCircle size={14} />
+                                        ) : (
+                                            <CircleAlert size={14} />
+                                        )}
+
+                                        {domain.isRoutingReady
+                                            ? "Ready"
+                                            : "Not Ready"}
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* CREATED DATE */}
+                            {domain.createdAt && (
+                                <p className="text-xs text-gray-400 mt-3">
+                                    Added:{" "}
+                                    {new Date(
+                                        domain.createdAt
+                                    ).toLocaleDateString()}
+                                </p>
+                            )}
+                        </div>
+                    ))}
+                </div>
+            ) : (
+                <div className="border border-dashed border-gray-300 rounded-xl p-6 text-center">
+                    <Globe
+                        size={25}
+                        className="text-gray-300 mx-auto"
+                    />
+
+                    <p className="text-sm font-medium text-gray-700 mt-2">
+                        No domains connected
+                    </p>
+
+                    <p className="text-xs text-gray-400 mt-1">
+                        This store does not have any registered domains yet.
+                    </p>
+                </div>
+            )}
         </div>
     );
 }
@@ -94,6 +276,7 @@ function Stores() {
     // STATES
     // ======================================
     const [stores, setStores] = useState([]);
+
     const [statistics, setStatistics] = useState({
         total: 0,
         active: 0,
@@ -251,7 +434,9 @@ function Stores() {
 
             setDrawerStore(response.data);
         } catch (err) {
-            setDrawerError(err.message || "Failed to fetch store details");
+            setDrawerError(
+                err.message || "Failed to fetch store details"
+            );
         } finally {
             setDrawerLoading(false);
         }
@@ -313,7 +498,9 @@ function Stores() {
 
             refreshStores();
         } catch (err) {
-            setDrawerError(err.message || "Failed to update store");
+            setDrawerError(
+                err.message || "Failed to update store"
+            );
         } finally {
             setSaving(false);
         }
@@ -432,7 +619,6 @@ function Stores() {
     // ======================================
     return (
         <div className="space-y-6">
-
             {/* PAGE HEADER */}
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                 <div>
@@ -519,7 +705,6 @@ function Stores() {
 
             {/* STORE TABLE CONTAINER */}
             <div className="bg-white border border-gray-200 rounded-xl">
-
                 {/* TABLE HEADER */}
                 <div className="p-5 border-b border-gray-200">
                     <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
@@ -543,7 +728,9 @@ function Stores() {
                             <input
                                 type="text"
                                 value={search}
-                                onChange={(e) => handleSearch(e.target.value)}
+                                onChange={(e) =>
+                                    handleSearch(e.target.value)
+                                }
                                 placeholder="Search stores or owners..."
                                 className="w-full pl-10 pr-3 py-2.5 text-sm border border-gray-200 rounded-lg outline-none focus:ring-2 focus:ring-orange-100 focus:border-orange-400"
                             />
@@ -554,7 +741,9 @@ function Stores() {
                     <div className="flex flex-col sm:flex-row gap-3 mt-4">
                         <select
                             value={statusFilter}
-                            onChange={(e) => handleStatusFilter(e.target.value)}
+                            onChange={(e) =>
+                                handleStatusFilter(e.target.value)
+                            }
                             className="px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-orange-400"
                         >
                             <option value="all">All Statuses</option>
@@ -612,10 +801,12 @@ function Stores() {
                         </thead>
 
                         <tbody className="divide-y divide-gray-100">
-
                             {loading ? (
                                 <tr>
-                                    <td colSpan="7" className="py-16 text-center">
+                                    <td
+                                        colSpan="7"
+                                        className="py-16 text-center"
+                                    >
                                         <Loader2
                                             size={28}
                                             className="animate-spin text-orange-500 mx-auto"
@@ -628,7 +819,10 @@ function Stores() {
                                 </tr>
                             ) : stores.length === 0 ? (
                                 <tr>
-                                    <td colSpan="7" className="py-16 text-center">
+                                    <td
+                                        colSpan="7"
+                                        className="py-16 text-center"
+                                    >
                                         <Store
                                             size={35}
                                             className="text-gray-300 mx-auto"
@@ -676,7 +870,7 @@ function Stores() {
 
                                                         <p className="text-xs text-gray-400 truncate max-w-48 mt-1">
                                                             {store.slug
-                                                                ? `${store.slug}`
+                                                                ? store.slug
                                                                 : "No store address"}
                                                         </p>
                                                     </div>
@@ -697,7 +891,8 @@ function Stores() {
                                             {/* TEMPLATE */}
                                             <td className="px-5 py-4">
                                                 <span className="text-sm text-gray-600 capitalize">
-                                                    {store.templateId || "default"}
+                                                    {store.templateId ||
+                                                        "default"}
                                                 </span>
                                             </td>
 
@@ -765,7 +960,6 @@ function Stores() {
                                                         {openMenu ===
                                                             store._id && (
                                                             <div className="absolute right-0 top-10 z-20 w-48 bg-white border border-gray-200 rounded-lg shadow-lg py-1 text-left">
-
                                                                 {canViewStores && (
                                                                     <button
                                                                         onClick={() =>
@@ -865,7 +1059,8 @@ function Stores() {
                         </button>
 
                         <span className="text-xs text-gray-500 px-2">
-                            Page {page} of {Math.max(1, pagination.totalPages)}
+                            Page {page} of{" "}
+                            {Math.max(1, pagination.totalPages)}
                         </span>
 
                         <button
@@ -886,14 +1081,12 @@ function Stores() {
             ====================================== */}
             {drawerOpen && (
                 <div className="fixed inset-0 z-50 flex justify-end">
-
                     <div
                         className="absolute inset-0 bg-black/40"
                         onClick={closeDrawer}
                     />
 
                     <div className="relative w-full max-w-xl bg-white h-full overflow-y-auto shadow-xl">
-
                         {/* DRAWER HEADER */}
                         <div className="sticky top-0 z-10 bg-white border-b border-gray-200 px-6 py-5 flex items-center justify-between">
                             <div>
@@ -918,7 +1111,6 @@ function Stores() {
 
                         {/* DRAWER CONTENT */}
                         <div className="p-6">
-
                             {drawerLoading ? (
                                 <div className="py-20 text-center">
                                     <Loader2
@@ -934,306 +1126,346 @@ function Stores() {
                                 <div className="p-4 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
                                     {drawerError}
                                 </div>
-                            ) : drawerStore && (
-                                <>
-                                    {/* EDIT FORM */}
-                                    {isEditing ? (
-                                        <form
-                                            onSubmit={handleSaveStore}
-                                            className="space-y-5"
-                                        >
-                                            <div>
-                                                <label className="block text-sm font-medium text-gray-700 mb-2">
-                                                    Store Name
-                                                </label>
+                            ) : (
+                                drawerStore && (
+                                    <>
+                                        {/* EDIT FORM */}
+                                        {isEditing ? (
+                                            <form
+                                                onSubmit={handleSaveStore}
+                                                className="space-y-5"
+                                            >
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                                                        Store Name
+                                                    </label>
 
-                                                <input
-                                                    type="text"
-                                                    name="storeName"
-                                                    value={editForm.storeName}
-                                                    onChange={handleEditChange}
-                                                    maxLength={80}
-                                                    required
-                                                    className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
-                                                />
-                                            </div>
-
-                                            <div>
-                                                <label className="block text-sm font-medium text-gray-700 mb-2">
-                                                    Store Email
-                                                </label>
-
-                                                <input
-                                                    type="email"
-                                                    name="storeEmail"
-                                                    value={editForm.storeEmail}
-                                                    onChange={handleEditChange}
-                                                    className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
-                                                />
-                                            </div>
-
-                                            <div>
-                                                <label className="block text-sm font-medium text-gray-700 mb-2">
-                                                    Template ID
-                                                </label>
-
-                                                <input
-                                                    type="text"
-                                                    name="templateId"
-                                                    value={editForm.templateId}
-                                                    onChange={handleEditChange}
-                                                    maxLength={40}
-                                                    required
-                                                    className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
-                                                />
-                                            </div>
-
-                                            <div className="flex gap-3 pt-3">
-                                                <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                        setIsEditing(false)
-                                                    }
-                                                    className="flex-1 px-4 py-2.5 border border-gray-200 rounded-lg text-sm font-medium hover:bg-gray-50"
-                                                >
-                                                    Cancel
-                                                </button>
-
-                                                <button
-                                                    type="submit"
-                                                    disabled={saving}
-                                                    className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-orange-600 text-white rounded-lg text-sm font-medium hover:bg-orange-700 disabled:opacity-60"
-                                                >
-                                                    {saving && (
-                                                        <Loader2
-                                                            size={16}
-                                                            className="animate-spin"
-                                                        />
-                                                    )}
-
-                                                    {saving
-                                                        ? "Saving..."
-                                                        : "Save Changes"}
-                                                </button>
-                                            </div>
-                                        </form>
-                                    ) : (
-                                        <>
-                                            {/* STORE PROFILE */}
-                                            <div className="flex items-center gap-4 p-4 bg-gray-50 rounded-xl">
-                                                <div className="w-14 h-14 rounded-xl bg-orange-100 flex items-center justify-center">
-                                                    <Store
-                                                        size={26}
-                                                        className="text-orange-600"
+                                                    <input
+                                                        type="text"
+                                                        name="storeName"
+                                                        value={
+                                                            editForm.storeName
+                                                        }
+                                                        onChange={
+                                                            handleEditChange
+                                                        }
+                                                        maxLength={80}
+                                                        required
+                                                        className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
                                                     />
                                                 </div>
 
-                                                <div className="min-w-0">
-                                                    <h3 className="font-semibold text-gray-900">
-                                                        {drawerStore.storeName}
-                                                    </h3>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                                                        Store Email
+                                                    </label>
 
-                                                    <p className="text-xs text-gray-500 mt-1">
-                                                        {drawerStore.slug ||
-                                                            "No store address"}
-                                                    </p>
+                                                    <input
+                                                        type="email"
+                                                        name="storeEmail"
+                                                        value={
+                                                            editForm.storeEmail
+                                                        }
+                                                        onChange={
+                                                            handleEditChange
+                                                        }
+                                                        className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                                                    />
+                                                </div>
 
-                                                    <div className="flex flex-wrap gap-2 mt-2">
-                                                        <span
-                                                            className={`px-2 py-1 rounded-full text-xs font-medium ${
-                                                                drawerStore.status ===
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                                                        Template ID
+                                                    </label>
+
+                                                    <input
+                                                        type="text"
+                                                        name="templateId"
+                                                        value={
+                                                            editForm.templateId
+                                                        }
+                                                        onChange={
+                                                            handleEditChange
+                                                        }
+                                                        maxLength={40}
+                                                        required
+                                                        className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                                                    />
+                                                </div>
+
+                                                <div className="flex gap-3 pt-3">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setIsEditing(false)
+                                                        }
+                                                        className="flex-1 px-4 py-2.5 border border-gray-200 rounded-lg text-sm font-medium hover:bg-gray-50"
+                                                    >
+                                                        Cancel
+                                                    </button>
+
+                                                    <button
+                                                        type="submit"
+                                                        disabled={saving}
+                                                        className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-orange-600 text-white rounded-lg text-sm font-medium hover:bg-orange-700 disabled:opacity-60"
+                                                    >
+                                                        {saving && (
+                                                            <Loader2
+                                                                size={16}
+                                                                className="animate-spin"
+                                                            />
+                                                        )}
+
+                                                        {saving
+                                                            ? "Saving..."
+                                                            : "Save Changes"}
+                                                    </button>
+                                                </div>
+                                            </form>
+                                        ) : (
+                                            <>
+                                                {/* STORE PROFILE */}
+                                                <div className="flex items-center gap-4 p-4 bg-gray-50 rounded-xl">
+                                                    <div className="w-14 h-14 rounded-xl bg-orange-100 flex items-center justify-center">
+                                                        <Store
+                                                            size={26}
+                                                            className="text-orange-600"
+                                                        />
+                                                    </div>
+
+                                                    <div className="min-w-0">
+                                                        <h3 className="font-semibold text-gray-900">
+                                                            {drawerStore.storeName}
+                                                        </h3>
+
+                                                        <p className="text-xs text-gray-500 mt-1">
+                                                            {drawerStore.slug ||
+                                                                "No store address"}
+                                                        </p>
+
+                                                        <div className="flex flex-wrap gap-2 mt-2">
+                                                            <span
+                                                                className={`px-2 py-1 rounded-full text-xs font-medium ${
+                                                                    drawerStore.status ===
+                                                                    "suspended"
+                                                                        ? "bg-red-50 text-red-700"
+                                                                        : "bg-green-50 text-green-700"
+                                                                }`}
+                                                            >
+                                                                {drawerStore.status ===
                                                                 "suspended"
-                                                                    ? "bg-red-50 text-red-700"
-                                                                    : "bg-green-50 text-green-700"
-                                                            }`}
-                                                        >
-                                                            {drawerStore.status ===
-                                                            "suspended"
-                                                                ? "Suspended"
-                                                                : "Active"}
-                                                        </span>
+                                                                    ? "Suspended"
+                                                                    : "Active"}
+                                                            </span>
 
-                                                        <span
-                                                            className={`px-2 py-1 rounded-full text-xs font-medium ${
-                                                                drawerStore.published
-                                                                    ? "bg-blue-50 text-blue-700"
-                                                                    : "bg-gray-200 text-gray-600"
-                                                            }`}
-                                                        >
-                                                            {drawerStore.published
-                                                                ? "Published"
-                                                                : "Unpublished"}
-                                                        </span>
+                                                            <span
+                                                                className={`px-2 py-1 rounded-full text-xs font-medium ${
+                                                                    drawerStore.published
+                                                                        ? "bg-blue-50 text-blue-700"
+                                                                        : "bg-gray-200 text-gray-600"
+                                                                }`}
+                                                            >
+                                                                {drawerStore.published
+                                                                    ? "Published"
+                                                                    : "Unpublished"}
+                                                            </span>
+                                                        </div>
                                                     </div>
                                                 </div>
-                                            </div>
 
-                                            {/* STORE INFORMATION */}
-                                            <div className="mt-7">
-                                                <h3 className="text-sm font-semibold text-gray-900 mb-2">
-                                                    Store Information
-                                                </h3>
-
-                                                <div className="border border-gray-200 rounded-xl px-4">
-                                                    <DetailItem
-                                                        label="Store Name"
-                                                        value={drawerStore.storeName}
-                                                        icon={Store}
-                                                    />
-
-                                                    <DetailItem
-                                                        label="Store Email"
-                                                        value={drawerStore.storeEmail}
-                                                        icon={Mail}
-                                                    />
-
-                                                    <DetailItem
-                                                        label="Store Slug"
-                                                        value={drawerStore.slug}
-                                                        icon={Globe}
-                                                    />
-
-                                                    <DetailItem
-                                                        label="Template"
-                                                        value={drawerStore.templateId}
-                                                        icon={LayoutTemplate}
-                                                    />
-
-                                                    <DetailItem
-                                                        label="Created At"
-                                                        value={
-                                                            drawerStore.createdAt
-                                                                ? new Date(
-                                                                      drawerStore.createdAt
-                                                                  ).toLocaleString()
-                                                                : "Not available"
-                                                        }
-                                                        icon={CalendarDays}
-                                                    />
-                                                </div>
-                                            </div>
-
-                                            {/* OWNER INFORMATION */}
-                                            <div className="mt-7">
-                                                <h3 className="text-sm font-semibold text-gray-900 mb-2">
-                                                    Store Owner
-                                                </h3>
-
-                                                <div className="border border-gray-200 rounded-xl px-4">
-                                                    <DetailItem
-                                                        label="Owner Name"
-                                                        value={drawerStore.userId?.name}
-                                                        icon={User}
-                                                    />
-
-                                                    <DetailItem
-                                                        label="Username"
-                                                        value={drawerStore.userId?.username}
-                                                    />
-
-                                                    <DetailItem
-                                                        label="Email"
-                                                        value={drawerStore.userId?.email}
-                                                        icon={Mail}
-                                                    />
-
-                                                    <DetailItem
-                                                        label="Owner Account Status"
-                                                        value={drawerStore.userId?.status}
-                                                    />
-                                                </div>
-                                            </div>
-
-                                            {/* SUSPENSION INFORMATION */}
-                                            {drawerStore.status ===
-                                                "suspended" && (
-                                                <div className="mt-7 p-4 bg-red-50 border border-red-100 rounded-xl">
-                                                    <h3 className="text-sm font-semibold text-red-800">
-                                                        Suspension Information
+                                                {/* STORE INFORMATION */}
+                                                <div className="mt-7">
+                                                    <h3 className="text-sm font-semibold text-gray-900 mb-2">
+                                                        Store Information
                                                     </h3>
 
-                                                    <p className="text-xs text-red-700 mt-2">
-                                                        Reason:{" "}
-                                                        {drawerStore.suspensionReason ||
-                                                            "No reason provided"}
-                                                    </p>
+                                                    <div className="border border-gray-200 rounded-xl px-4">
+                                                        <DetailItem
+                                                            label="Store Name"
+                                                            value={
+                                                                drawerStore.storeName
+                                                            }
+                                                            icon={Store}
+                                                        />
 
-                                                    <p className="text-xs text-red-700 mt-2">
-                                                        Suspended At:{" "}
-                                                        {drawerStore.suspendedAt
-                                                            ? new Date(
-                                                                  drawerStore.suspendedAt
-                                                              ).toLocaleString()
-                                                            : "Not available"}
-                                                    </p>
+                                                        <DetailItem
+                                                            label="Store Email"
+                                                            value={
+                                                                drawerStore.storeEmail
+                                                            }
+                                                            icon={Mail}
+                                                        />
+
+                                                        <DetailItem
+                                                            label="Store Slug"
+                                                            value={
+                                                                drawerStore.slug
+                                                            }
+                                                            icon={Globe}
+                                                        />
+
+                                                        <DetailItem
+                                                            label="Template"
+                                                            value={
+                                                                drawerStore.templateId
+                                                            }
+                                                            icon={LayoutTemplate}
+                                                        />
+
+                                                        <DetailItem
+                                                            label="Created At"
+                                                            value={
+                                                                drawerStore.createdAt
+                                                                    ? new Date(
+                                                                          drawerStore.createdAt
+                                                                      ).toLocaleString()
+                                                                    : "Not available"
+                                                            }
+                                                            icon={CalendarDays}
+                                                        />
+                                                    </div>
                                                 </div>
-                                            )}
 
-                                            {/* DRAWER ACTIONS */}
-                                            <div className="flex flex-wrap gap-3 mt-7 pt-5 border-t border-gray-200">
-                                                {canEditStores && (
-                                                    <button
-                                                        onClick={() => {
-                                                            setEditForm({
-                                                                storeName:
-                                                                    drawerStore.storeName ||
-                                                                    "",
-                                                                storeEmail:
-                                                                    drawerStore.storeEmail ||
-                                                                    "",
-                                                                templateId:
-                                                                    drawerStore.templateId ||
-                                                                    "default",
-                                                            });
+                                                {/* DOMAIN INFORMATION */}
+                                                <DomainInformation
+                                                    domains={
+                                                        drawerStore.domains
+                                                    }
+                                                />
 
-                                                            setIsEditing(true);
-                                                        }}
-                                                        className="flex items-center justify-center gap-2 px-4 py-2.5 bg-orange-600 text-white rounded-lg text-sm font-medium hover:bg-orange-700"
-                                                    >
-                                                        <Pencil size={16} />
-                                                        Edit Store
-                                                    </button>
+                                                {/* OWNER INFORMATION */}
+                                                <div className="mt-7">
+                                                    <h3 className="text-sm font-semibold text-gray-900 mb-2">
+                                                        Store Owner
+                                                    </h3>
+
+                                                    <div className="border border-gray-200 rounded-xl px-4">
+                                                        <DetailItem
+                                                            label="Owner Name"
+                                                            value={
+                                                                drawerStore.userId?.name
+                                                            }
+                                                            icon={User}
+                                                        />
+
+                                                        <DetailItem
+                                                            label="Username"
+                                                            value={
+                                                                drawerStore.userId?.username
+                                                            }
+                                                        />
+
+                                                        <DetailItem
+                                                            label="Email"
+                                                            value={
+                                                                drawerStore.userId?.email
+                                                            }
+                                                            icon={Mail}
+                                                        />
+
+                                                        <DetailItem
+                                                            label="Owner Account Status"
+                                                            value={
+                                                                drawerStore.userId?.status
+                                                            }
+                                                        />
+                                                    </div>
+                                                </div>
+
+                                                {/* SUSPENSION INFORMATION */}
+                                                {drawerStore.status ===
+                                                    "suspended" && (
+                                                    <div className="mt-7 p-4 bg-red-50 border border-red-100 rounded-xl">
+                                                        <h3 className="text-sm font-semibold text-red-800">
+                                                            Suspension
+                                                            Information
+                                                        </h3>
+
+                                                        <p className="text-xs text-red-700 mt-2">
+                                                            Reason:{" "}
+                                                            {drawerStore.suspensionReason ||
+                                                                "No reason provided"}
+                                                        </p>
+
+                                                        <p className="text-xs text-red-700 mt-2">
+                                                            Suspended At:{" "}
+                                                            {drawerStore.suspendedAt
+                                                                ? new Date(
+                                                                      drawerStore.suspendedAt
+                                                                  ).toLocaleString()
+                                                                : "Not available"}
+                                                        </p>
+                                                    </div>
                                                 )}
 
-                                                {canSuspendStores &&
-                                                    (drawerStore.status ===
-                                                    "suspended" ? (
-                                                        <button
-                                                            onClick={() =>
-                                                                handleReactivateStore(
-                                                                    drawerStore
-                                                                )
-                                                            }
-                                                            disabled={
-                                                                processingAction
-                                                            }
-                                                            className="flex items-center justify-center gap-2 px-4 py-2.5 border border-green-200 text-green-700 rounded-lg text-sm font-medium hover:bg-green-50 disabled:opacity-50"
-                                                        >
-                                                            <RefreshCw
-                                                                size={16}
-                                                            />
-                                                            Reactivate Store
-                                                        </button>
-                                                    ) : (
+                                                {/* DRAWER ACTIONS */}
+                                                <div className="flex flex-wrap gap-3 mt-7 pt-5 border-t border-gray-200">
+                                                    {canEditStores && (
                                                         <button
                                                             onClick={() => {
-                                                                setSuspendingStore(
-                                                                    drawerStore
-                                                                );
-                                                                setDrawerOpen(
-                                                                    false
+                                                                setEditForm({
+                                                                    storeName:
+                                                                        drawerStore.storeName ||
+                                                                        "",
+                                                                    storeEmail:
+                                                                        drawerStore.storeEmail ||
+                                                                        "",
+                                                                    templateId:
+                                                                        drawerStore.templateId ||
+                                                                        "default",
+                                                                });
+
+                                                                setIsEditing(
+                                                                    true
                                                                 );
                                                             }}
-                                                            className="flex items-center justify-center gap-2 px-4 py-2.5 border border-red-200 text-red-600 rounded-lg text-sm font-medium hover:bg-red-50"
+                                                            className="flex items-center justify-center gap-2 px-4 py-2.5 bg-orange-600 text-white rounded-lg text-sm font-medium hover:bg-orange-700"
                                                         >
-                                                            <Ban size={16} />
-                                                            Suspend Store
+                                                            <Pencil size={16} />
+                                                            Edit Store
                                                         </button>
-                                                    ))}
-                                            </div>
-                                        </>
-                                    )}
-                                </>
+                                                    )}
+
+                                                    {canSuspendStores &&
+                                                        (drawerStore.status ===
+                                                        "suspended" ? (
+                                                            <button
+                                                                onClick={() =>
+                                                                    handleReactivateStore(
+                                                                        drawerStore
+                                                                    )
+                                                                }
+                                                                disabled={
+                                                                    processingAction
+                                                                }
+                                                                className="flex items-center justify-center gap-2 px-4 py-2.5 border border-green-200 text-green-700 rounded-lg text-sm font-medium hover:bg-green-50 disabled:opacity-50"
+                                                            >
+                                                                <RefreshCw
+                                                                    size={16}
+                                                                />
+                                                                Reactivate Store
+                                                            </button>
+                                                        ) : (
+                                                            <button
+                                                                onClick={() => {
+                                                                    setSuspendingStore(
+                                                                        drawerStore
+                                                                    );
+                                                                    setDrawerOpen(
+                                                                        false
+                                                                    );
+                                                                }}
+                                                                className="flex items-center justify-center gap-2 px-4 py-2.5 border border-red-200 text-red-600 rounded-lg text-sm font-medium hover:bg-red-50"
+                                                            >
+                                                                <Ban size={16} />
+                                                                Suspend Store
+                                                            </button>
+                                                        ))}
+                                                </div>
+                                            </>
+                                        )}
+                                    </>
+                                )
                             )}
                         </div>
                     </div>
@@ -1258,7 +1490,10 @@ function Stores() {
                     <div className="relative w-full max-w-md bg-white rounded-xl shadow-xl p-6">
                         <div className="flex items-center justify-between">
                             <div className="w-11 h-11 bg-red-50 rounded-full flex items-center justify-center">
-                                <Ban size={21} className="text-red-600" />
+                                <Ban
+                                    size={21}
+                                    className="text-red-600"
+                                />
                             </div>
 
                             <button

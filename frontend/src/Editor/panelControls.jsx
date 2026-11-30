@@ -1,3 +1,5 @@
+// Editor/panelControls.jsx
+
 import { useRef, useState } from "react";
 import { deleteUpload, listUploads, uploadImageFile } from "../utils/api";
 
