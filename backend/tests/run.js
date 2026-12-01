@@ -215,6 +215,60 @@ const { db, users, validationError } = installFakeDb();
     r = res(); await upload.deleteImage({ user: userA, params: { name: "../../etc/passwd" } }, r); assert.equal(r.code, 400);
   });
 
+  // ========== email ==========
+  await test("sendEmail uses API_KEY_RESEND, converts local cid attachments, and surfaces Resend errors", async () => {
+    const sendEmail = require("../utils/sendEmail");
+    const { Resend } = require("resend");
+    const EmailsProto = Object.getPrototypeOf(new Resend("re_dummy").emails);
+    const origSend = EmailsProto.send;
+    const prevKey = process.env.API_KEY_RESEND;
+    const prevFrom = process.env.RESEND_FROM;
+
+    try {
+      delete process.env.API_KEY_RESEND;
+      await assert.rejects(() => sendEmail({ to: "a@example.com", subject: "Hi", text: "Hello" }), /API_KEY_RESEND/);
+
+      process.env.API_KEY_RESEND = "re_test_key";
+      process.env.RESEND_FROM = "noreply@tandavv.in";
+
+      let captured = null;
+      EmailsProto.send = async (payload) => {
+        captured = payload;
+        return { data: { id: "email_123" }, error: null };
+      };
+
+      const logoPath = path.join(__dirname, "..", "public", "logo.png");
+      const result = await sendEmail({
+        to: "user@example.com",
+        subject: "Verify",
+        text: "Code 123456",
+        html: "<img src='cid:tandav-logo' />",
+        attachments: [{ filename: "logo.png", path: logoPath, cid: "tandav-logo" }],
+      });
+
+      assert.equal(result.id, "email_123");
+      assert.equal(captured.from, "Tandav Support <noreply@tandavv.in>");
+      assert.equal(captured.to, "user@example.com");
+      assert.equal(captured.attachments.length, 1);
+      assert.ok(Buffer.isBuffer(captured.attachments[0].content));
+      assert.equal(captured.attachments[0].path, undefined);
+      assert.equal(captured.attachments[0].contentId, "tandav-logo");
+
+      EmailsProto.send = async () => ({
+        data: null,
+        error: { message: "Invalid sender", name: "validation_error", statusCode: 403 },
+      });
+
+      await assert.rejects(() => sendEmail({ to: "user@example.com", subject: "Fail", text: "x" }), /Invalid sender/);
+    } finally {
+      EmailsProto.send = origSend;
+      if (prevKey === undefined) delete process.env.API_KEY_RESEND;
+      else process.env.API_KEY_RESEND = prevKey;
+      if (prevFrom === undefined) delete process.env.RESEND_FROM;
+      else process.env.RESEND_FROM = prevFrom;
+    }
+  });
+
   console.log(results.join("\n"));
   console.log(`\n${passed}/${results.length} backend checks passed`);
   fs.rmSync(process.env.UPLOAD_DIR, { recursive: true, force: true });
