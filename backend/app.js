@@ -54,11 +54,20 @@ app.use((req, res, next) => {
     next();
 });
 
-// ---------- CORS configuration ----------
+
+/* ---------- CORS configuration ---------- */
+
+const normalizeOrigin = (value) => {
+    try {
+        return new URL(value).origin;
+    } catch {
+        return null;
+    }
+};
 
 const configuredOrigins = (process.env.CLIENT_URL || "")
     .split(",")
-    .map((origin) => origin.trim().replace(/\/$/, ""))
+    .map((origin) => normalizeOrigin(origin.trim()))
     .filter(Boolean);
 
 const allowedOrigins = new Set([
@@ -66,26 +75,25 @@ const allowedOrigins = new Set([
     "http://127.0.0.1:5173",
     "https://tandavv.in",
     "https://www.tandavv.in",
-    "https://tandavv-5ivxx4xxu-tandavvin-7334.vercel.app/",
     ...configuredOrigins,
 ]);
 
 app.use(
     cors({
         origin: async (origin, callback) => {
-            // Allow requests without an Origin header.
             if (!origin) {
+                return callback(null, true);
+            }
+
+            const normalizedOrigin = normalizeOrigin(origin);
+
+            // Allow trusted frontend origins.
+            if (normalizedOrigin && allowedOrigins.has(normalizedOrigin)) {
                 return callback(null, true);
             }
 
             try {
                 const parsedOrigin = new URL(origin);
-                const normalizedOrigin = parsedOrigin.origin;
-
-                // Allow configured platform origins.
-                if (allowedOrigins.has(normalizedOrigin)) {
-                    return callback(null, true);
-                }
 
                 // Production tenant domains must use HTTPS.
                 if (
@@ -97,14 +105,12 @@ app.use(
 
                 const hostname = normalizeDomain(parsedOrigin.hostname);
 
-                // Find the registered tenant domain.
                 const domainRecord = await StoreDomain.findOne({
                     domain: hostname,
                 }).select(
                     "status isVerified isRoutingReady domainType"
                 );
 
-                // Reject unregistered or disabled domains.
                 if (
                     !domainRecord ||
                     domainRecord.status === "disabled"
@@ -112,7 +118,6 @@ app.use(
                     return callback(new Error("Origin not allowed by CORS"));
                 }
 
-                // Production: require complete domain activation.
                 if (process.env.NODE_ENV === "production") {
                     const isSubdomainReady =
                         domainRecord.domainType === "subdomain";
@@ -132,7 +137,6 @@ app.use(
                     return callback(null, true);
                 }
 
-                // Local development: allow only the registered test subdomain.
                 if (
                     hostname === "myshop.tandavv.in" &&
                     domainRecord.domainType === "subdomain"
@@ -141,7 +145,9 @@ app.use(
                 }
 
                 return callback(new Error("Origin not allowed by CORS"));
+
             } catch (error) {
+                console.error("CORS validation error:", error.message);
                 return callback(new Error("Origin not allowed by CORS"));
             }
         },
@@ -149,6 +155,7 @@ app.use(
         credentials: true,
     })
 );
+
 
 // ---------- Request cookies ----------
 app.use(cookieParser());
