@@ -26,7 +26,6 @@ export default function DashboardLayout({ children }) {
         } finally {
             clearSession();
             navigate("/login", { replace: true });
-            setLoggingOut(false);
         }
     };
 

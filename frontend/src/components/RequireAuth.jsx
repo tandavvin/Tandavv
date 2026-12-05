@@ -1,3 +1,5 @@
+// components/RequireAuth.jsx
+
 
 import { useEffect, useState } from "react";
 import { Navigate, useLocation } from "react-router-dom";
@@ -12,12 +14,22 @@ function RequireAuth({ children, allowedRoles }) {
     useEffect(() => {
         let isActive = true;
 
+        // Immediately update authentication state on logout
+        const handleLogout = () => {
+            if (isActive) {
+                setUser(null);
+                setChecking(false);
+            }
+        };
+
+        window.addEventListener("auth:logout", handleLogout);
+
         const checkAuthentication = async () => {
             try {
                 const data = await apiFetch("/auth/me");
 
                 if (isActive) {
-                    setUser(data.user);
+                    setUser(data.user || null);
                 }
             } catch (error) {
                 if (isActive) {
@@ -34,6 +46,7 @@ function RequireAuth({ children, allowedRoles }) {
 
         return () => {
             isActive = false;
+            window.removeEventListener("auth:logout", handleLogout);
         };
     }, []);
 

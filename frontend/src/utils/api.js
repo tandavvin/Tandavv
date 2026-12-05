@@ -34,6 +34,9 @@ export function saveSession(tokenOrUser, maybeUser) {
 // Clear cached user information
 export function clearSession() {
     localStorage.removeItem(USER_KEY);
+
+     // Notify mounted components that the session has ended
+    window.dispatchEvent(new Event("auth:logout"));
 }
 
 
