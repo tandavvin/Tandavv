@@ -23,7 +23,7 @@ function GoogleCallback() {
                     auth: false,
                 });
 
-                saveSession(data.token, data.user);
+                saveSession(data.user);
 
                 navigate("/dashboard", { replace: true });
 
