@@ -2,7 +2,7 @@
 // src/utils/api.js
 
 export const API_ORIGIN = (
-    import.meta.env.CLIENT_KEY || "https://tandavv.onrender.com"
+    import.meta.env.API_BASE_URL || "https://tandavv.onrender.com"
 ).replace(/\/+$/, "");
 
 export const API_URL = `${API_ORIGIN}/api`;
@@ -35,7 +35,7 @@ export function saveSession(tokenOrUser, maybeUser) {
 export function clearSession() {
     localStorage.removeItem(USER_KEY);
 
-     // Notify mounted components that the session has ended
+    // Notify mounted components that the session has ended
     window.dispatchEvent(new Event("auth:logout"));
 }
 
