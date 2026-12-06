@@ -1,34 +1,35 @@
 // utils/sendEmail.js
 
-const nodemailer = require("nodemailer");
+const { Resend } = require("resend");
 
-const sendEmail = async ({ to, subject, html, text, attachments }) => {
-  const user = process.env.SMTP_USER;
-  const pass = process.env.SMTP_PASS;
+const resend = new Resend(process.env.API_KEY_RESEND);
 
-  if (!user || !pass) {
-    throw new Error("SMTP_USER and SMTP_PASS are required in environment variables");
-  }
-
-  const port = Number(process.env.SMTP_PORT) || 587;
-  const transporter = nodemailer.createTransport({
-    host: process.env.SMTP_HOST || "smtp.gmail.com",
-    port,
-    secure: port === 465,
-    auth: {
-      user,
-      pass,
-    },
-  });
-
-  await transporter.sendMail({
-    from: `"Tandav Support" <${process.env.SMTP_FROM || user}>`,
+const sendEmail = async ({
     to,
     subject,
-    text,
     html,
-    attachments: attachments || [],
-  });
+    text,
+    attachments,
+}) => {
+    if (!process.env.API_KEY_RESEND) {
+        throw new Error("API_KEY_RESEND is missing");
+    }
+
+    const { data, error } = await resend.emails.send({
+        from: process.env.SMTP_FROM,
+        to: Array.isArray(to) ? to : [to],
+        subject,
+        html,
+        text,
+        attachments: attachments || [],
+    });
+
+    if (error) {
+        console.error("Resend email error:", error);
+        throw new Error(error.message || "Email sending failed");
+    }
+
+    return data;
 };
 
 module.exports = sendEmail;
