@@ -62,7 +62,7 @@ function ForgotPassword() {
     setLoading(true);
 
     try {
-      const response = await fetch(`${import.meta.env.API_BASE_URL}/api/auth/forgot-password`, {
+      const response = await fetch(`https://tandavv.onrender.com/api/auth/forgot-password`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email }),
@@ -87,7 +87,7 @@ function ForgotPassword() {
     setLoading(true);
 
     try {
-      const response = await fetch(`${import.meta.env.API_BASE_URL}/api/auth/verify-reset-code`, {
+      const response = await fetch(`https://tandavv.onrender.com/api/auth/verify-reset-code`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, code }),
@@ -117,7 +117,7 @@ function ForgotPassword() {
 
     setLoading(true);
     try {
-      const response = await fetch(`${import.meta.env.API_BASE_URL}/api/auth/reset-password`, {
+      const response = await fetch(`https://tandavv.onrender.com/api/auth/reset-password`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, newPassword }),
