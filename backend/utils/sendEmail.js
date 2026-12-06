@@ -9,20 +9,25 @@ const sendEmail = async ({
     subject,
     html,
     text,
-    attachments,
+    attachments = [],
 }) => {
     if (!process.env.API_KEY_RESEND) {
         throw new Error("API_KEY_RESEND is missing");
     }
 
-    const { data, error } = await resend.emails.send({
+    const payload = {
         from: process.env.SMTP_FROM,
         to: Array.isArray(to) ? to : [to],
         subject,
         html,
         text,
-        attachments: attachments || [],
-    });
+    };
+
+    if (attachments.length > 0) {
+        payload.attachments = attachments;
+    }
+
+    const { data, error } = await resend.emails.send(payload);
 
     if (error) {
         console.error("Resend email error:", error);

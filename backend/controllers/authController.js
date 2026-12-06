@@ -8,14 +8,17 @@ const User = require("../models/User");
 const StoreConfig = require("../models/StoreConfig");
 const sendEmail = require("../utils/sendEmail");
 const crypto = require("crypto");
+const fs = require("fs");
 
 const { setAuthCookie, clearAuthCookie } = require("../utils/authCookie");
 
 const LOGO_PATH = path.join(__dirname, "..", "public", "logo.png");
+
 const LOGO_ATTACHMENT = {
-  filename: "logo.png",
-  path: LOGO_PATH,
-  cid: "tandav-logo",
+    filename: "logo.png",
+    content: fs.readFileSync(LOGO_PATH).toString("base64"),
+    contentType: "image/png",
+    contentId: "tandav-logo",
 };
 
 const generateToken = (userId) =>
