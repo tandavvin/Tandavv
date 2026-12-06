@@ -1,3 +1,4 @@
+// controllers/googleAuthController.js
 
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
