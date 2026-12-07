@@ -1,0 +1,442 @@
+// services/configService.js
+
+const mongoose = require("mongoose");
+const StoreConfig = require("../models/StoreConfig");
+const {
+    buildStoreUpdate,
+    slugify,
+    validateSlug,
+    sanitizeValue,
+    isPlainObject,
+} = require("../utils/sanitize");
+const { AppError } = require("../utils/AppError");
+
+const isValidId = (id) =>
+    typeof id === "string" && mongoose.isValidObjectId(id);
+
+const DEFAULT_PAGE_SECTIONS = [
+    { id: "navbar", label: "Navbar" },
+    { id: "hero", label: "Hero" },
+    { id: "products", label: "Products" },
+    { id: "about", label: "About" },
+    { id: "testimonials", label: "Reviews" },
+    { id: "footer", label: "Footer" },
+];
+
+const SUMMARY_FIELDS =
+    "storeName slug published publishedAt templateId createdAt updatedAt hero.title hero.variant theme.brand navbar.logoName navbar.logoImg";
+
+const buildLegacyHomePage = (data = {}) => ({
+    id: "home",
+    name: "Home",
+    slug: "/",
+    isHomePage: true,
+    sections:
+        Array.isArray(data.sectionsOrder) && data.sectionsOrder.length
+            ? data.sectionsOrder
+            : DEFAULT_PAGE_SECTIONS.map((section) => ({ ...section })),
+    content: {
+        hero: data.hero || {},
+        products: data.products || {},
+        about: data.about || {},
+        testimonials: data.testimonials || {},
+    },
+    custom: data.customSections || {},
+    seo: data.seo || {},
+});
+
+const toOwnerJSON = (doc) => {
+    const obj = doc?.toObject ? doc.toObject() : { ...doc };
+    delete obj.__v;
+
+    if (Array.isArray(obj.pages) && obj.pages.length > 0) {
+        return obj;
+    }
+
+    obj.pages = [buildLegacyHomePage(obj)];
+    return obj;
+};
+
+/**
+ * Fetch all stores owned by the user, creating a default store on first visit.
+ */
+const getAllStores = async (userId, { summary = false } = {}) => {
+    let query = StoreConfig.find({ userId }).sort({ createdAt: 1 });
+
+    if (summary) {
+        query = query.select(SUMMARY_FIELDS);
+    }
+
+    let stores = await query;
+
+    if (stores.length === 0) {
+        const created = await StoreConfig.create({
+            userId,
+            storeName: "My First Store",
+        });
+
+        stores = [created];
+    }
+
+    return stores.map(toOwnerJSON);
+};
+
+/**
+ * Fetch a specific store by ID or the user's primary store, auto-creating one if none exists.
+ */
+const getConfig = async (userId, { storeId } = {}) => {
+    let config = null;
+
+    if (storeId !== undefined) {
+        if (!isValidId(storeId)) {
+            throw new AppError(400, "Invalid store id");
+        }
+
+        config = await StoreConfig.findOne({ _id: storeId, userId });
+
+        if (!config) {
+            throw new AppError(404, "Store not found");
+        }
+    } else {
+        config = await StoreConfig.findOne({ userId }).sort({ createdAt: 1 });
+
+        if (!config) {
+            config = await StoreConfig.create({
+                userId,
+                storeName: "My First Store",
+            });
+        }
+    }
+
+    return toOwnerJSON(config);
+};
+
+/**
+ * Create a new storefront with optional sanitized starter configuration.
+ */
+const createStore = async (userId, { storeName, templateId, initial } = {}) => {
+    const doc = {
+        userId,
+        storeName:
+            (typeof storeName === "string" && storeName.trim().slice(0, 80)) ||
+            "New Store",
+        templateId:
+            typeof templateId === "string" ? templateId.slice(0, 40) : "default",
+    };
+
+    if (isPlainObject(initial)) {
+        const initialUpdate = buildStoreUpdate(initial);
+        Object.assign(doc, initialUpdate, { storeName: doc.storeName });
+    }
+
+    const store = await StoreConfig.create(doc);
+    return toOwnerJSON(store);
+};
+
+/**
+ * Update permitted fields on a store owned by the authenticated user.
+ */
+const updateConfig = async (userId, storeId, payload = {}) => {
+    if (!storeId) {
+        throw new AppError(400, "Store ID is required");
+    }
+
+    if (!isValidId(storeId)) {
+        throw new AppError(400, "Invalid store id");
+    }
+
+    const update = buildStoreUpdate(payload);
+
+    if (Object.keys(update).length === 0) {
+        throw new AppError(400, "Nothing to update");
+    }
+
+    const updated = await StoreConfig.findOneAndUpdate(
+        { _id: storeId, userId },
+        { $set: update },
+        { new: true, runValidators: true }
+    );
+
+    if (!updated) {
+        throw new AppError(404, "Store not found or access denied");
+    }
+
+    return toOwnerJSON(updated);
+};
+
+/**
+ * Delete a store while preventing deletion of the user's last remaining store.
+ */
+const deleteStore = async (userId, id) => {
+    if (!isValidId(id)) {
+        throw new AppError(400, "Invalid store id");
+    }
+
+    const count = await StoreConfig.countDocuments({ userId });
+
+    if (count <= 1) {
+        throw new AppError(
+            409,
+            "You need at least one store. Create another before deleting this one."
+        );
+    }
+
+    const deleted = await StoreConfig.findOneAndDelete({ _id: id, userId });
+
+    if (!deleted) {
+        throw new AppError(404, "Store not found");
+    }
+};
+
+/**
+ * Duplicate a user's store content into a new unpublished copy without a slug.
+ */
+const duplicateStore = async (userId, id) => {
+    if (!isValidId(id)) {
+        throw new AppError(400, "Invalid store id");
+    }
+
+    const source = await StoreConfig.findOne({ _id: id, userId });
+
+    if (!source) {
+        throw new AppError(404, "Store not found");
+    }
+
+    const data = toOwnerJSON(source);
+
+    const copy = await StoreConfig.create({
+        userId,
+        storeName: `${data.storeName} (copy)`.slice(0, 80),
+        templateId: data.templateId,
+        navbar: data.navbar,
+        footer: data.footer,
+        theme: data.theme,
+        hero: data.hero,
+        products: data.products,
+        about: data.about,
+        testimonials: data.testimonials,
+        seo: data.seo,
+        sectionsOrder: data.sectionsOrder,
+        customSections: data.customSections,
+        pages: data.pages,
+    });
+
+    return toOwnerJSON(copy);
+};
+
+/**
+ * Publish or unpublish a store, validating or generating its public slug.
+ */
+const publishStore = async (userId, id, { published, slug } = {}) => {
+    if (!isValidId(id)) {
+        throw new AppError(400, "Invalid store id");
+    }
+
+    if (typeof published !== "boolean") {
+        throw new AppError(400, "`published` must be true or false");
+    }
+
+    const store = await StoreConfig.findOne({ _id: id, userId });
+
+    if (!store) {
+        throw new AppError(404, "Store not found");
+    }
+
+    if (typeof slug === "string" && slug.trim()) {
+        const cleanSlug = slug.trim().toLowerCase();
+        const problem = validateSlug(cleanSlug);
+
+        if (problem) {
+            throw new AppError(400, problem);
+        }
+
+        const taken = await StoreConfig.findOne({
+            slug: cleanSlug,
+            _id: { $ne: store._id },
+        }).select("_id");
+
+        if (taken) {
+            throw new AppError(409, "That address is already taken");
+        }
+
+        store.slug = cleanSlug;
+    }
+
+    if (published) {
+        if (!store.slug) {
+            const base = slugify(store.storeName) || "store";
+            const candidate = `${base}-${Math.random().toString(36).slice(2, 6)}`;
+
+            store.slug = validateSlug(candidate)
+                ? `store-${Math.random().toString(36).slice(2, 8)}`
+                : candidate;
+        }
+
+        store.publishedAt = new Date();
+    }
+
+    store.published = published;
+
+    try {
+        await store.save();
+    } catch (error) {
+        if (error.code === 11000) {
+            throw new AppError(409, "That address is already taken");
+        }
+        throw error;
+    }
+
+    return {
+        message: published
+            ? "Your store is live"
+            : "Your store is no longer public",
+        data: toOwnerJSON(store),
+    };
+};
+
+/**
+ * Export a user's store configuration as a formatted JSON string.
+ */
+const exportStoreData = async (userId, storeId) => {
+    let storeData = null;
+
+    if (storeId !== undefined) {
+        if (!isValidId(storeId)) {
+            throw new AppError(400, "Invalid store id");
+        }
+
+        storeData = await StoreConfig.findOne({ _id: storeId, userId });
+
+        if (!storeData) {
+            throw new AppError(404, "Store not found");
+        }
+    } else {
+        storeData = await StoreConfig.findOne({ userId }).sort({ createdAt: 1 });
+
+        if (!storeData) {
+            throw new AppError(404, "No stores found to export");
+        }
+    }
+
+    return {
+        storeId: storeData._id,
+        json: JSON.stringify(toOwnerJSON(storeData), null, 2),
+    };
+};
+
+/**
+ * Add a new page and corresponding navbar link to a store.
+ */
+const addOrUpdatePage = async (userId, storeId, { name, href, content } = {}) => {
+    if (!storeId || !isValidId(storeId)) {
+        throw new AppError(400, "A valid store ID is required");
+    }
+
+    const cleanName = typeof name === "string" ? name.trim().slice(0, 60) : "";
+
+    if (!cleanName) {
+        throw new AppError(400, "Page name is required");
+    }
+
+    const store = await StoreConfig.findOne({ _id: storeId, userId });
+
+    if (!store) {
+        throw new AppError(404, "Store not found");
+    }
+
+    const requestedHref =
+        typeof href === "string" && href.trim()
+            ? href.trim()
+            : `/${slugify(cleanName)}`;
+
+    if (
+        !requestedHref.startsWith("/") ||
+        requestedHref.startsWith("//") ||
+        requestedHref.includes("?") ||
+        requestedHref.includes("#")
+    ) {
+        throw new AppError(400, "Please provide a valid internal page URL");
+    }
+
+    const cleanHref =
+        requestedHref === "/"
+            ? "/"
+            : `/${requestedHref.replace(/^\/+|\/+$/g, "").toLowerCase()}`;
+
+    if (cleanHref === "/") {
+        throw new AppError(400, "The homepage already exists");
+    }
+
+    const pages =
+        Array.isArray(store.pages) && store.pages.length
+            ? store.pages.map((page) =>
+                  typeof page.toObject === "function" ? page.toObject() : page
+              )
+            : [buildLegacyHomePage(store.toObject())];
+
+    if (pages.some((page) => page.slug === cleanHref)) {
+        throw new AppError(409, "A page with this URL already exists");
+    }
+
+    let pageId = slugify(cleanName) || "page";
+
+    if (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(pageId)) {
+        pageId = "page";
+    }
+
+    const existingIds = new Set(pages.map((page) => page.id));
+    let uniquePageId = pageId;
+    let suffix = 2;
+
+    while (existingIds.has(uniquePageId)) {
+        uniquePageId = `${pageId.slice(0, 35)}-${suffix}`;
+        suffix += 1;
+    }
+
+    const cleanContent = isPlainObject(content) ? sanitizeValue(content) : {};
+
+    pages.push({
+        id: uniquePageId,
+        name: cleanName,
+        slug: cleanHref,
+        isHomePage: false,
+        sections: [
+            { id: "navbar", label: "Navbar" },
+            { id: "hero", label: "Hero" },
+            { id: "footer", label: "Footer" },
+        ],
+        content: cleanContent || {},
+        custom: {},
+        seo: {},
+    });
+
+    const currentNavbar = isPlainObject(store.navbar) ? { ...store.navbar } : {};
+    const currentLinks = Array.isArray(currentNavbar.navLinks)
+        ? [...currentNavbar.navLinks]
+        : [];
+
+    currentLinks.push({ name: cleanName, href: cleanHref });
+    currentNavbar.navLinks = currentLinks;
+
+    store.pages = pages;
+    store.navbar = currentNavbar;
+
+    store.markModified("pages");
+    store.markModified("navbar");
+
+    await store.save();
+
+    return toOwnerJSON(store);
+};
+
+module.exports = {
+    getAllStores,
+    getConfig,
+    createStore,
+    updateConfig,
+    deleteStore,
+    duplicateStore,
+    publishStore,
+    exportStoreData,
+    addOrUpdatePage,
+};
