@@ -7,6 +7,9 @@ const dns = require("dns");
 dotenv.config({ quiet: true });
 
 const connectDB = require("./config/db");
+const {
+  processExpiredSubscriptions,
+} = require("./services/subscriptionService");
 
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 16) {
   console.error("JWT_SECRET is missing or too short. Set a long random value in backend/.env");
@@ -23,6 +26,75 @@ dns.setServers(["8.8.8.8", "8.8.4.4", "1.1.1.1"]);
 const app = require("./app");
 const PORT = process.env.PORT || 5000;
 
-connectDB().then(() => {
-  app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
-});
+const startSubscriptionExpiryScheduler = () => {
+  const DEFAULT_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
+  const MIN_INTERVAL_MS = 60 * 1000; // 1 minute
+
+  const configuredInterval = Number.parseInt(
+    process.env.SUBSCRIPTION_EXPIRY_SWEEP_INTERVAL_MS || "",
+    10
+  );
+
+  const intervalMs =
+    Number.isFinite(configuredInterval) &&
+    configuredInterval >= MIN_INTERVAL_MS
+      ? configuredInterval
+      : DEFAULT_INTERVAL_MS;
+
+  let isRunning = false;
+
+  const runExpirySweep = async () => {
+    if (isRunning) {
+      console.log(
+        "[Subscription Scheduler] Previous expiry sweep is still running. Skipping this cycle."
+      );
+      return;
+    }
+
+    isRunning = true;
+
+    try {
+      const result = await processExpiredSubscriptions();
+
+      console.log(
+        "[Subscription Scheduler] Expiry sweep completed:",
+        result
+      );
+    } catch (error) {
+      console.error(
+        "[Subscription Scheduler] Expiry sweep failed:",
+        error
+      );
+    } finally {
+      isRunning = false;
+    }
+  };
+
+  // Run once immediately after the database connection is established.
+  void runExpirySweep();
+
+  // Continue running at the configured interval.
+  const scheduler = setInterval(() => {
+    void runExpirySweep();
+  }, intervalMs);
+
+  // Do not keep the Node.js process alive solely because of this timer.
+  scheduler.unref?.();
+
+  console.log(
+    `[Subscription Scheduler] Started. Interval: ${intervalMs / 60000} minutes`
+  );
+};
+
+connectDB()
+  .then(() => {
+    startSubscriptionExpiryScheduler();
+
+    app.listen(PORT, () => {
+      console.log(`Server running on port ${PORT}`);
+    });
+  })
+  .catch((error) => {
+    console.error("Server startup failed:", error);
+    process.exit(1);
+  });
