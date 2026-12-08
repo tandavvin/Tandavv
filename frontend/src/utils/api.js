@@ -2,7 +2,9 @@
 // src/utils/api.js
 
 export const API_ORIGIN = (
-    import.meta.env.VITE_API_BASE_URL || "https://tandavv.onrender.com"
+    import.meta.env.API_BASE_URL ||
+    import.meta.env.VITE_API_BASE_URL ||
+    "https://tandavv.onrender.com"
 ).replace(/\/+$/, "");
 
 export const API_URL = `${API_ORIGIN}/api`;
