@@ -51,6 +51,8 @@ import SecuritySettings from "./pages/BusinessDashboard/Settings/SecuritySetting
 
 import Support from "./pages/BusinessDashboard/Support/Support";
 import TemplateMarketplace from "./pages/BusinessDashboard/Templates/TemplateMarketplace";
+import TemplateDetails from "./pages/BusinessDashboard/Templates/TemplateDetails";
+import DashboardTemplatePreview from "./pages/BusinessDashboard/Templates/TemplatePreview";
 
 // Public Pages
 import TemplatePreviewPage from "./pages/TemplatePreview";
@@ -209,6 +211,16 @@ export default function App() {
 
             </Route>
 
+            {/* Full-Page Dashboard Template Preview (Read-Only) */}
+            <Route
+                path="/dashboard/templates/:templateId/preview"
+                element={
+                    <RequireAuth>
+                        <DashboardTemplatePreview />
+                    </RequireAuth>
+                }
+            />
+
             {/* Protected Business Dashboard */}
             <Route
                 path="/dashboard"
@@ -285,6 +297,7 @@ export default function App() {
 
                 {/* Templates Marketplace */}
                 <Route path="templates" element={<TemplateMarketplace />} />
+                <Route path="templates/:templateId" element={<TemplateDetails />} />
 
                 {/* Support */}
                 <Route path="support" element={<Support />} />

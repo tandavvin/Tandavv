@@ -135,22 +135,16 @@ export default function TemplateMarketplace() {
     };
 
     const handlePreview = (template) => {
-        const target = template.previewUrl || `/templates/${template.slug}/preview`;
-        navigate(target);
+        navigate(`/dashboard/templates/${template.slug}/preview`);
     };
 
     const handleDetails = (template) => {
-        setActionNotice({
-            title: `${template.name} (${formatPaiseToINR(template.price, { isFree: template.isFree })})`,
-            message:
-                "Template Details & Checkout pages are next in Phase 2. You can preview this template live right now.",
-            template,
-        });
+        navigate(`/dashboard/templates/${template.slug}`);
     };
 
     const handleSelect = (template) => {
         setActionNotice({
-            title: `Selected ${template.name}`,
+            title: `Selected ${template.name} (${formatPaiseToINR(template.price, { isFree: template.isFree })})`,
             message:
                 "Plan selection & Razorpay checkout will be connected in the next Phase 2 step.",
             template,

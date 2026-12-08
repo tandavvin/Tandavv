@@ -52,3 +52,23 @@ export async function fetchMarketplaceTemplates({
         signal,
     });
 }
+
+/**
+ * Fetch single template details and available subscription plans from GET /api/templates/:identifier.
+ */
+export async function fetchTemplateDetails(identifier, { signal } = {}) {
+    return apiFetch(`/templates/${encodeURIComponent(identifier)}`, {
+        auth: false,
+        signal,
+    });
+}
+
+/**
+ * Fetch read-only template preview configuration from GET /api/templates/:identifier/preview.
+ */
+export async function fetchTemplatePreview(identifier, { signal } = {}) {
+    return apiFetch(`/templates/${encodeURIComponent(identifier)}/preview`, {
+        auth: false,
+        signal,
+    });
+}
