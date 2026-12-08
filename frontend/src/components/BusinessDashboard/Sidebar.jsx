@@ -21,6 +21,7 @@ import {
   X,
   Store,
   LayoutTemplate,
+  Receipt,
 } from "lucide-react";
 
 import { apiFetch } from "../../utils/api";
@@ -75,6 +76,11 @@ const groups = [
         label: "Templates",
         to: "/dashboard/templates",
         Icon: LayoutTemplate,
+      },
+      {
+        label: "Purchases",
+        to: "/dashboard/purchases",
+        Icon: Receipt,
       },
     ],
   },

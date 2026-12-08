@@ -86,6 +86,7 @@ function installPhase1InMemoryDb() {
             if (cond instanceof RegExp) {
                 if (!cond.test(String(val || ""))) return false;
             } else if (cond && typeof cond === "object" && !mongoose.isValidObjectId(cond) && !(cond instanceof Date)) {
+                if ("$in" in cond && !cond.$in.map(String).includes(String(val))) return false;
                 if ("$ne" in cond && String(val) === String(cond.$ne)) return false;
                 if ("$nin" in cond && cond.$nin.map(String).includes(String(val))) return false;
             } else if (String(val) !== String(cond)) {
@@ -718,6 +719,43 @@ async function test(name, fn) {
         } finally {
             await new Promise((resolve) => server.close(resolve));
         }
+    });
+
+    // 9. Purchase history filters, search, pagination & cross-user details guard
+    await test("GET /api/purchases filters by status and search, and isolates purchase details per user", async () => {
+        const rAll = mockRes();
+        await purchaseController.getUserPurchases(
+            { user: { id: userAId }, query: { status: "completed", search: "fashion", page: "1", limit: "5" } },
+            rAll
+        );
+        assert.equal(rAll.code, 200);
+        assert.equal(rAll.body.data.length, 1);
+        assert.equal(rAll.body.data[0].templateSlug, "fashion-store");
+        assert.equal(rAll.body.pagination.total, 1);
+
+        const userAPurchaseId = String(rAll.body.data[0]._id);
+
+        const rBadStatus = mockRes();
+        await purchaseController.getUserPurchases(
+            { user: { id: userAId }, query: { status: "invalid_status" } },
+            rBadStatus
+        );
+        assert.equal(rBadStatus.code, 400);
+
+        const rOtherDetails = mockRes();
+        await purchaseController.getPurchaseDetails(
+            { user: { id: userBId }, params: { purchaseId: userAPurchaseId } },
+            rOtherDetails
+        );
+        assert.equal(rOtherDetails.code, 404);
+
+        const rOwnDetails = mockRes();
+        await purchaseController.getPurchaseDetails(
+            { user: { id: userAId }, params: { purchaseId: userAPurchaseId } },
+            rOwnDetails
+        );
+        assert.equal(rOwnDetails.code, 200);
+        assert.equal(rOwnDetails.body.data.templateSlug, "fashion-store");
     });
 
     console.log(results.join("\n"));

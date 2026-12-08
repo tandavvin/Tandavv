@@ -8,6 +8,7 @@
     "dev": "node --watch server.js",
     "test": "node tests/run.js",
     "test:phase1": "node tests/phase1.test.js",
+    "test:phase3": "node tests/phase3.test.js",
     "seed:templates": "node scripts/seedTemplates.js"
   },
   "keywords": [],

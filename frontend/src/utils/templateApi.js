@@ -72,3 +72,132 @@ export async function fetchTemplatePreview(identifier, { signal } = {}) {
         signal,
     });
 }
+
+/**
+ * Initiate template + plan checkout on the server (POST /api/purchases/checkout).
+ * Price is always calculated server-side from database records.
+ */
+export async function initiateTemplateCheckout({
+    templateId,
+    plan = "starter",
+    billingCycle = "monthly",
+    storeId,
+    storeName,
+}) {
+    return apiFetch("/purchases/checkout", {
+        method: "POST",
+        body: {
+            templateId,
+            plan,
+            billingCycle,
+            ...(storeId ? { storeId } : {}),
+            ...(storeName ? { storeName } : {}),
+        },
+    });
+}
+
+/**
+ * Activate a free template on a free plan (POST /api/purchases/activate-free).
+ */
+export async function activateFreeTemplate({
+    templateId,
+    plan = "starter",
+    billingCycle = "monthly",
+    storeId,
+    storeName,
+}) {
+    return apiFetch("/purchases/activate-free", {
+        method: "POST",
+        body: {
+            templateId,
+            plan,
+            billingCycle,
+            ...(storeId ? { storeId } : {}),
+            ...(storeName ? { storeName } : {}),
+        },
+    });
+}
+
+/**
+ * Verify Razorpay payment signature and activate purchase (POST /api/purchases/verify).
+ */
+export async function verifyTemplatePurchase({
+    razorpay_order_id,
+    razorpay_payment_id,
+    razorpay_signature,
+}) {
+    return apiFetch("/purchases/verify", {
+        method: "POST",
+        body: {
+            razorpay_order_id,
+            razorpay_payment_id,
+            razorpay_signature,
+        },
+    });
+}
+
+/**
+ * Fetch a single purchase's authoritative details from GET /api/purchases/:purchaseId.
+ */
+export async function fetchPurchaseDetails(purchaseId, { signal } = {}) {
+    return apiFetch(`/purchases/${encodeURIComponent(purchaseId)}`, {
+        signal,
+    });
+}
+
+/**
+ * Fetch paginated template purchase history for the authenticated user (GET /api/purchases).
+ */
+export async function fetchUserPurchases({
+    status = "all",
+    search = "",
+    page = 1,
+    limit = 10,
+    signal,
+} = {}) {
+    const params = new URLSearchParams();
+
+    if (status && status !== "all") {
+        params.set("status", status);
+    }
+
+    if (search && search.trim()) {
+        params.set("search", search.trim());
+    }
+
+    params.set("page", String(page));
+    params.set("limit", String(limit));
+
+    return apiFetch(`/purchases?${params.toString()}`, {
+        signal,
+    });
+}
+
+let razorpayScriptPromise = null;
+
+/**
+ * Dynamically load Razorpay Checkout SDK once when needed.
+ */
+export function loadRazorpayScript() {
+    if (typeof window !== "undefined" && typeof window.Razorpay === "function") {
+        return Promise.resolve(true);
+    }
+
+    if (razorpayScriptPromise) {
+        return razorpayScriptPromise;
+    }
+
+    razorpayScriptPromise = new Promise((resolve) => {
+        const script = document.createElement("script");
+        script.src = "https://checkout.razorpay.com/v1/checkout.js";
+        script.async = true;
+        script.onload = () => resolve(true);
+        script.onerror = () => {
+            razorpayScriptPromise = null;
+            resolve(false);
+        };
+        document.body.appendChild(script);
+    });
+
+    return razorpayScriptPromise;
+}

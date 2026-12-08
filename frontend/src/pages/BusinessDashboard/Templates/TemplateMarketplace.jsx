@@ -9,12 +9,11 @@ import {
     ChevronLeft,
     ChevronRight,
     Sparkles,
-    X,
 } from "lucide-react";
 
 import TemplateCard from "../../../components/BusinessDashboard/Templates/TemplateCard";
 import TemplateFilters from "../../../components/BusinessDashboard/Templates/TemplateFilters";
-import { fetchMarketplaceTemplates, formatPaiseToINR } from "../../../utils/templateApi";
+import { fetchMarketplaceTemplates } from "../../../utils/templateApi";
 
 const PAGE_LIMIT = 9;
 
@@ -40,7 +39,6 @@ export default function TemplateMarketplace() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [reloadKey, setReloadKey] = useState(0);
-    const [actionNotice, setActionNotice] = useState(null);
 
     // Debounce search input to avoid excessive API requests while typing
     useEffect(() => {
@@ -143,12 +141,7 @@ export default function TemplateMarketplace() {
     };
 
     const handleSelect = (template) => {
-        setActionNotice({
-            title: `Selected ${template.name} (${formatPaiseToINR(template.price, { isFree: template.isFree })})`,
-            message:
-                "Plan selection & Razorpay checkout will be connected in the next Phase 2 step.",
-            template,
-        });
+        navigate(`/dashboard/templates/${template.slug}/checkout`);
     };
 
     return (
@@ -189,37 +182,6 @@ export default function TemplateMarketplace() {
                 onReset={resetFilters}
                 hasActiveFilters={hasActiveFilters}
             />
-
-            {/* Contextual Notice for Details / Select before Steps 2 & 4 */}
-            {actionNotice && (
-                <div className="flex flex-col justify-between gap-3 rounded-2xl border border-orange-200 bg-orange-50 p-4 sm:flex-row sm:items-center">
-                    <div>
-                        <p className="text-sm font-bold text-gray-900">
-                            {actionNotice.title}
-                        </p>
-                        <p className="mt-0.5 text-xs text-gray-600">
-                            {actionNotice.message}
-                        </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                        <button
-                            type="button"
-                            onClick={() => handlePreview(actionNotice.template)}
-                            className="rounded-xl bg-[#FF7200] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-orange-600"
-                        >
-                            Open Live Preview
-                        </button>
-                        <button
-                            type="button"
-                            aria-label="Dismiss notice"
-                            onClick={() => setActionNotice(null)}
-                            className="rounded-lg p-1.5 text-gray-500 hover:bg-orange-100 hover:text-gray-800"
-                        >
-                            <X size={16} />
-                        </button>
-                    </div>
-                </div>
-            )}
 
             {/* Error State */}
             {error && !loading && (

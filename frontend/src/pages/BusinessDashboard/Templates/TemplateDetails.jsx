@@ -12,7 +12,6 @@ import {
     AlertCircle,
     RefreshCw,
     Sparkles,
-    X,
 } from "lucide-react";
 
 import TemplateGallery from "../../../components/BusinessDashboard/Templates/TemplateGallery";
@@ -44,7 +43,6 @@ export default function TemplateDetails() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [reloadKey, setReloadKey] = useState(0);
-    const [selectNotice, setSelectNotice] = useState(null);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -118,18 +116,12 @@ export default function TemplateDetails() {
     const handleSelectTemplate = (targetTemplate) => {
         const tpl = targetTemplate || template;
         if (!tpl) return;
-        setSelectNotice({
-            title: `Selected ${tpl.name} (${formatPaiseToINR(tpl.price, { isFree: tpl.isFree })})`,
-            message:
-                "Plan selection & Razorpay checkout will be connected in Step 4. You can preview this template live right now.",
-            template: tpl,
-        });
+        navigate(`/dashboard/templates/${tpl.slug}/checkout`);
     };
 
     const handleOpenDetails = (targetTemplate) => {
         if (!targetTemplate) return;
         setLoading(true);
-        setSelectNotice(null);
         navigate(`/dashboard/templates/${targetTemplate.slug}`);
     };
 
@@ -222,37 +214,6 @@ export default function TemplateDetails() {
                     )}
                 </div>
             </div>
-
-            {/* Selection Notice */}
-            {selectNotice && (
-                <div className="flex flex-col justify-between gap-3 rounded-2xl border border-orange-200 bg-orange-50 p-4 sm:flex-row sm:items-center">
-                    <div>
-                        <p className="text-sm font-bold text-gray-900">
-                            {selectNotice.title}
-                        </p>
-                        <p className="mt-0.5 text-xs text-gray-600">
-                            {selectNotice.message}
-                        </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                        <button
-                            type="button"
-                            onClick={() => handlePreview(selectNotice.template)}
-                            className="rounded-xl bg-[#FF7200] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-orange-600"
-                        >
-                            Open Live Preview
-                        </button>
-                        <button
-                            type="button"
-                            aria-label="Dismiss notice"
-                            onClick={() => setSelectNotice(null)}
-                            className="rounded-lg p-1.5 text-gray-500 hover:bg-orange-100 hover:text-gray-800"
-                        >
-                            <X size={16} />
-                        </button>
-                    </div>
-                </div>
-            )}
 
             {/* Main 2-Column Details Layout */}
             <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">

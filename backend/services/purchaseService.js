@@ -4,12 +4,14 @@ const mongoose = require("mongoose");
 const StoreConfig = require("../models/StoreConfig");
 const Template = require("../models/Template");
 const TemplatePurchase = require("../models/TemplatePurchase");
+const Payment = require("../models/Payment");
 const Subscription = require("../models/Subscription");
 const { getPlanPricing } = require("../config/plans");
 const { buildStoreUpdate } = require("../utils/sanitize");
 const { AppError } = require("../utils/AppError");
 const templateService = require("./templateService");
 const paymentService = require("./paymentService");
+const subscriptionService = require("./subscriptionService");
 
 const isTransactionUnsupportedError = (error) => {
     const msg = String(error?.message || "");
@@ -47,12 +49,6 @@ const runWithOptionalTransaction = async (work) => {
 };
 
 const sessionOpt = (session) => (session ? { session } : {});
-
-const calculateExpiryDate = (startDate, durationDays) => {
-    const expiry = new Date(startDate);
-    expiry.setDate(expiry.getDate() + durationDays);
-    return expiry;
-};
 
 /**
  * Compute authoritative checkout pricing from database records and server config.
@@ -233,34 +229,16 @@ const activateOrderPurchase = async ({ payment }) => {
             session,
         });
 
-        // Retire any previous active subscription on this store before activating the new one
-        await Subscription.updateMany(
-            { storeId: store._id, userId: payment.userId, status: "active" },
-            { $set: { status: "cancelled", cancelledAt: new Date() } },
-            opts
-        );
-
-        const startDate = new Date();
-        const expiryDate = calculateExpiryDate(startDate, planInfo.durationDays);
-
-        const [subscription] = await Subscription.create(
-            [
-                {
-                    userId: payment.userId,
-                    storeId: store._id,
-                    plan: planInfo.planId,
-                    billingCycle: planInfo.billingCycle,
-                    amount: payment.planAmount,
-                    currency: payment.currency || "INR",
-                    status: "active",
-                    paymentId: payment._id,
-                    startDate,
-                    expiryDate,
-                    autoRenew: false,
-                },
-            ],
-            opts
-        );
+        const subscription = await subscriptionService.activateStoreSubscription({
+            userId: payment.userId,
+            storeId: store._id,
+            planId: planInfo.planId,
+            billingCycle: planInfo.billingCycle,
+            amountPaise: payment.planAmount,
+            currency: payment.currency || "INR",
+            paymentId: payment._id,
+            session,
+        });
 
         const now = new Date();
         let purchase = await TemplatePurchase.findOneAndUpdate(
@@ -429,33 +407,16 @@ const activateFreeTemplate = async (userId, payload = {}) => {
             session,
         });
 
-        await Subscription.updateMany(
-            { storeId: store._id, userId, status: "active" },
-            { $set: { status: "cancelled", cancelledAt: new Date() } },
-            opts
-        );
-
-        const startDate = new Date();
-        const expiryDate = calculateExpiryDate(startDate, planInfo.durationDays);
-
-        const [subscription] = await Subscription.create(
-            [
-                {
-                    userId,
-                    storeId: store._id,
-                    plan: planInfo.planId,
-                    billingCycle: planInfo.billingCycle,
-                    amount: 0,
-                    currency: "INR",
-                    status: "active",
-                    paymentId: null,
-                    startDate,
-                    expiryDate,
-                    autoRenew: false,
-                },
-            ],
-            opts
-        );
+        const subscription = await subscriptionService.activateStoreSubscription({
+            userId,
+            storeId: store._id,
+            planId: planInfo.planId,
+            billingCycle: planInfo.billingCycle,
+            amountPaise: 0,
+            currency: "INR",
+            paymentId: null,
+            session,
+        });
 
         const now = new Date();
         const [purchase] = await TemplatePurchase.create(
@@ -528,6 +489,13 @@ const processRazorpayWebhook = async ({ rawBody, signature }) => {
     }
 
     if (webhookResult.captured && webhookResult.payment) {
+        if (webhookResult.payment.metadata?.type === "subscription_renewal") {
+            const renewal = await subscriptionService.applyRenewalPayment({
+                payment: webhookResult.payment,
+            });
+            return { ...webhookResult, renewal };
+        }
+
         const activation = await activateOrderPurchase({
             payment: webhookResult.payment,
         });
@@ -545,15 +513,52 @@ const processRazorpayWebhook = async ({ rawBody, signature }) => {
 };
 
 /**
- * List template purchase history for the authenticated user.
+ * List template purchase history for the authenticated user with optional status & search filters.
  */
-const getUserPurchases = async (userId, { page = 1, limit = 20 } = {}) => {
+const getUserPurchases = async (
+    userId,
+    { page = 1, limit = 20, status = "all", search = "" } = {}
+) => {
     const currentPage = Math.max(1, Number.parseInt(page, 10) || 1);
     const perPage = Math.min(100, Math.max(1, Number.parseInt(limit, 10) || 20));
     const skip = (currentPage - 1) * perPage;
 
+    const filter = { userId };
+
+    const cleanStatus = String(status || "all").trim().toLowerCase();
+    if (cleanStatus && cleanStatus !== "all") {
+        if (!["pending", "completed", "failed", "refunded"].includes(cleanStatus)) {
+            throw new AppError(400, "Invalid purchase status filter.");
+        }
+        filter.status = cleanStatus;
+    }
+
+    const cleanSearch = String(search || "").trim().slice(0, 100);
+    if (cleanSearch) {
+        const escaped = cleanSearch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const regex = new RegExp(escaped, "i");
+
+        const [matchingTemplates, matchingStores, matchingPayments] = await Promise.all([
+            Template.find({
+                $or: [{ name: regex }, { category: regex }, { slug: regex }],
+            }).select("_id"),
+            StoreConfig.find({ userId, storeName: regex }).select("_id"),
+            Payment.find({
+                userId,
+                $or: [{ orderId: regex }, { gatewayPaymentId: regex }],
+            }).select("_id"),
+        ]);
+
+        filter.$or = [
+            { templateSlug: regex },
+            { templateId: { $in: matchingTemplates.map((t) => t._id) } },
+            { storeId: { $in: matchingStores.map((s) => s._id) } },
+            { paymentId: { $in: matchingPayments.map((p) => p._id) } },
+        ];
+    }
+
     const [purchases, total] = await Promise.all([
-        TemplatePurchase.find({ userId })
+        TemplatePurchase.find(filter)
             .populate("templateId", "name slug category thumbnail price isFree version")
             .populate("storeId", "storeName slug templateId plan published")
             .populate("paymentId", "orderId gatewayPaymentId amount currency status verifiedAt")
@@ -562,7 +567,7 @@ const getUserPurchases = async (userId, { page = 1, limit = 20 } = {}) => {
             .skip(skip)
             .limit(perPage)
             .lean(),
-        TemplatePurchase.countDocuments({ userId }),
+        TemplatePurchase.countDocuments(filter),
     ]);
 
     return {
@@ -601,40 +606,14 @@ const getPurchaseDetails = async (userId, purchaseId) => {
 /**
  * List subscriptions belonging to the authenticated user.
  */
-const getUserSubscriptions = async (userId) => {
-    return Subscription.find({ userId })
-        .populate("storeId", "storeName slug templateId plan status")
-        .populate("paymentId", "orderId gatewayPaymentId amount currency status verifiedAt")
-        .sort({ createdAt: -1 })
-        .lean();
-};
+const getUserSubscriptions = async (userId, options) =>
+    subscriptionService.getUserSubscriptions(userId, options);
 
 /**
  * Retrieve the latest/active subscription for a user's store.
  */
-const getStoreSubscription = async (userId, storeId) => {
-    if (!mongoose.isValidObjectId(storeId)) {
-        throw new AppError(400, "Invalid store ID.");
-    }
-
-    const store = await StoreConfig.findOne({ _id: storeId, userId }).select(
-        "_id storeName plan templateId"
-    );
-
-    if (!store) {
-        throw new AppError(404, "Store not found.");
-    }
-
-    const subscription = await Subscription.findOne({ storeId, userId })
-        .sort({ status: 1, createdAt: -1 })
-        .populate("paymentId", "orderId gatewayPaymentId amount currency status verifiedAt")
-        .lean();
-
-    return {
-        store,
-        subscription,
-    };
-};
+const getStoreSubscription = async (userId, storeId) =>
+    subscriptionService.getStoreSubscription(userId, storeId);
 
 module.exports = {
     calculateCheckoutSummary,

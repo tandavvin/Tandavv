@@ -44,7 +44,7 @@ const subscriptionSchema = new Schema(
         },
         status: {
             type: String,
-            enum: ["active", "expired", "cancelled", "pending"],
+            enum: ["active", "grace_period", "expired", "cancelled", "pending"],
             default: "active",
             index: true,
         },
@@ -58,7 +58,12 @@ const subscriptionSchema = new Schema(
             required: true,
             default: Date.now,
         },
+        // Null for lifetime free plans (starter)
         expiryDate: {
+            type: Date,
+            default: null,
+        },
+        graceUntil: {
             type: Date,
             default: null,
         },
@@ -66,8 +71,41 @@ const subscriptionSchema = new Schema(
             type: Boolean,
             default: false,
         },
+        cancelAtPeriodEnd: {
+            type: Boolean,
+            default: false,
+        },
         cancelledAt: {
             type: Date,
+            default: null,
+        },
+        cancellationReason: {
+            type: String,
+            default: "",
+            trim: true,
+            maxlength: 500,
+        },
+        expiredAt: {
+            type: Date,
+            default: null,
+        },
+        lastRenewedAt: {
+            type: Date,
+            default: null,
+        },
+        renewalCount: {
+            type: Number,
+            default: 0,
+            min: 0,
+        },
+        renewalPaymentIds: {
+            type: [Schema.Types.ObjectId],
+            ref: "Payment",
+            default: [],
+        },
+        renewedFromSubscriptionId: {
+            type: Schema.Types.ObjectId,
+            ref: "Subscription",
             default: null,
         },
     },

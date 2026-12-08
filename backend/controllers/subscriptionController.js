@@ -1,12 +1,15 @@
 // controllers/subscriptionController.js
 
-const purchaseService = require("../services/purchaseService");
+const subscriptionService = require("../services/subscriptionService");
 const { handleServiceError } = require("../utils/AppError");
 
 // GET /api/subscriptions
 const getUserSubscriptions = async (req, res) => {
     try {
-        const data = await purchaseService.getUserSubscriptions(req.user.id);
+        const data = await subscriptionService.getUserSubscriptions(
+            req.user.id,
+            req.query
+        );
 
         return res.status(200).json({
             success: true,
@@ -25,7 +28,7 @@ const getUserSubscriptions = async (req, res) => {
 // GET /api/subscriptions/store/:storeId
 const getStoreSubscription = async (req, res) => {
     try {
-        const data = await purchaseService.getStoreSubscription(
+        const data = await subscriptionService.getStoreSubscription(
             req.user.id,
             req.params.storeId
         );
@@ -44,7 +47,94 @@ const getStoreSubscription = async (req, res) => {
     }
 };
 
+// GET /api/subscriptions/:subscriptionId
+const getSubscriptionDetails = async (req, res) => {
+    try {
+        const data = await subscriptionService.getSubscriptionDetails(
+            req.user.id,
+            req.params.subscriptionId
+        );
+
+        return res.status(200).json({
+            success: true,
+            data,
+        });
+    } catch (error) {
+        return handleServiceError(
+            res,
+            error,
+            "Get subscription details error:",
+            "Failed to fetch subscription details."
+        );
+    }
+};
+
+// POST /api/subscriptions/:subscriptionId/renew/checkout
+const initiateRenewalCheckout = async (req, res) => {
+    try {
+        const data = await subscriptionService.initiateRenewalCheckout(
+            req.user.id,
+            req.params.subscriptionId,
+            req.body || {}
+        );
+
+        return res.status(200).json({
+            success: true,
+            data,
+        });
+    } catch (error) {
+        return handleServiceError(
+            res,
+            error,
+            "Initiate renewal checkout error:",
+            "Failed to initiate subscription renewal."
+        );
+    }
+};
+
+// POST /api/subscriptions/:subscriptionId/renew/verify
+const verifyRenewalPayment = async (req, res) => {
+    try {
+        const {
+            razorpay_order_id,
+            razorpay_payment_id,
+            razorpay_signature,
+            orderId,
+            paymentId,
+            signature,
+        } = req.body || {};
+
+        const data = await subscriptionService.verifyRenewalPayment(
+            req.user.id,
+            req.params.subscriptionId,
+            {
+                razorpayOrderId: razorpay_order_id || orderId,
+                razorpayPaymentId: razorpay_payment_id || paymentId,
+                razorpaySignature: razorpay_signature || signature,
+            }
+        );
+
+        return res.status(200).json({
+            success: true,
+            message: data.alreadyRenewed
+                ? "Subscription renewal already processed."
+                : "Subscription renewed successfully.",
+            data,
+        });
+    } catch (error) {
+        return handleServiceError(
+            res,
+            error,
+            "Verify renewal payment error:",
+            "Failed to verify subscription renewal payment."
+        );
+    }
+};
+
 module.exports = {
     getUserSubscriptions,
     getStoreSubscription,
+    getSubscriptionDetails,
+    initiateRenewalCheckout,
+    verifyRenewalPayment,
 };

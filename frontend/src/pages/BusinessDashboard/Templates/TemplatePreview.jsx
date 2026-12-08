@@ -15,7 +15,6 @@ import {
     RefreshCw,
     Sparkles,
     Check,
-    X,
 } from "lucide-react";
 
 import Storefront from "../../../Templates/Storefront";
@@ -57,7 +56,6 @@ export default function TemplatePreview() {
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [selectedPageId, setSelectedPageId] = useState("home");
     const [activeSectionId, setActiveSectionId] = useState("top");
-    const [selectNotice, setSelectNotice] = useState(false);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -152,7 +150,8 @@ export default function TemplatePreview() {
     };
 
     const handleSelectTemplate = () => {
-        setSelectNotice(true);
+        const slug = template?.slug || templateId;
+        navigate(`/dashboard/templates/${slug}/checkout`);
     };
 
     const handleResetViewport = () => {
@@ -414,23 +413,6 @@ export default function TemplatePreview() {
                             </select>
                         </div>
                     )}
-                </div>
-            )}
-
-            {/* Temporary Checkout Notice */}
-            {selectNotice && !isFullscreen && (
-                <div className="flex shrink-0 items-center justify-between gap-3 border-b border-orange-500/30 bg-orange-950/60 px-4 py-2.5 text-xs text-orange-100 sm:px-6">
-                    <span>
-                        <strong>{template.name} ({priceLabel})</strong> — Plan selection and Razorpay checkout will be connected in Step 4.
-                    </span>
-                    <button
-                        type="button"
-                        aria-label="Dismiss notice"
-                        onClick={() => setSelectNotice(false)}
-                        className="rounded p-1 text-orange-300 hover:bg-orange-900/60 hover:text-white"
-                    >
-                        <X size={14} />
-                    </button>
                 </div>
             )}
 
