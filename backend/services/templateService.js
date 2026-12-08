@@ -121,9 +121,17 @@ const findActiveTemplate = async (identifier) => {
 const getTemplateDetails = async (identifier) => {
     const template = await findActiveTemplate(identifier);
     const { templateConfig, ...details } = template;
+    const sections = Array.isArray(templateConfig?.sectionsOrder)
+        ? templateConfig.sectionsOrder
+              .map((s) => s?.label || s?.id)
+              .filter(Boolean)
+        : [];
 
     return {
-        template: details,
+        template: {
+            ...details,
+            sections,
+        },
         plans: Object.values(getPlansCatalog()),
     };
 };

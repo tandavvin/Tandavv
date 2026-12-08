@@ -43,9 +43,12 @@ function Products({
 }) {
     const t = sectionTheme(background);
 
-    // Display only active products on the public storefront.
+    // Display active products (and template demo items without an inactive/draft status).
     const activeItems = items.filter(
-        (product) => product.status === "active"
+        (product) =>
+            product &&
+            product.status !== "inactive" &&
+            product.status !== "draft"
     );
 
     const buttonCls = t.dark

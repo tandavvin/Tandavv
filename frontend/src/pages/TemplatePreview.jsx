@@ -34,13 +34,14 @@ import { getToken } from "../utils/api";
 // Determines which starter content/configuration to load.
 
 const TEMPLATE_STARTER_MAP = {
-    "modern-store": "default",
-    "creative-agency": "portfolio",
-    "health-care": "landing",
-    "restaurant": "default",
-    "education": "landing",
-    "business-pro": "default",
-    "real-estate-hub": "default",
+    "modern-store": "modern-store",
+    "creative-agency": "creative-agency",
+    "health-care": "health-care",
+    "restaurant": "restaurant",
+    "restaurant-pro": "restaurant",
+    "education": "education",
+    "business-pro": "business-pro",
+    "real-estate-hub": "real-estate-hub",
     "portfolio-minimal": "portfolio",
 };
 
@@ -83,15 +84,37 @@ const VIEWPORTS = {
    MAIN COMPONENT
 -------------------------------------------------- */
 
+function DeviceButton({ device, viewport, onSelect }) {
+    const DeviceIcon = VIEWPORTS[device].icon;
+    const active = viewport === device;
+
+    return (
+        <button
+            type="button"
+            onClick={() => onSelect(device)}
+            aria-label={`${VIEWPORTS[device].label} preview`}
+            aria-pressed={active}
+            className={`flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition-all ${
+                active
+                    ? "bg-orange-600 text-white shadow-md shadow-orange-600/20"
+                    : "text-slate-400 hover:bg-slate-700 hover:text-white"
+            }`}
+        >
+            <DeviceIcon size={16} />
+
+            <span className="hidden sm:inline">
+                {VIEWPORTS[device].label}
+            </span>
+        </button>
+    );
+}
+
 export default function TemplatePreviewPage() {
     const { templateId } = useParams();
     const navigate = useNavigate();
 
     const [viewport, setViewport] = useState("desktop");
     const [isFullscreen, setIsFullscreen] = useState(false);
-
-    const [loading, setLoading] = useState(true);
-    const [previewError, setPreviewError] = useState(false);
 
     /* -----------------------------------------------
        LOAD STARTER TEMPLATE
@@ -135,24 +158,7 @@ export default function TemplatePreviewPage() {
     const PreviewTemplate =
         TEMPLATE_COMPONENT_MAP[templateId] || Storefront;
 
-    /* -----------------------------------------------
-       LOADING STATE
-    ----------------------------------------------- */
-
-    useEffect(() => {
-        setLoading(true);
-        setPreviewError(false);
-
-        const timer = setTimeout(() => {
-            setLoading(false);
-
-            if (!starter || !storeConfig) {
-                setPreviewError(true);
-            }
-        }, 300);
-
-        return () => clearTimeout(timer);
-    }, [starter, storeConfig]);
+    const previewError = !starter || !storeConfig;
 
     /* -----------------------------------------------
        ESCAPE KEY HANDLING
@@ -219,39 +225,10 @@ export default function TemplatePreviewPage() {
     };
 
     /* -----------------------------------------------
-       DEVICE SWITCHER
-    ----------------------------------------------- */
-
-    const DeviceButton = ({ device }) => {
-        const DeviceIcon = VIEWPORTS[device].icon;
-        const active = viewport === device;
-
-        return (
-            <button
-                type="button"
-                onClick={() => setViewport(device)}
-                aria-label={`${VIEWPORTS[device].label} preview`}
-                aria-pressed={active}
-                className={`flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition-all ${
-                    active
-                        ? "bg-orange-600 text-white shadow-md shadow-orange-600/20"
-                        : "text-slate-400 hover:bg-slate-700 hover:text-white"
-                }`}
-            >
-                <DeviceIcon size={16} />
-
-                <span className="hidden sm:inline">
-                    {VIEWPORTS[device].label}
-                </span>
-            </button>
-        );
-    };
-
-    /* -----------------------------------------------
        INVALID TEMPLATE STATE
     ----------------------------------------------- */
 
-    if (!loading && previewError) {
+    if (previewError) {
         return (
             <div className="flex min-h-screen items-center justify-center bg-slate-950 px-5 font-sans">
                 <div className="w-full max-w-md rounded-3xl border border-slate-800 bg-slate-900 p-8 text-center shadow-2xl">
@@ -277,24 +254,6 @@ export default function TemplatePreviewPage() {
                         <ArrowLeft size={16} />
                         Back to Marketplace
                     </button>
-                </div>
-            </div>
-        );
-    }
-
-    /* -----------------------------------------------
-       LOADING SCREEN
-    ----------------------------------------------- */
-
-    if (loading) {
-        return (
-            <div className="flex min-h-screen items-center justify-center bg-slate-950 font-sans">
-                <div className="text-center">
-                    <div className="mx-auto h-12 w-12 animate-spin rounded-full border-4 border-slate-700 border-t-orange-500" />
-
-                    <p className="mt-5 text-sm font-semibold text-slate-300">
-                        Preparing your template preview...
-                    </p>
                 </div>
             </div>
         );
@@ -355,9 +314,9 @@ export default function TemplatePreviewPage() {
                     {/* Center Device Switcher */}
 
                     <div className="flex items-center gap-1 rounded-xl border border-slate-800 bg-slate-800/60 p-1">
-                        <DeviceButton device="desktop" />
-                        <DeviceButton device="tablet" />
-                        <DeviceButton device="mobile" />
+                        <DeviceButton device="desktop" viewport={viewport} onSelect={setViewport} />
+                        <DeviceButton device="tablet" viewport={viewport} onSelect={setViewport} />
+                        <DeviceButton device="mobile" viewport={viewport} onSelect={setViewport} />
                     </div>
 
                     {/* Right Section */}

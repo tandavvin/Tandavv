@@ -9,6 +9,9 @@ import {
     ChevronLeft,
     ChevronRight,
     Sparkles,
+    Layers,
+    Smartphone,
+    Zap,
 } from "lucide-react";
 
 import TemplateCard from "../../../components/BusinessDashboard/Templates/TemplateCard";
@@ -67,7 +70,9 @@ export default function TemplateMarketplace() {
                 setError("");
                 setTemplates(Array.isArray(response?.data) ? response.data : []);
                 setCategories(
-                    Array.isArray(response?.categories) ? response.categories : []
+                    Array.isArray(response?.categories)
+                        ? response.categories
+                        : []
                 );
                 if (response?.pagination) {
                     setPagination(response.pagination);
@@ -76,7 +81,9 @@ export default function TemplateMarketplace() {
             .catch((err) => {
                 if (err.name === "AbortError") return;
                 console.error("Failed to load marketplace templates:", err);
-                setError(err.message || "Unable to load templates right now.");
+                setError(
+                    err.message || "Unable to load templates right now."
+                );
             })
             .finally(() => {
                 if (!controller.signal.aborted) {
@@ -146,27 +153,62 @@ export default function TemplateMarketplace() {
 
     return (
         <div className="space-y-6">
-            {/* Header */}
-            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-                <div>
-                    <div className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 px-3 py-1 text-xs font-semibold text-[#FF7200]">
-                        <Sparkles size={13} />
-                        Template Marketplace
-                    </div>
-                    <h1 className="mt-2 text-2xl font-bold text-gray-900 sm:text-3xl">
-                        Choose a template for your store
-                    </h1>
-                    <p className="mt-1 text-sm text-gray-500">
-                        Browse free and premium storefront designs. Preview any template live before selecting a plan.
-                    </p>
-                </div>
+            {/* Marketplace Showcase Banner */}
+            <section className="relative overflow-hidden rounded-3xl border border-orange-100 bg-gradient-to-br from-white via-orange-50/40 to-amber-50/60 p-6 sm:p-8">
+                <div className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-orange-200/30 blur-3xl" />
 
-                <div className="text-sm font-medium text-gray-500">
-                    {loading
-                        ? "Loading catalog..."
-                        : `${pagination.total} template${pagination.total === 1 ? "" : "s"} available`}
+                <div className="relative flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
+                    <div className="max-w-2xl">
+                        <div className="inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-white px-3 py-1 text-xs font-bold text-[#FF7200] shadow-sm">
+                            <Sparkles size={13} />
+                            TANDAVV Template Marketplace
+                        </div>
+
+                        <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-gray-900 sm:text-3xl lg:text-4xl">
+                            Choose a storefront built to convert
+                        </h1>
+
+                        <p className="mt-2 text-sm leading-relaxed text-gray-600 sm:text-base">
+                            Explore free and premium industry designs engineered
+                            for speed, mobile responsiveness, and full drag-and-drop
+                            customization inside the TANDAVV editor.
+                        </p>
+
+                        <div className="mt-4 flex flex-wrap items-center gap-4 text-xs font-semibold text-gray-600">
+                            <span className="inline-flex items-center gap-1.5">
+                                <Smartphone size={14} className="text-[#FF7200]" />
+                                Desktop, Tablet & Mobile Ready
+                            </span>
+                            <span className="inline-flex items-center gap-1.5">
+                                <Layers size={14} className="text-[#FF7200]" />
+                                Customizable Sections & Themes
+                            </span>
+                            <span className="inline-flex items-center gap-1.5">
+                                <Zap size={14} className="text-[#FF7200]" />
+                                Instant Store Activation
+                            </span>
+                        </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-3 self-start rounded-2xl border border-gray-200/80 bg-white px-4 py-3 shadow-sm lg:self-end">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-orange-50 text-[#FF7200]">
+                            <LayoutTemplate size={20} />
+                        </div>
+                        <div>
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                                Catalog
+                            </p>
+                            <p className="text-sm font-bold text-gray-900">
+                                {loading
+                                    ? "Loading templates..."
+                                    : `${pagination.total} template${
+                                          pagination.total === 1 ? "" : "s"
+                                      } ready`}
+                            </p>
+                        </div>
+                    </div>
                 </div>
-            </div>
+            </section>
 
             {/* Filters */}
             <TemplateFilters
@@ -187,7 +229,10 @@ export default function TemplateMarketplace() {
             {error && !loading && (
                 <div className="rounded-2xl border border-red-200 bg-red-50 p-6">
                     <div className="flex items-start gap-3">
-                        <AlertCircle className="mt-0.5 shrink-0 text-red-600" size={20} />
+                        <AlertCircle
+                            className="mt-0.5 shrink-0 text-red-600"
+                            size={20}
+                        />
                         <div>
                             <h2 className="text-sm font-bold text-red-900">
                                 Could not load templates
@@ -238,7 +283,8 @@ export default function TemplateMarketplace() {
                         No templates match your filters
                     </h2>
                     <p className="mt-1 text-sm text-gray-500">
-                        Try clearing your search query or switching to a different category.
+                        Try clearing your search query or switching to a
+                        different category.
                     </p>
                     {hasActiveFilters && (
                         <button
@@ -271,14 +317,18 @@ export default function TemplateMarketplace() {
                     {pagination.totalPages > 1 && (
                         <div className="flex items-center justify-between rounded-2xl border border-gray-200 bg-white px-4 py-3">
                             <p className="text-xs font-medium text-gray-500">
-                                Page {pagination.page} of {pagination.totalPages}
+                                Page {pagination.page} of{" "}
+                                {pagination.totalPages} ({pagination.total}{" "}
+                                templates)
                             </p>
 
                             <div className="flex items-center gap-2">
                                 <button
                                     type="button"
                                     disabled={pagination.page <= 1}
-                                    onClick={() => handlePageChange(Math.max(1, page - 1))}
+                                    onClick={() =>
+                                        handlePageChange(Math.max(1, page - 1))
+                                    }
                                     className="inline-flex items-center gap-1 rounded-xl border border-gray-200 px-3 py-1.5 text-xs font-semibold text-gray-700 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
                                 >
                                     <ChevronLeft size={14} />
@@ -286,10 +336,15 @@ export default function TemplateMarketplace() {
                                 </button>
                                 <button
                                     type="button"
-                                    disabled={pagination.page >= pagination.totalPages}
+                                    disabled={
+                                        pagination.page >= pagination.totalPages
+                                    }
                                     onClick={() =>
                                         handlePageChange(
-                                            Math.min(pagination.totalPages, page + 1)
+                                            Math.min(
+                                                pagination.totalPages,
+                                                page + 1
+                                            )
                                         )
                                     }
                                     className="inline-flex items-center gap-1 rounded-xl border border-gray-200 px-3 py-1.5 text-xs font-semibold text-gray-700 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"

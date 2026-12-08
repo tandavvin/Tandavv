@@ -12,6 +12,8 @@ import {
     AlertCircle,
     RefreshCw,
     Sparkles,
+    Palette,
+    ShieldCheck,
 } from "lucide-react";
 
 import TemplateGallery from "../../../components/BusinessDashboard/Templates/TemplateGallery";
@@ -69,12 +71,15 @@ export default function TemplateDetails() {
                     signal: controller.signal,
                 })
                     .then((relRes) => {
-                        const items = Array.isArray(relRes?.data) ? relRes.data : [];
+                        const items = Array.isArray(relRes?.data)
+                            ? relRes.data
+                            : [];
                         const filtered = items
                             .filter(
                                 (item) =>
                                     item.slug !== loadedTemplate.slug &&
-                                    String(item._id) !== String(loadedTemplate._id)
+                                    String(item._id) !==
+                                        String(loadedTemplate._id)
                             )
                             .slice(0, 3);
                         setRelated(filtered);
@@ -156,13 +161,17 @@ export default function TemplateDetails() {
 
                 <div className="rounded-2xl border border-red-200 bg-red-50 p-6">
                     <div className="flex items-start gap-3">
-                        <AlertCircle className="mt-0.5 shrink-0 text-red-600" size={20} />
+                        <AlertCircle
+                            className="mt-0.5 shrink-0 text-red-600"
+                            size={20}
+                        />
                         <div>
                             <h1 className="text-base font-bold text-red-900">
                                 Template not available
                             </h1>
                             <p className="mt-1 text-sm text-red-700">
-                                {error || "The requested template could not be found."}
+                                {error ||
+                                    "The requested template could not be found."}
                             </p>
                             <div className="mt-4 flex flex-wrap gap-2">
                                 <button
@@ -187,9 +196,19 @@ export default function TemplateDetails() {
         );
     }
 
-    const isFree = Boolean(template.isFree) || Number(template.price || 0) === 0;
+    const isFree =
+        Boolean(template.isFree) || Number(template.price || 0) === 0;
     const priceLabel = formatPaiseToINR(template.price, { isFree });
     const features = Array.isArray(template.features) ? template.features : [];
+    const templateSections =
+        Array.isArray(template.sections) && template.sections.length > 0
+            ? template.sections
+            : Array.isArray(template.templateConfig?.sectionsOrder) &&
+              template.templateConfig.sectionsOrder.length > 0
+            ? template.templateConfig.sectionsOrder.map(
+                  (s) => s.label || s.id
+              )
+            : INCLUDED_SECTIONS;
 
     return (
         <div className="space-y-8">
@@ -204,7 +223,7 @@ export default function TemplateDetails() {
                 </Link>
 
                 <div className="flex items-center gap-2 text-xs text-gray-500">
-                    <span className="rounded-full bg-gray-100 px-3 py-1 font-semibold text-gray-700">
+                    <span className="rounded-full border border-gray-200 bg-white px-3 py-1 font-semibold text-gray-700">
                         {template.category}
                     </span>
                     {template.version && (
@@ -219,10 +238,13 @@ export default function TemplateDetails() {
             <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
                 {/* Left Column: Gallery, Features, Sections, Responsiveness */}
                 <div className="space-y-6 lg:col-span-7">
-                    <TemplateGallery template={template} />
+                    <TemplateGallery
+                        template={template}
+                        onPreview={handlePreview}
+                    />
 
                     {/* Features */}
-                    <section className="rounded-2xl border border-gray-200 bg-white p-5 sm:p-6">
+                    <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
                         <div className="flex items-center gap-2">
                             <Sparkles size={18} className="text-[#FF7200]" />
                             <h2 className="text-lg font-bold text-gray-900">
@@ -235,13 +257,13 @@ export default function TemplateDetails() {
                                 {features.map((feature) => (
                                     <div
                                         key={feature}
-                                        className="flex items-start gap-2.5 rounded-xl border border-gray-100 bg-gray-50/70 p-3"
+                                        className="flex items-start gap-2.5 rounded-xl border border-gray-100 bg-gray-50/80 p-3.5"
                                     >
                                         <CheckCircle2
                                             size={17}
                                             className="mt-0.5 shrink-0 text-emerald-600"
                                         />
-                                        <span className="text-sm text-gray-700">
+                                        <span className="text-sm font-medium text-gray-700">
                                             {feature}
                                         </span>
                                     </div>
@@ -249,14 +271,15 @@ export default function TemplateDetails() {
                             </div>
                         ) : (
                             <p className="mt-3 text-sm text-gray-500">
-                                Fully customizable sections, typography, brand colors, and multi-page support.
+                                Fully customizable sections, typography, brand
+                                colors, and multi-page support.
                             </p>
                         )}
                     </section>
 
                     {/* Included Sections & Responsive Support */}
                     <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
-                        <section className="rounded-2xl border border-gray-200 bg-white p-5">
+                        <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
                             <div className="flex items-center gap-2">
                                 <Layers size={18} className="text-[#FF7200]" />
                                 <h2 className="text-base font-bold text-gray-900">
@@ -264,7 +287,7 @@ export default function TemplateDetails() {
                                 </h2>
                             </div>
                             <ul className="mt-3 space-y-2">
-                                {INCLUDED_SECTIONS.map((sec) => (
+                                {templateSections.map((sec) => (
                                     <li
                                         key={sec}
                                         className="flex items-center gap-2 text-xs font-medium text-gray-600"
@@ -276,23 +299,46 @@ export default function TemplateDetails() {
                             </ul>
                         </section>
 
-                        <section className="rounded-2xl border border-gray-200 bg-white p-5">
+                        <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
                             <div className="flex items-center gap-2">
-                                <Smartphone size={18} className="text-[#FF7200]" />
+                                <Smartphone
+                                    size={18}
+                                    className="text-[#FF7200]"
+                                />
                                 <h2 className="text-base font-bold text-gray-900">
                                     Responsive & Editor Ready
                                 </h2>
                             </div>
                             <p className="mt-3 text-xs leading-relaxed text-gray-600">
-                                Designed for mobile, tablet, and desktop storefronts. After activation, a copy of this template is saved to your store so you can customize text, products, images, and pages without affecting other stores.
+                                Designed for mobile, tablet, and desktop
+                                storefronts. After activation, an independent
+                                snapshot is saved to your store so you can
+                                edit sections, colors, products, and pages in
+                                the TANDAVV editor.
                             </p>
+                            <div className="mt-4 flex flex-wrap gap-2 text-[11px] font-semibold text-gray-600">
+                                <span className="inline-flex items-center gap-1 rounded-lg bg-gray-100 px-2.5 py-1">
+                                    <Palette
+                                        size={12}
+                                        className="text-[#FF7200]"
+                                    />
+                                    Custom Theme
+                                </span>
+                                <span className="inline-flex items-center gap-1 rounded-lg bg-gray-100 px-2.5 py-1">
+                                    <ShieldCheck
+                                        size={12}
+                                        className="text-emerald-600"
+                                    />
+                                    Safe Store Snapshot
+                                </span>
+                            </div>
                         </section>
                     </div>
                 </div>
 
                 {/* Right Column: Title, Actions, Pricing */}
                 <div className="space-y-6 lg:col-span-5">
-                    <div className="rounded-2xl border border-gray-200 bg-white p-5 sm:p-6">
+                    <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
                         <div className="flex items-center justify-between gap-2">
                             <span className="rounded-full bg-orange-50 px-3 py-1 text-xs font-semibold text-[#FF7200]">
                                 {template.category}
@@ -309,7 +355,7 @@ export default function TemplateDetails() {
                             </span>
                         </div>
 
-                        <h1 className="mt-4 text-2xl font-bold text-gray-900 sm:text-3xl">
+                        <h1 className="mt-4 text-2xl font-extrabold tracking-tight text-gray-900 sm:text-3xl">
                             {template.name}
                         </h1>
 
@@ -322,12 +368,12 @@ export default function TemplateDetails() {
                             <button
                                 type="button"
                                 onClick={() => handleSelectTemplate(template)}
-                                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#FF7200] px-5 py-3 text-sm font-semibold text-white transition hover:bg-orange-600"
+                                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#FF7200] px-5 py-3 text-sm font-semibold text-white shadow-sm shadow-orange-200 transition hover:bg-orange-600"
                             >
                                 <span>
                                     {isFree
-                                        ? "Select Free Template"
-                                        : `Select Template (${priceLabel})`}
+                                        ? "Use Free Template"
+                                        : `Use Template (${priceLabel})`}
                                 </span>
                                 <ArrowRight size={16} />
                             </button>
@@ -338,7 +384,7 @@ export default function TemplateDetails() {
                                 className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-5 py-3 text-sm font-semibold text-gray-700 transition hover:border-orange-300 hover:bg-orange-50 hover:text-[#FF7200]"
                             >
                                 <Eye size={16} />
-                                Preview Template
+                                Open Live Interactive Preview
                             </button>
                         </div>
                     </div>
