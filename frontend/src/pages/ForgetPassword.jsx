@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
+import { apiFetch } from "../utils/api";
 
 const STEPS = ["email", "code", "password", "done"];
 
@@ -62,20 +63,22 @@ function ForgotPassword() {
     setLoading(true);
 
     try {
-      const response = await fetch(`https://tandavv.onrender.com/api/auth/forgot-password`, {
+      const data = await apiFetch("/auth/forgot-password", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
+        body: { email },
+        auth: false,
       });
-      const data = await response.json();
 
-      if (response.ok && data.success) {
+      if (data.success) {
         setStep("code");
       } else {
         setError(data.message || "Unable to send verification code.");
       }
-    } catch {
-      setError("Server connection error. Please ensure the backend is running.");
+    } catch (err) {
+      setError(
+        err?.message ||
+          "Server connection error. Please ensure the backend is running."
+      );
     } finally {
       setLoading(false);
     }
@@ -87,20 +90,22 @@ function ForgotPassword() {
     setLoading(true);
 
     try {
-      const response = await fetch(`https://tandavv.onrender.com/api/auth/verify-reset-code`, {
+      const data = await apiFetch("/auth/verify-reset-code", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, code }),
+        body: { email, code },
+        auth: false,
       });
-      const data = await response.json();
 
-      if (response.ok && data.success) {
+      if (data.success) {
         setStep("password");
       } else {
         setError(data.message || "Invalid verification code.");
       }
-    } catch {
-      setError("Server connection error. Please ensure the backend is running.");
+    } catch (err) {
+      setError(
+        err?.message ||
+          "Server connection error. Please ensure the backend is running."
+      );
     } finally {
       setLoading(false);
     }
@@ -117,20 +122,22 @@ function ForgotPassword() {
 
     setLoading(true);
     try {
-      const response = await fetch(`https://tandavv.onrender.com/api/auth/reset-password`, {
+      const data = await apiFetch("/auth/reset-password", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, newPassword }),
+        body: { email, newPassword },
+        auth: false,
       });
-      const data = await response.json();
 
-      if (response.ok && data.success) {
+      if (data.success) {
         setStep("done");
       } else {
         setError(data.message || "Failed to reset password.");
       }
-    } catch {
-      setError("Server connection error. Please ensure the backend is running.");
+    } catch (err) {
+      setError(
+        err?.message ||
+          "Server connection error. Please ensure the backend is running."
+      );
     } finally {
       setLoading(false);
     }

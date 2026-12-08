@@ -165,9 +165,6 @@ app.use(
 // ---------- Request cookies ----------
 app.use(cookieParser());
 
-// ---------- Team routes ----------
-app.use("/api/team", teamRoutes);
-
 // ---------- Uploaded images ----------
 fs.mkdirSync(UPLOAD_ROOT, { recursive: true });
 
@@ -197,6 +194,9 @@ app.post(
 
 // ---------- Request body parser ----------
 app.use(express.json({ limit: "2mb" }));
+
+// Team routes require parsed JSON request bodies
+app.use("/api/team", teamRoutes);
 
 // ---------- API routes ----------
 app.use("/api/auth", authRoutes);

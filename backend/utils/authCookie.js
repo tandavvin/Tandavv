@@ -1,11 +1,20 @@
 // utils/authCookie.js
 
+const isProduction = process.env.NODE_ENV === "production";
+
 const cookieOptions = {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "none",
-    secure: true,
+    secure: isProduction,
+    sameSite: isProduction ? "none" : "lax",
     maxAge: 7 * 24 * 60 * 60 * 1000,
+    path: "/",
+};
+
+// Cookie clearing must match the original cookie's scope.
+const clearCookieOptions = {
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: isProduction ? "none" : "lax",
     path: "/",
 };
 
@@ -14,13 +23,7 @@ const setAuthCookie = (res, token) => {
 };
 
 const clearAuthCookie = (res) => {
-    res.clearCookie("token", {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "none",
-        secure: true,
-        path: "/",
-    });
+    res.clearCookie("token", clearCookieOptions);
 };
 
 module.exports = {

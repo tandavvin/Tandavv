@@ -73,7 +73,6 @@ const loginUser = async (req, res) => {
             success: true,
             message: "Login successful",
             user,
-            data: token,
         });
     } catch (error) {
         return handleServiceError(
