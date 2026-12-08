@@ -3,6 +3,8 @@
 // Run: node scripts/seedTemplates.js [--force]
 
 require("dotenv").config({ quiet: true });
+const dns = require("dns");
+dns.setServers(["8.8.8.8", "8.8.4.4", "1.1.1.1"]);
 const mongoose = require("mongoose");
 const connectDB = require("../config/db");
 const { seedDefaultTemplates } = require("../utils/seedTemplates");

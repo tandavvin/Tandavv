@@ -10,6 +10,7 @@ const connectDB = require("./config/db");
 const {
   processExpiredSubscriptions,
 } = require("./services/subscriptionService");
+const { seedDefaultTemplates } = require("./utils/seedTemplates");
 
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 16) {
   console.error("JWT_SECRET is missing or too short. Set a long random value in backend/.env");
@@ -87,7 +88,14 @@ const startSubscriptionExpiryScheduler = () => {
 };
 
 connectDB()
-  .then(() => {
+  .then(async () => {
+    try {
+      const seeded = await seedDefaultTemplates({ force: false });
+      console.log(`[Template Seeder] Verified ${seeded.length} default marketplace templates.`);
+    } catch (error) {
+      console.error("[Template Seeder] Startup seed failed:", error);
+    }
+
     startSubscriptionExpiryScheduler();
 
     app.listen(PORT, () => {

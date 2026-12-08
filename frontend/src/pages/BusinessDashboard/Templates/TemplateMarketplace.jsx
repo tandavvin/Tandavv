@@ -45,6 +45,10 @@ export default function TemplateMarketplace() {
 
     // Debounce search input to avoid excessive API requests while typing
     useEffect(() => {
+        if (searchInput === debouncedSearch) {
+            return undefined;
+        }
+
         const timer = setTimeout(() => {
             setDebouncedSearch(searchInput);
             setPage(1);
@@ -52,7 +56,7 @@ export default function TemplateMarketplace() {
         }, 250);
 
         return () => clearTimeout(timer);
-    }, [searchInput]);
+    }, [searchInput, debouncedSearch]);
 
     useEffect(() => {
         const controller = new AbortController();
