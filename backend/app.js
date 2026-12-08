@@ -26,9 +26,14 @@ const publicRoutes = require("./routes/publicRoutes");
 const uploadRoutes = require("./routes/uploadRoutes");
 const adminRoutes = require("./routes/adminRoutes");
 const notificationRoutes = require("./routes/notificationRoutes");
+const templateRoutes = require("./routes/templateRoutes");
+const templatePurchaseRoutes = require("./routes/templatePurchaseRoutes");
+const paymentRoutes = require("./routes/paymentRoutes");
+const subscriptionRoutes = require("./routes/subscriptionRoutes");
 
 // ---------- Controllers and middleware ----------
 const { UPLOAD_ROOT } = require("./controllers/uploadController");
+const { razorpayWebhook } = require("./controllers/paymentController");
 const { notFound, errorHandler } = require("./middleware/errorHandler");
 
 // ---------- Passport configuration ----------
@@ -181,6 +186,13 @@ app.use(
 // Upload routes must be mounted BEFORE express.json.
 app.use("/api/upload", uploadRoutes);
 
+// Razorpay webhook must be mounted BEFORE express.json so HMAC verifies exact raw body bytes.
+app.post(
+    "/api/payments/webhook/razorpay",
+    express.raw({ type: "application/json", limit: "1mb" }),
+    razorpayWebhook
+);
+
 // ---------- Request body parser ----------
 app.use(express.json({ limit: "2mb" }));
 
@@ -192,6 +204,10 @@ app.use("/api/admin", adminRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/admin/products", adminProductRoutes);
 app.use("/api/domains", domainRoutes);
+app.use("/api/templates", templateRoutes);
+app.use("/api/purchases", templatePurchaseRoutes);
+app.use("/api/payments", paymentRoutes);
+app.use("/api/subscriptions", subscriptionRoutes);
 
 // ---------- Health checks ----------
 app.get("/", (req, res) => {

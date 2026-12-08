@@ -99,11 +99,14 @@ const { db, users, validationError } = installFakeDb();
   const userB = { id: String(oid()) };
 
   let storeA1;
-  await test("getAllStores auto-creates a first store", async () => {
+  await test("getAllStores returns empty list for a new user and createStore creates the first store", async () => {
     const r = res();
     await config.getAllStores({ user: userA, query: {} }, r);
-    assert.equal(r.code, 200); assert.equal(r.body.count, 1);
-    storeA1 = r.body.data[0];
+    assert.equal(r.code, 200); assert.equal(r.body.count, 0);
+    const created = res();
+    await config.createStore({ user: userA, body: { storeName: "First Store" } }, created);
+    assert.equal(created.code, 201);
+    storeA1 = created.body.data;
   });
   await test("createStore accepts starter config and sanitises it", async () => {
     const r = res();

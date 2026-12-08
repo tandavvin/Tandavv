@@ -7,7 +7,6 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const EmailOTP = require("../models/EmailOTP");
 const User = require("../models/User");
-const StoreConfig = require("../models/StoreConfig");
 const sendEmail = require("../utils/sendEmail");
 const { AppError } = require("../utils/AppError");
 
@@ -301,12 +300,6 @@ const verifySignupOTP = async ({ name, username, email, password, otp } = {}) =>
             password: hashedPassword,
             role: "user",
         });
-
-        await StoreConfig.create({
-            userId: user._id,
-            storeName: `${cleanName}'s Store`,
-            storeEmail: user.email,
-        });
     } catch (creationError) {
         if (user) {
             await User.deleteOne({ _id: user._id });
@@ -451,12 +444,6 @@ const signupUser = async ({ name, username, email, password } = {}) => {
         }
         throw error;
     }
-
-    await StoreConfig.create({
-        userId: user._id,
-        storeName: `${cleanName}'s Store`,
-        storeEmail: user.email,
-    });
 
     const token = generateToken(user._id);
 

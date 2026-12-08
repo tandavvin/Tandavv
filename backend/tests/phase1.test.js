@@ -1,0 +1,725 @@
+// tests/phase1.test.js
+//
+// Self-contained Phase 1 verification suite (no live MongoDB or live Razorpay account required).
+// Covers: plan pricing config, schema validation, zero-store signup/config, template catalog & preview,
+// server-side pricing enforcement, Razorpay order creation, HMAC signature & raw-body webhook checks,
+// and idempotent purchase + subscription + store activation.
+
+const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
+const http = require("node:http");
+const mongoose = require("mongoose");
+
+process.env.JWT_SECRET = "phase1-test-secret-phase1-test-secret";
+process.env.API_KEY_RESEND = "re_test_dummy";
+process.env.RAZORPAY_KEY_ID = "rzp_test_tandavv_123";
+process.env.RAZORPAY_KEY_SECRET = "rzp_secret_tandavv_456";
+process.env.RAZORPAY_WEBHOOK_SECRET = "rzp_webhook_secret_789";
+
+const { getPlanPricing, getPlansCatalog } = require("../config/plans");
+const {
+    setRazorpayClient,
+    verifyPaymentSignature,
+    verifyWebhookSignature,
+} = require("../config/paymentGateway");
+
+const User = require("../models/User");
+const StoreConfig = require("../models/StoreConfig");
+const Template = require("../models/Template");
+const Payment = require("../models/Payment");
+const TemplatePurchase = require("../models/TemplatePurchase");
+const Subscription = require("../models/Subscription");
+
+const { seedDefaultTemplates, DEFAULT_TEMPLATES } = require("../utils/seedTemplates");
+const authController = require("../controllers/authController");
+const configController = require("../controllers/configController");
+const templateController = require("../controllers/templateController");
+const purchaseController = require("../controllers/templatePurchaseController");
+const app = require("../app");
+
+const oid = () => new mongoose.Types.ObjectId();
+
+const mockRes = () => {
+    const r = { code: 200, body: null, headers: {}, cookies: {} };
+    r.status = (c) => {
+        r.code = c;
+        return r;
+    };
+    r.json = (b) => {
+        r.body = b;
+        return r;
+    };
+    r.send = (b) => {
+        r.body = b;
+        return r;
+    };
+    r.setHeader = (k, v) => {
+        r.headers[k] = v;
+    };
+    r.cookie = (name, val) => {
+        r.cookies[name] = val;
+    };
+    r.clearCookie = (name) => {
+        delete r.cookies[name];
+    };
+    return r;
+};
+
+// Lightweight in-memory model store supporting queries, sort, skip, limit, populate, distinct, and atomic findOneAndUpdate
+function installPhase1InMemoryDb() {
+    const store = {
+        users: [],
+        stores: [],
+        templates: [],
+        payments: [],
+        purchases: [],
+        subscriptions: [],
+    };
+
+    const matches = (doc, filter = {}) => {
+        for (const [key, cond] of Object.entries(filter)) {
+            if (key === "$or") {
+                if (!cond.some((sub) => matches(doc, sub))) return false;
+                continue;
+            }
+            const val = doc[key];
+            if (cond instanceof RegExp) {
+                if (!cond.test(String(val || ""))) return false;
+            } else if (cond && typeof cond === "object" && !mongoose.isValidObjectId(cond) && !(cond instanceof Date)) {
+                if ("$ne" in cond && String(val) === String(cond.$ne)) return false;
+                if ("$nin" in cond && cond.$nin.map(String).includes(String(val))) return false;
+            } else if (String(val) !== String(cond)) {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    const clone = (doc) => JSON.parse(JSON.stringify(doc));
+
+    const wrap = (collection, raw) => {
+        const doc = { ...raw };
+        doc.toObject = () => {
+            const out = { ...doc };
+            delete out.toObject;
+            delete out.save;
+            delete out.markModified;
+            delete out.set;
+            return clone(out);
+        };
+        doc.markModified = () => {};
+        doc.set = (k, v) => {
+            doc[k] = v;
+        };
+        doc.save = async () => {
+            doc.updatedAt = new Date();
+            const idx = collection.findIndex((item) => String(item._id) === String(doc._id));
+            if (idx >= 0) collection[idx] = doc;
+            return doc;
+        };
+        return doc;
+    };
+
+    const makeQuery = (rowsPromise, single = false) => {
+        let selectSpec = null;
+        let sortSpec = null;
+        let skipN = 0;
+        let limitN = null;
+        const populates = [];
+
+        const resolveRows = async () => {
+            let rows = await rowsPromise;
+            if (single) {
+                if (!rows) return null;
+                let out = rows;
+                if (selectSpec) out = applySelect(out, selectSpec);
+                for (const p of populates) out = applyPopulate(out, p);
+                return out;
+            }
+            let list = [...rows];
+            if (sortSpec) {
+                const [[field, dir]] = Object.entries(sortSpec);
+                list.sort((a, b) => {
+                    const av = a[field] instanceof Date ? a[field].getTime() : a[field];
+                    const bv = b[field] instanceof Date ? b[field].getTime() : b[field];
+                    if (av < bv) return dir === -1 ? 1 : -1;
+                    if (av > bv) return dir === -1 ? -1 : 1;
+                    return 0;
+                });
+            }
+            if (skipN) list = list.slice(skipN);
+            if (limitN !== null) list = list.slice(0, limitN);
+            if (selectSpec) list = list.map((r) => applySelect(r, selectSpec));
+            for (const p of populates) list = list.map((r) => applyPopulate(r, p));
+            return list;
+        };
+
+        const applySelect = (doc, spec) => {
+            const copy = doc.toObject ? doc.toObject() : clone(doc);
+            const parts = String(spec).trim().split(/\s+/);
+            const exclude = parts.every((p) => p.startsWith("-"));
+            if (exclude) {
+                for (const p of parts) delete copy[p.slice(1)];
+                return wrap([], copy);
+            }
+            const picked = { _id: copy._id };
+            for (const p of parts) {
+                if (p in copy) picked[p] = copy[p];
+            }
+            return wrap([], picked);
+        };
+
+        const applyPopulate = (doc, { field }) => {
+            const mapByField = {
+                templateId: store.templates,
+                storeId: store.stores,
+                paymentId: store.payments,
+                subscriptionId: store.subscriptions,
+            };
+            const target = mapByField[field];
+            if (!target || !doc[field]) return doc;
+            const found = target.find((x) => String(x._id) === String(doc[field]));
+            if (!found) return doc;
+            return { ...doc, [field]: found.toObject ? found.toObject() : clone(found) };
+        };
+
+        const q = {
+            select(s) {
+                selectSpec = s;
+                return q;
+            },
+            sort(s) {
+                sortSpec = s;
+                return q;
+            },
+            skip(n) {
+                skipN = n;
+                return q;
+            },
+            limit(n) {
+                limitN = n;
+                return q;
+            },
+            populate(field) {
+                populates.push({ field });
+                return q;
+            },
+            lean() {
+                return resolveRows().then((res) =>
+                    Array.isArray(res)
+                        ? res.map((x) => (x?.toObject ? x.toObject() : x))
+                        : res?.toObject
+                        ? res.toObject()
+                        : res
+                );
+            },
+            then(onFulfilled, onRejected) {
+                return resolveRows().then(onFulfilled, onRejected);
+            },
+            catch(onRejected) {
+                return resolveRows().catch(onRejected);
+            },
+        };
+        return q;
+    };
+
+    const bindModel = (Model, col, defaults = () => ({})) => {
+        Model.create = async (input) => {
+            const isArray = Array.isArray(input);
+            const items = isArray ? input : [input];
+            const created = [];
+            for (const item of items) {
+                const inst = new Model(item);
+                await inst.validate();
+                const doc = wrap(col, {
+                    _id: oid(),
+                    createdAt: new Date(),
+                    updatedAt: new Date(),
+                    ...defaults(),
+                    ...clone(item),
+                });
+                col.push(doc);
+                created.push(doc);
+            }
+            return isArray ? created : created[0];
+        };
+        Model.find = (f = {}) => makeQuery(Promise.resolve(col.filter((d) => matches(d, f))), false);
+        Model.findOne = (f = {}) => makeQuery(Promise.resolve(col.find((d) => matches(d, f)) || null), true);
+        Model.findById = (id) => makeQuery(Promise.resolve(col.find((d) => String(d._id) === String(id)) || null), true);
+        Model.countDocuments = async (f = {}) => col.filter((d) => matches(d, f)).length;
+        Model.distinct = async (field, f = {}) => [
+            ...new Set(col.filter((d) => matches(d, f)).map((d) => d[field]).filter(Boolean)),
+        ];
+        Model.findOneAndUpdate = async (f, upd, opts = {}) => {
+            // Support $ne on array field (webhookEvents)
+            const matched = col.find((d) => {
+                for (const [k, v] of Object.entries(f)) {
+                    if (k === "webhookEvents" && v && "$ne" in v) {
+                        if ((d.webhookEvents || []).includes(v.$ne)) return false;
+                    } else if (!matches(d, { [k]: v })) {
+                        return false;
+                    }
+                }
+                return true;
+            });
+            if (!matched) {
+                if (opts.upsert) {
+                    const insertData = { ...(upd.$setOnInsert || {}), ...(upd.$set || {}) };
+                    return Model.create(insertData);
+                }
+                return null;
+            }
+            if (upd.$set) Object.assign(matched, clone(upd.$set));
+            if (upd.$addToSet) {
+                for (const [k, v] of Object.entries(upd.$addToSet)) {
+                    matched[k] = matched[k] || [];
+                    if (!matched[k].includes(v)) matched[k].push(v);
+                }
+            }
+            matched.updatedAt = new Date();
+            return matched;
+        };
+        Model.updateMany = async (f, upd) => {
+            let modified = 0;
+            for (const d of col) {
+                if (matches(d, f)) {
+                    if (upd.$set) Object.assign(d, clone(upd.$set));
+                    d.updatedAt = new Date();
+                    modified += 1;
+                }
+            }
+            return { modifiedCount: modified };
+        };
+        Model.findByIdAndUpdate = async (id, upd, opts) =>
+            Model.findOneAndUpdate({ _id: id }, upd, opts);
+        Model.deleteOne = async (f) => {
+            const idx = col.findIndex((d) => matches(d, f));
+            if (idx < 0) return { deletedCount: 0 };
+            col.splice(idx, 1);
+            return { deletedCount: 1 };
+        };
+    };
+
+    bindModel(User, store.users);
+    bindModel(StoreConfig, store.stores, () => ({
+        published: false,
+        status: "active",
+        plan: "starter",
+        templateId: "default",
+        storeName: "My Storefront",
+    }));
+    bindModel(Template, store.templates, () => ({
+        currency: "INR",
+        isPublished: true,
+        isActive: true,
+        version: "1.0.0",
+    }));
+    bindModel(Payment, store.payments, () => ({
+        provider: "razorpay",
+        currency: "INR",
+        status: "created",
+        webhookEvents: [],
+    }));
+    bindModel(TemplatePurchase, store.purchases, () => ({
+        currency: "INR",
+        status: "pending",
+    }));
+    bindModel(Subscription, store.subscriptions, () => ({
+        currency: "INR",
+        status: "active",
+    }));
+
+    return store;
+}
+
+const results = [];
+let passed = 0;
+async function test(name, fn) {
+    try {
+        await fn();
+        passed += 1;
+        results.push(`  ok   ${name}`);
+    } catch (err) {
+        results.push(`  FAIL ${name}\n       ${err.stack || err.message}`);
+        process.exitCode = 1;
+    }
+}
+
+(async () => {
+    const db = installPhase1InMemoryDb();
+
+    let orderCounter = 0;
+    const createdOrders = [];
+    setRazorpayClient({
+        orders: {
+            create: async (opts) => {
+                orderCounter += 1;
+                const order = {
+                    id: `order_rzp_test_${orderCounter}`,
+                    amount: opts.amount,
+                    currency: opts.currency,
+                    receipt: opts.receipt,
+                    notes: opts.notes,
+                    status: "created",
+                };
+                createdOrders.push(order);
+                return order;
+            },
+        },
+    });
+
+    // 1. Plan pricing configuration
+    await test("plans config uses INR paise and rejects invalid plans/cycles", () => {
+        const catalog = getPlansCatalog();
+        assert.equal(catalog.starter.monthlyPricePaise, 0);
+        assert.equal(catalog.pro.monthlyPricePaise, 49900);
+        assert.equal(catalog.pro.yearlyPricePaise, 478800);
+        assert.equal(catalog.business_growth.monthlyPricePaise, 149900);
+        assert.equal(catalog.business_growth.yearlyPricePaise, 1438800);
+
+        const proYearly = getPlanPricing("pro", "yearly");
+        assert.equal(proYearly.pricePaise, 478800);
+        assert.equal(proYearly.durationDays, 365);
+
+        assert.throws(() => getPlanPricing("invalid", "monthly"), /Invalid subscription plan/);
+        assert.throws(() => getPlanPricing("pro", "weekly"), /Billing cycle/);
+    });
+
+    // 2. Mongoose model validation
+    await test("Phase 1 Mongoose schemas validate required fields and reject negative prices", async () => {
+        const badTemplate = new Template({ name: "Bad", slug: "bad", category: "Test", price: -100 });
+        await assert.rejects(() => badTemplate.validate());
+
+        const badPayment = new Payment({ userId: oid(), orderId: "ord_1", amount: -1 });
+        await assert.rejects(() => badPayment.validate());
+
+        const badSub = new Subscription({ userId: oid(), storeId: oid(), plan: "enterprise", amount: 0 });
+        await assert.rejects(() => badSub.validate());
+    });
+
+    // 3. Zero-store signup & GET /api/config behavior
+    let userAId;
+    let userBId;
+    await test("signup starts user with zero stores and GET /config does not auto-create a store", async () => {
+        const rSignup = mockRes();
+        await authController.signupUser(
+            { body: { name: "Bikas", username: "bikas_1", email: "bikas@example.com", password: "secret123" } },
+            rSignup
+        );
+        assert.equal(rSignup.code, 201);
+        assert.equal(db.stores.length, 0);
+        userAId = String(rSignup.body.user.id);
+
+        const rSignupB = mockRes();
+        await authController.signupUser(
+            { body: { name: "Riya", username: "riya_1", email: "riya@example.com", password: "secret123" } },
+            rSignupB
+        );
+        assert.equal(rSignupB.code, 201);
+        userBId = String(rSignupB.body.user.id);
+
+        const rAll = mockRes();
+        await configController.getAllStores({ user: { id: userAId }, query: {} }, rAll);
+        assert.equal(rAll.code, 200);
+        assert.equal(rAll.body.count, 0);
+        assert.deepEqual(rAll.body.data, []);
+        assert.equal(db.stores.length, 0);
+
+        const rCfg = mockRes();
+        await configController.getConfig({ user: { id: userAId }, query: {} }, rCfg);
+        assert.equal(rCfg.code, 200);
+        assert.equal(rCfg.body.data, null);
+        assert.equal(db.stores.length, 0);
+    });
+
+    // 4. Template seed & marketplace APIs
+    await test("seedDefaultTemplates is idempotent and seeds the 5 Phase 1 templates", async () => {
+        await seedDefaultTemplates();
+        await seedDefaultTemplates();
+        assert.equal(db.templates.length, DEFAULT_TEMPLATES.length);
+
+        const bySlug = Object.fromEntries(db.templates.map((t) => [t.slug, t]));
+        assert.equal(bySlug["modern-store"].price, 0);
+        assert.equal(bySlug["modern-store"].isFree, true);
+        assert.equal(bySlug["portfolio-minimal"].price, 0);
+        assert.equal(bySlug["fashion-store"].price, 49900);
+        assert.equal(bySlug["restaurant-pro"].price, 69900);
+        assert.equal(bySlug["electronics-store"].price, 99900);
+    });
+
+    await test("template marketplace filtering, details and read-only preview work without touching stores", async () => {
+        const rPaid = mockRes();
+        await templateController.listTemplates({ query: { pricing: "paid", sort: "price_desc" } }, rPaid);
+        assert.equal(rPaid.code, 200);
+        assert.equal(rPaid.body.data.length, 3);
+        assert.equal(rPaid.body.data[0].slug, "electronics-store");
+        assert.equal(rPaid.body.data[0].templateConfig, undefined);
+
+        const rPreview = mockRes();
+        await templateController.getTemplatePreview({ params: { identifier: "fashion-store" } }, rPreview);
+        assert.equal(rPreview.code, 200);
+        assert.equal(rPreview.body.data.slug, "fashion-store");
+        assert.equal(rPreview.body.data.templateConfig.theme.brand, "rose");
+        assert.equal(db.stores.length, 0);
+    });
+
+    // 5. Server-side price enforcement (cannot spoof free activation for paid template/plan)
+    await test("activateFreeTemplate rejects paid templates or paid plans even if client passes price:0", async () => {
+        const r1 = mockRes();
+        await purchaseController.activateFreeTemplate(
+            {
+                user: { id: userAId },
+                body: { templateId: "fashion-store", plan: "starter", price: 0, isFree: true },
+            },
+            r1
+        );
+        assert.equal(r1.code, 402);
+
+        const r2 = mockRes();
+        await purchaseController.activateFreeTemplate(
+            {
+                user: { id: userAId },
+                body: { templateId: "modern-store", plan: "pro", billingCycle: "monthly" },
+            },
+            r2
+        );
+        assert.equal(r2.code, 402);
+        assert.equal(db.stores.length, 0);
+    });
+
+    // 6. Free template activation & snapshot isolation
+    await test("activateFreeTemplate creates store snapshot, purchase and starter subscription", async () => {
+        const r = mockRes();
+        await purchaseController.activateFreeTemplate(
+            {
+                user: { id: userAId },
+                body: { templateId: "modern-store", plan: "starter", storeName: "Bikas Mart" },
+            },
+            r
+        );
+        assert.equal(r.code, 201);
+        assert.equal(r.body.data.store.storeName, "Bikas Mart");
+        assert.equal(r.body.data.store.templateId, "modern-store");
+        assert.equal(r.body.data.store.plan, "starter");
+        assert.equal(r.body.data.purchase.status, "completed");
+        assert.equal(r.body.data.purchase.amount, 0);
+        assert.equal(r.body.data.subscription.plan, "starter");
+
+        // Mutating source template must NOT affect already-activated store
+        const sourceTpl = db.templates.find((t) => t.slug === "modern-store");
+        sourceTpl.templateConfig.hero.title = "Mutated Catalog Title";
+        assert.notEqual(db.stores[0].hero.title, "Mutated Catalog Title");
+    });
+
+    // 7. Paid checkout, Razorpay signature verification, cross-user guard, and idempotency
+    let paidOrderId;
+    await test("initiateCheckout computes server total (template + plan) and verify activates idempotently", async () => {
+        // Tampered amount/price in body must be ignored; Fashion (49900) + Pro Monthly (49900) = 99800
+        const rOrder = mockRes();
+        await purchaseController.initiateCheckout(
+            {
+                user: { id: userAId },
+                body: {
+                    templateId: "fashion-store",
+                    plan: "pro",
+                    billingCycle: "monthly",
+                    storeName: "Maison Bikas",
+                    amount: 100,
+                    price: 0,
+                },
+            },
+            rOrder
+        );
+        assert.equal(rOrder.code, 200);
+        assert.equal(rOrder.body.data.requiresPayment, true);
+        assert.equal(rOrder.body.data.amount, 99800);
+        assert.equal(rOrder.body.data.keyId, "rzp_test_tandavv_123");
+        assert.equal(JSON.stringify(rOrder.body).includes("rzp_secret_tandavv_456"), false);
+        paidOrderId = rOrder.body.data.orderId;
+
+        // Cross-user verification blocked
+        const rWrongUser = mockRes();
+        const sigForOrder = crypto
+            .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
+            .update(`${paidOrderId}|pay_rzp_1`)
+            .digest("hex");
+
+        await purchaseController.verifyPurchasePayment(
+            {
+                user: { id: userBId },
+                body: {
+                    razorpay_order_id: paidOrderId,
+                    razorpay_payment_id: "pay_rzp_1",
+                    razorpay_signature: sigForOrder,
+                },
+            },
+            rWrongUser
+        );
+        assert.equal(rWrongUser.code, 403);
+
+        // Invalid signature rejected
+        const rBadSig = mockRes();
+        await purchaseController.verifyPurchasePayment(
+            {
+                user: { id: userAId },
+                body: {
+                    razorpay_order_id: paidOrderId,
+                    razorpay_payment_id: "pay_rzp_1",
+                    razorpay_signature: "0".repeat(64),
+                },
+            },
+            rBadSig
+        );
+        assert.equal(rBadSig.code, 400);
+
+        // Valid verification activates purchase, subscription, and new store
+        const rVerify = mockRes();
+        await purchaseController.verifyPurchasePayment(
+            {
+                user: { id: userAId },
+                body: {
+                    razorpay_order_id: paidOrderId,
+                    razorpay_payment_id: "pay_rzp_1",
+                    razorpay_signature: sigForOrder,
+                },
+            },
+            rVerify
+        );
+        assert.equal(rVerify.code, 200);
+        assert.equal(rVerify.body.data.alreadyActivated, false);
+        assert.equal(rVerify.body.data.store.templateId, "fashion-store");
+        assert.equal(rVerify.body.data.store.plan, "pro");
+        assert.equal(rVerify.body.data.subscription.plan, "pro");
+        assert.equal(rVerify.body.data.subscription.amount, 49900);
+
+        const storeCountBefore = db.stores.length;
+        const purchaseCountBefore = db.purchases.length;
+        const subCountBefore = db.subscriptions.length;
+
+        // Duplicate verification call must be idempotent
+        const rRepeat = mockRes();
+        await purchaseController.verifyPurchasePayment(
+            {
+                user: { id: userAId },
+                body: {
+                    razorpay_order_id: paidOrderId,
+                    razorpay_payment_id: "pay_rzp_1",
+                    razorpay_signature: sigForOrder,
+                },
+            },
+            rRepeat
+        );
+        assert.equal(rRepeat.code, 200);
+        assert.equal(rRepeat.body.data.alreadyActivated, true);
+        assert.equal(db.stores.length, storeCountBefore);
+        assert.equal(db.purchases.length, purchaseCountBefore);
+        assert.equal(db.subscriptions.length, subCountBefore);
+    });
+
+    // 8. Razorpay Webhook verification against raw body + idempotent activation over HTTP
+    await test("POST /api/payments/webhook/razorpay verifies raw body HMAC and activates idempotently", async () => {
+        // User B starts checkout for Electronics (99900) + Business Growth Yearly (1438800) = 1538700
+        const rCheckout = mockRes();
+        await purchaseController.initiateCheckout(
+            {
+                user: { id: userBId },
+                body: {
+                    templateId: "electronics-store",
+                    plan: "business_growth",
+                    billingCycle: "yearly",
+                    storeName: "Riya Tech",
+                },
+            },
+            rCheckout
+        );
+        assert.equal(rCheckout.code, 200);
+        assert.equal(rCheckout.body.data.amount, 1538700);
+        const webhookOrderId = rCheckout.body.data.orderId;
+
+        const server = http.createServer(app);
+        await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+        const { port } = server.address();
+
+        try {
+            const webhookPayload = JSON.stringify({
+                event: "payment.captured",
+                payload: {
+                    payment: {
+                        entity: {
+                            id: "pay_webhook_99",
+                            order_id: webhookOrderId,
+                            amount: 1538700,
+                            currency: "INR",
+                            status: "captured",
+                        },
+                    },
+                },
+            });
+
+            // Reject invalid webhook signature
+            const badResp = await fetch(`http://127.0.0.1:${port}/api/payments/webhook/razorpay`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "x-razorpay-signature": "f".repeat(64),
+                },
+                body: webhookPayload,
+            });
+            assert.equal(badResp.status, 400);
+
+            const validWebhookSig = crypto
+                .createHmac("sha256", process.env.RAZORPAY_WEBHOOK_SECRET)
+                .update(Buffer.from(webhookPayload, "utf8"))
+                .digest("hex");
+
+            assert.equal(
+                verifyWebhookSignature({ rawBody: Buffer.from(webhookPayload, "utf8"), signature: validWebhookSig }),
+                true
+            );
+            assert.equal(
+                verifyPaymentSignature({ orderId: "o", paymentId: "p", signature: "bad" }),
+                false
+            );
+
+            // First webhook delivery activates store + subscription
+            const okResp = await fetch(`http://127.0.0.1:${port}/api/payments/webhook/razorpay`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "x-razorpay-signature": validWebhookSig,
+                },
+                body: webhookPayload,
+            });
+            assert.equal(okResp.status, 200);
+            const okJson = await okResp.json();
+            assert.equal(okJson.captured, true);
+            assert.equal(okJson.duplicate, false);
+
+            const riyaStore = db.stores.find((s) => String(s.userId) === userBId);
+            assert.ok(riyaStore);
+            assert.equal(riyaStore.templateId, "electronics-store");
+            assert.equal(riyaStore.plan, "business_growth");
+
+            const storeCount = db.stores.length;
+
+            // Duplicate webhook delivery must not create a second store
+            const dupResp = await fetch(`http://127.0.0.1:${port}/api/payments/webhook/razorpay`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "x-razorpay-signature": validWebhookSig,
+                },
+                body: webhookPayload,
+            });
+            assert.equal(dupResp.status, 200);
+            const dupJson = await dupResp.json();
+            assert.equal(dupJson.duplicate, true);
+            assert.equal(db.stores.length, storeCount);
+        } finally {
+            await new Promise((resolve) => server.close(resolve));
+        }
+    });
+
+    console.log(results.join("\n"));
+    console.log(`\n${passed}/${results.length} Phase 1 checks passed`);
+})();

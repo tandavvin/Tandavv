@@ -58,7 +58,7 @@ const toOwnerJSON = (doc) => {
 };
 
 /**
- * Fetch all stores owned by the user, creating a default store on first visit.
+ * Fetch all stores owned by the user (returns [] if the user has not created or activated one yet).
  */
 const getAllStores = async (userId, { summary = false } = {}) => {
     let query = StoreConfig.find({ userId }).sort({ createdAt: 1 });
@@ -67,22 +67,13 @@ const getAllStores = async (userId, { summary = false } = {}) => {
         query = query.select(SUMMARY_FIELDS);
     }
 
-    let stores = await query;
-
-    if (stores.length === 0) {
-        const created = await StoreConfig.create({
-            userId,
-            storeName: "My First Store",
-        });
-
-        stores = [created];
-    }
+    const stores = await query;
 
     return stores.map(toOwnerJSON);
 };
 
 /**
- * Fetch a specific store by ID or the user's primary store, auto-creating one if none exists.
+ * Fetch a specific store by ID or the user's primary store without auto-creating a blank store.
  */
 const getConfig = async (userId, { storeId } = {}) => {
     let config = null;
@@ -101,10 +92,7 @@ const getConfig = async (userId, { storeId } = {}) => {
         config = await StoreConfig.findOne({ userId }).sort({ createdAt: 1 });
 
         if (!config) {
-            config = await StoreConfig.create({
-                userId,
-                storeName: "My First Store",
-            });
+            return null;
         }
     }
 

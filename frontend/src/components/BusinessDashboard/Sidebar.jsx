@@ -73,7 +73,7 @@ const groups = [
       },
       {
         label: "Templates",
-        to: "/templates",
+        to: "/dashboard/templates",
         Icon: LayoutTemplate,
       },
     ],

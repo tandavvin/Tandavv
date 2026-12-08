@@ -50,6 +50,7 @@ import ProfileSettings from "./pages/BusinessDashboard/Settings/ProfileSettings"
 import SecuritySettings from "./pages/BusinessDashboard/Settings/SecuritySettings";
 
 import Support from "./pages/BusinessDashboard/Support/Support";
+import TemplateMarketplace from "./pages/BusinessDashboard/Templates/TemplateMarketplace";
 
 // Public Pages
 import TemplatePreviewPage from "./pages/TemplatePreview";
@@ -281,6 +282,9 @@ export default function App() {
                     path="settings/security"
                     element={<SecuritySettings />}
                 />
+
+                {/* Templates Marketplace */}
+                <Route path="templates" element={<TemplateMarketplace />} />
 
                 {/* Support */}
                 <Route path="support" element={<Support />} />

@@ -6,7 +6,9 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "node tests/run.js"
+    "test": "node tests/run.js",
+    "test:phase1": "node tests/phase1.test.js",
+    "seed:templates": "node scripts/seedTemplates.js"
   },
   "keywords": [],
   "author": "Bikas",
@@ -23,6 +25,7 @@
     "nodemailer": "^10.6.2",
     "passport": "^0.7.0",
     "passport-google-oauth20": "^2.0.0",
+    "razorpay": "^2.9.8",
     "resend": "^6.41.0"
   }
 }
