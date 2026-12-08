@@ -12,6 +12,7 @@ const { AppError } = require("../utils/AppError");
 const templateService = require("./templateService");
 const paymentService = require("./paymentService");
 const subscriptionService = require("./subscriptionService");
+const invoiceService = require("./invoiceService");
 
 const isTransactionUnsupportedError = (error) => {
     const msg = String(error?.message || "");
@@ -168,17 +169,22 @@ const activateOrderPurchase = async ({ payment }) => {
     });
 
     if (existingCompleted) {
-        const [store, subscription] = await Promise.all([
+        const [store, subscription, invoiceResult] = await Promise.all([
             existingCompleted.storeId ? StoreConfig.findById(existingCompleted.storeId) : null,
             existingCompleted.subscriptionId
                 ? Subscription.findById(existingCompleted.subscriptionId)
                 : null,
+            invoiceService.createInvoiceForCapturedPayment({
+                payment,
+                purchase: existingCompleted,
+            }),
         ]);
 
         return {
             purchase: existingCompleted,
             store,
             subscription,
+            invoice: invoiceResult?.invoice || null,
             alreadyActivated: true,
         };
     }
@@ -203,19 +209,25 @@ const activateOrderPurchase = async ({ payment }) => {
         );
 
         if (completedInTx) {
-            const [store, subscription] = await Promise.all([
+            const [store, subscription, invoiceResult] = await Promise.all([
                 completedInTx.storeId
                     ? StoreConfig.findById(completedInTx.storeId, null, opts)
                     : null,
                 completedInTx.subscriptionId
                     ? Subscription.findById(completedInTx.subscriptionId, null, opts)
                     : null,
+                invoiceService.createInvoiceForCapturedPayment({
+                    payment,
+                    purchase: completedInTx,
+                    session,
+                }),
             ]);
 
             return {
                 purchase: completedInTx,
                 store,
                 subscription,
+                invoice: invoiceResult?.invoice || null,
                 alreadyActivated: true,
             };
         }
@@ -279,10 +291,19 @@ const activateOrderPurchase = async ({ payment }) => {
             purchase = createdPurchase;
         }
 
+        const invoiceResult = await invoiceService.createInvoiceForCapturedPayment({
+            payment,
+            purchase,
+            subscription,
+            store,
+            session,
+        });
+
         return {
             purchase,
             store,
             subscription,
+            invoice: invoiceResult?.invoice || null,
             alreadyActivated: false,
         };
     });

@@ -2,6 +2,10 @@
 
 const mongoose = require("mongoose");
 const Payment = require("../models/Payment");
+const Invoice = require("../models/Invoice");
+const Subscription = require("../models/Subscription");
+const TemplatePurchase = require("../models/TemplatePurchase");
+const StoreConfig = require("../models/StoreConfig");
 const {
     getRazorpayClient,
     verifyPaymentSignature,
@@ -248,26 +252,130 @@ const recordWebhookEvent = async ({ rawBody, signature }) => {
     return { handled: false, reason: "ignored_event", event, orderId };
 };
 
+const VALID_PAYMENT_STATUSES = ["all", "created", "attempted", "captured", "failed", "refunded"];
+
 /**
- * List payments belonging to the authenticated user.
+ * List payments belonging to the authenticated user with optional status and store filters.
  */
-const getUserPayments = async (userId, { page = 1, limit = 20 } = {}) => {
+const getUserPayments = async (
+    userId,
+    { page = 1, limit = 20, status = "all", storeId = "all" } = {}
+) => {
     const currentPage = Math.max(1, Number.parseInt(page, 10) || 1);
     const perPage = Math.min(100, Math.max(1, Number.parseInt(limit, 10) || 20));
     const skip = (currentPage - 1) * perPage;
 
+    const filter = { userId };
+    const cleanStatus = String(status || "all").trim().toLowerCase();
+    const cleanStoreId = String(storeId || "all").trim();
+
+    if (cleanStatus && cleanStatus !== "all") {
+        if (!VALID_PAYMENT_STATUSES.includes(cleanStatus)) {
+            throw new AppError(400, "Invalid payment status filter.");
+        }
+        filter.status = cleanStatus;
+    }
+
+    if (cleanStoreId && cleanStoreId !== "all") {
+        if (!mongoose.isValidObjectId(cleanStoreId)) {
+            throw new AppError(400, "Invalid store ID filter.");
+        }
+
+        const [purchases, subs, invoices] = await Promise.all([
+            TemplatePurchase.find({ userId, storeId: cleanStoreId }).select("paymentId").lean(),
+            Subscription.find({ userId, storeId: cleanStoreId })
+                .select("paymentId renewalPaymentIds")
+                .lean(),
+            Invoice.find({ userId, storeId: cleanStoreId }).select("paymentId").lean(),
+        ]);
+
+        const paymentIds = new Set();
+        for (const p of purchases) {
+            if (p.paymentId) paymentIds.add(String(p.paymentId));
+        }
+        for (const s of subs) {
+            if (s.paymentId) paymentIds.add(String(s.paymentId));
+            for (const rid of s.renewalPaymentIds || []) {
+                if (rid) paymentIds.add(String(rid));
+            }
+        }
+        for (const inv of invoices) {
+            if (inv.paymentId) paymentIds.add(String(inv.paymentId));
+        }
+
+        const linkedIds = Array.from(paymentIds);
+        filter.$or = [
+            { "metadata.storeId": cleanStoreId },
+            ...(linkedIds.length > 0 ? [{ _id: { $in: linkedIds } }] : []),
+        ];
+    }
+
     const [payments, total] = await Promise.all([
-        Payment.find({ userId })
+        Payment.find(filter)
             .select("-gatewaySignature")
             .sort({ createdAt: -1 })
             .skip(skip)
             .limit(perPage)
             .lean(),
-        Payment.countDocuments({ userId }),
+        Payment.countDocuments(filter),
     ]);
 
+    const returnedPaymentIds = payments.map((p) => p._id);
+    let invoiceByPaymentId = new Map();
+    let purchaseByPaymentId = new Map();
+    let storeById = new Map();
+
+    if (returnedPaymentIds.length > 0) {
+        const [linkedInvoices, linkedPurchases, linkedStores] = await Promise.all([
+            Invoice.find({ userId, paymentId: { $in: returnedPaymentIds } })
+                .select("_id invoiceNumber paymentId storeId status")
+                .lean(),
+            TemplatePurchase.find({ userId, paymentId: { $in: returnedPaymentIds } })
+                .select("_id paymentId storeId status")
+                .lean(),
+            StoreConfig.find({ userId }).select("_id storeName slug").lean(),
+        ]);
+
+        invoiceByPaymentId = new Map(
+            linkedInvoices.map((inv) => [String(inv.paymentId), inv])
+        );
+        purchaseByPaymentId = new Map(
+            linkedPurchases.map((pur) => [String(pur.paymentId), pur])
+        );
+        storeById = new Map(linkedStores.map((st) => [String(st._id), st]));
+    }
+
+    const enrichedPayments = payments.map((payment) => {
+        const key = String(payment._id);
+        const linkedInv = invoiceByPaymentId.get(key) || null;
+        const linkedPurchase = purchaseByPaymentId.get(key) || null;
+        const resolvedStoreId =
+            linkedInv?.storeId ||
+            linkedPurchase?.storeId ||
+            payment.metadata?.storeId ||
+            null;
+        const resolvedStore = resolvedStoreId
+            ? storeById.get(String(resolvedStoreId)) || null
+            : null;
+
+        return {
+            ...payment,
+            storeId: resolvedStoreId ? String(resolvedStoreId) : null,
+            storeName:
+                resolvedStore?.storeName || payment.metadata?.storeName || null,
+            invoice: linkedInv
+                ? {
+                      _id: linkedInv._id,
+                      invoiceNumber: linkedInv.invoiceNumber,
+                      status: linkedInv.status,
+                  }
+                : null,
+            purchaseId: linkedPurchase?._id || null,
+        };
+    });
+
     return {
-        data: payments,
+        data: enrichedPayments,
         pagination: {
             total,
             page: currentPage,

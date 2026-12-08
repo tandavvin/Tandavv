@@ -30,6 +30,8 @@ const templateRoutes = require("./routes/templateRoutes");
 const templatePurchaseRoutes = require("./routes/templatePurchaseRoutes");
 const paymentRoutes = require("./routes/paymentRoutes");
 const subscriptionRoutes = require("./routes/subscriptionRoutes");
+const invoiceRoutes = require("./routes/invoiceRoutes");
+const billingRoutes = require("./routes/billingRoutes");
 
 // ---------- Controllers and middleware ----------
 const { UPLOAD_ROOT } = require("./controllers/uploadController");
@@ -208,6 +210,8 @@ app.use("/api/templates", templateRoutes);
 app.use("/api/purchases", templatePurchaseRoutes);
 app.use("/api/payments", paymentRoutes);
 app.use("/api/subscriptions", subscriptionRoutes);
+app.use("/api/invoices", invoiceRoutes);
+app.use("/api/billing", billingRoutes);
 
 // ---------- Health checks ----------
 app.get("/", (req, res) => {

@@ -5,6 +5,7 @@ const StoreConfig = require("../models/StoreConfig");
 const StoreDomain = require("../models/StoreDomain");
 const { validateSlug } = require("../utils/sanitize");
 const { normalizeDomain } = require("../utils/domainUtils");
+const { getStoreEntitlements } = require("./entitlementService");
 const { AppError } = require("../utils/AppError");
 
 const PUBLIC_FIELDS = [
@@ -128,6 +129,20 @@ const resolvePublicStore = async (inputDomain) => {
     }
 
     const store = await StoreConfig.findById(domainRecord.storeId);
+    if (store) {
+        const entitlements = await getStoreEntitlements(store._id, store);
+        if (
+            (domainRecord.domainType === "custom" && !entitlements.allowCustomDomain) ||
+            (domainRecord.domainType === "subdomain" && !entitlements.allowSubdomain)
+        ) {
+            throw new AppError(
+                403,
+                "This domain is temporarily inactive because the storefront's paid subscription has expired.",
+                { code: "SUBSCRIPTION_DOMAIN_RESTRICTED" }
+            );
+        }
+    }
+
     return preparePublicStore(store);
 };
 

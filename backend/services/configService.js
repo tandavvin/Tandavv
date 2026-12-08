@@ -9,6 +9,7 @@ const {
     sanitizeValue,
     isPlainObject,
 } = require("../utils/sanitize");
+const { getStoreEntitlements } = require("./entitlementService");
 const { AppError } = require("../utils/AppError");
 
 const isValidId = (id) =>
@@ -137,6 +138,34 @@ const updateConfig = async (userId, storeId, payload = {}) => {
 
     if (Object.keys(update).length === 0) {
         throw new AppError(400, "Nothing to update");
+    }
+
+    if (Array.isArray(update.products?.items)) {
+        const existingStore = await StoreConfig.findOne({ _id: storeId, userId });
+        if (!existingStore) {
+            throw new AppError(404, "Store not found or access denied");
+        }
+
+        const existingCount = Array.isArray(existingStore.products?.items)
+            ? existingStore.products.items.length
+            : 0;
+        const newCount = update.products.items.length;
+        const entitlements = await getStoreEntitlements(
+            existingStore._id,
+            existingStore
+        );
+
+        if (
+            entitlements.maxProducts !== null &&
+            newCount > entitlements.maxProducts &&
+            newCount > existingCount
+        ) {
+            throw new AppError(
+                403,
+                `Your ${entitlements.planName} plan supports up to ${entitlements.maxProducts} products. Upgrade to add more products.`,
+                { code: "PLAN_PRODUCT_LIMIT_REACHED" }
+            );
+        }
     }
 
     const updated = await StoreConfig.findOneAndUpdate(

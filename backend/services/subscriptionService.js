@@ -6,8 +6,13 @@ const StoreConfig = require("../models/StoreConfig");
 const { getPlanPricing } = require("../config/plans");
 const { AppError } = require("../utils/AppError");
 const paymentService = require("./paymentService");
+const invoiceService = require("./invoiceService");
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const getGracePeriodDays = () => {
+    const raw = Number.parseInt(process.env.SUBSCRIPTION_GRACE_DAYS || "", 10);
+    return Number.isFinite(raw) && raw >= 0 ? raw : 7;
+};
 const VALID_SUBSCRIPTION_STATUSES = [
     "all",
     "active",
@@ -70,22 +75,35 @@ const evaluateSubscriptionLifecycle = (sub, now = new Date()) => {
 
     let effectiveStatus = currentStatus;
     let needsSync = false;
+    let shouldDowngradeStore = false;
     const syncPatch = {};
+    const graceDays = getGracePeriodDays();
 
     if (currentStatus === "active" && expiryMs !== null && expiryMs <= nowMs) {
         needsSync = true;
 
         if (sub.cancelAtPeriodEnd) {
+            // Cancelled subscriptions end at period end without a payment grace period.
             effectiveStatus = "cancelled";
             syncPatch.status = "cancelled";
             syncPatch.cancelledAt = sub.cancelledAt || new Date(expiryMs);
-        } else if (graceMs !== null && graceMs > nowMs) {
-            effectiveStatus = "grace_period";
-            syncPatch.status = "grace_period";
+            shouldDowngradeStore = true;
         } else {
-            effectiveStatus = "expired";
-            syncPatch.status = "expired";
-            syncPatch.expiredAt = sub.expiredAt || new Date(expiryMs);
+            const computedGrace = sub.graceUntil
+                ? new Date(sub.graceUntil)
+                : new Date(expiryMs + graceDays * MS_PER_DAY);
+
+            if (computedGrace.getTime() > nowMs) {
+                effectiveStatus = "grace_period";
+                syncPatch.status = "grace_period";
+                syncPatch.graceUntil = computedGrace;
+            } else {
+                effectiveStatus = "expired";
+                syncPatch.status = "expired";
+                syncPatch.graceUntil = computedGrace;
+                syncPatch.expiredAt = sub.expiredAt || computedGrace;
+                shouldDowngradeStore = true;
+            }
         }
     } else if (
         currentStatus === "grace_period" &&
@@ -96,12 +114,27 @@ const evaluateSubscriptionLifecycle = (sub, now = new Date()) => {
         effectiveStatus = "expired";
         syncPatch.status = "expired";
         syncPatch.expiredAt = sub.expiredAt || new Date(graceMs);
+        shouldDowngradeStore = true;
     }
 
     const daysRemaining =
         isLifetime || expiryMs === null
             ? null
             : Math.max(0, Math.ceil((expiryMs - nowMs) / MS_PER_DAY));
+
+    const graceDaysRemaining =
+        effectiveStatus === "grace_period" && (syncPatch.graceUntil || graceMs)
+            ? Math.max(
+                  0,
+                  Math.ceil(
+                      ((syncPatch.graceUntil
+                          ? syncPatch.graceUntil.getTime()
+                          : graceMs) -
+                          nowMs) /
+                          MS_PER_DAY
+                  )
+              )
+            : 0;
 
     return {
         effectiveStatus,
@@ -112,13 +145,16 @@ const evaluateSubscriptionLifecycle = (sub, now = new Date()) => {
         isCancelled: effectiveStatus === "cancelled",
         cancelAtPeriodEnd: Boolean(sub.cancelAtPeriodEnd),
         daysRemaining,
+        graceDaysRemaining,
         needsSync,
+        shouldDowngradeStore,
         syncPatch,
     };
 };
 
 /**
  * Lazily persist lifecycle state transitions when an active or grace-period subscription has passed its boundary.
+ * Downgrades StoreConfig.plan to starter on final expiry/cancellation while preserving all store data.
  */
 const syncSubscriptionStatusIfNeeded = async (sub, now = new Date()) => {
     if (!sub) return null;
@@ -133,9 +169,46 @@ const syncSubscriptionStatusIfNeeded = async (sub, now = new Date()) => {
         );
 
         Object.assign(sub, lifecycle.syncPatch);
+
+        if (lifecycle.shouldDowngradeStore && sub.storeId) {
+            const targetStoreId = sub.storeId._id || sub.storeId;
+            await StoreConfig.findOneAndUpdate(
+                { _id: targetStoreId },
+                { $set: { plan: "starter" } }
+            );
+        }
     }
 
     return lifecycle;
+};
+
+/**
+ * Sweep and transition all active/grace_period subscriptions whose expiry or grace boundary has passed.
+ */
+const processExpiredSubscriptions = async (now = new Date()) => {
+    const candidates = await Subscription.find({
+        status: { $in: ["active", "grace_period"] },
+    });
+
+    let transitionedToGrace = 0;
+    let transitionedToExpired = 0;
+    let transitionedToCancelled = 0;
+
+    for (const sub of candidates) {
+        const prev = sub.status;
+        const lifecycle = await syncSubscriptionStatusIfNeeded(sub, now);
+        if (!lifecycle?.needsSync || sub.status === prev) continue;
+        if (sub.status === "grace_period") transitionedToGrace += 1;
+        else if (sub.status === "expired") transitionedToExpired += 1;
+        else if (sub.status === "cancelled") transitionedToCancelled += 1;
+    }
+
+    return {
+        checked: candidates.length,
+        transitionedToGrace,
+        transitionedToExpired,
+        transitionedToCancelled,
+    };
 };
 
 /**
@@ -487,9 +560,15 @@ const applyRenewalPayment = async ({ payment, now = new Date() }) => {
 
     if (alreadyApplied) {
         const store = await StoreConfig.findById(existing.storeId);
+        const invoiceResult = await invoiceService.createInvoiceForCapturedPayment({
+            payment,
+            subscription: existing,
+            store,
+        });
         return {
             subscription: existing,
             store,
+            invoice: invoiceResult?.invoice || null,
             alreadyRenewed: true,
         };
     }
@@ -535,9 +614,15 @@ const applyRenewalPayment = async ({ payment, now = new Date() }) => {
     if (!updated) {
         const refetched = await Subscription.findById(existing._id);
         const store = await StoreConfig.findById(existing.storeId);
+        const invoiceResult = await invoiceService.createInvoiceForCapturedPayment({
+            payment,
+            subscription: refetched,
+            store,
+        });
         return {
             subscription: refetched,
             store,
+            invoice: invoiceResult?.invoice || null,
             alreadyRenewed: true,
         };
     }
@@ -548,9 +633,16 @@ const applyRenewalPayment = async ({ payment, now = new Date() }) => {
         { new: true }
     );
 
+    const invoiceResult = await invoiceService.createInvoiceForCapturedPayment({
+        payment,
+        subscription: updated,
+        store,
+    });
+
     return {
         subscription: updated,
         store,
+        invoice: invoiceResult?.invoice || null,
         alreadyRenewed: false,
     };
 };
@@ -600,6 +692,202 @@ const verifyRenewalPayment = async (
     };
 };
 
+/**
+ * Cancel a subscription either at the end of the current billing period (default)
+ * or immediately (downgrading StoreConfig.plan to starter without deleting store data).
+ * Repeated cancellation requests are handled idempotently and never trigger refunds or grace periods.
+ */
+const cancelSubscription = async (
+    userId,
+    subscriptionId,
+    { immediate = false, reason = "", now = new Date() } = {}
+) => {
+    if (!mongoose.isValidObjectId(subscriptionId)) {
+        throw new AppError(400, "Invalid subscription ID.");
+    }
+
+    if (typeof immediate !== "boolean") {
+        throw new AppError(400, "`immediate` must be true or false.");
+    }
+
+    if (reason !== undefined && reason !== null && typeof reason !== "string") {
+        throw new AppError(400, "Cancellation reason must be a string.");
+    }
+
+    const cleanReason = String(reason || "").trim().slice(0, 500);
+
+    const subscription = await Subscription.findOne({
+        _id: subscriptionId,
+        userId,
+    });
+
+    if (!subscription) {
+        throw new AppError(404, "Subscription not found.");
+    }
+
+    await syncSubscriptionStatusIfNeeded(subscription, now);
+
+    if (String(subscription.plan || "").toLowerCase() === "starter") {
+        throw new AppError(400, "Free Starter plans do not require cancellation.");
+    }
+
+    if (subscription.status === "cancelled") {
+        const store = await StoreConfig.findById(subscription.storeId)
+            .select("_id storeName plan status slug published")
+            .lean();
+
+        return {
+            subscription,
+            store,
+            alreadyCancelled: true,
+            alreadyScheduled: false,
+            message: "Subscription is already cancelled.",
+        };
+    }
+
+    if (subscription.status === "expired" || subscription.status === "pending") {
+        throw new AppError(
+            409,
+            `A ${subscription.status} subscription cannot be cancelled.`
+        );
+    }
+
+    if (immediate) {
+        const updated = await Subscription.findOneAndUpdate(
+            { _id: subscription._id, userId },
+            {
+                $set: {
+                    status: "cancelled",
+                    cancelAtPeriodEnd: false,
+                    cancelledAt: now,
+                    graceUntil: null,
+                    autoRenew: false,
+                    cancellationReason: cleanReason || subscription.cancellationReason || "",
+                },
+            },
+            { new: true }
+        );
+
+        const store = await StoreConfig.findOneAndUpdate(
+            { _id: subscription.storeId, userId },
+            { $set: { plan: "starter" } },
+            { new: true }
+        );
+
+        return {
+            subscription: updated,
+            store,
+            alreadyCancelled: false,
+            alreadyScheduled: false,
+            message:
+                "Subscription cancelled immediately. Your storefront has been moved to the Starter plan.",
+        };
+    }
+
+    // Cancel at period end (default)
+    if (subscription.status === "grace_period") {
+        throw new AppError(
+            409,
+            "Your billing period has already ended. Cancel immediately to downgrade to Starter."
+        );
+    }
+
+    if (subscription.cancelAtPeriodEnd) {
+        const store = await StoreConfig.findById(subscription.storeId)
+            .select("_id storeName plan status slug published")
+            .lean();
+
+        return {
+            subscription,
+            store,
+            alreadyCancelled: false,
+            alreadyScheduled: true,
+            message: "Subscription is already scheduled for cancellation at period end.",
+        };
+    }
+
+    const updated = await Subscription.findOneAndUpdate(
+        { _id: subscription._id, userId, status: "active" },
+        {
+            $set: {
+                cancelAtPeriodEnd: true,
+                autoRenew: false,
+                cancellationReason: cleanReason,
+            },
+        },
+        { new: true }
+    );
+
+    const store = await StoreConfig.findById(subscription.storeId)
+        .select("_id storeName plan status slug published")
+        .lean();
+
+    return {
+        subscription: updated,
+        store,
+        alreadyCancelled: false,
+        alreadyScheduled: false,
+        message:
+            "Subscription will be cancelled at the end of the current billing period.",
+    };
+};
+
+/**
+ * Undo a scheduled end-of-period cancellation while the subscription is still active.
+ */
+const resumeSubscription = async (
+    userId,
+    subscriptionId,
+    { now = new Date() } = {}
+) => {
+    if (!mongoose.isValidObjectId(subscriptionId)) {
+        throw new AppError(400, "Invalid subscription ID.");
+    }
+
+    const subscription = await Subscription.findOne({
+        _id: subscriptionId,
+        userId,
+    });
+
+    if (!subscription) {
+        throw new AppError(404, "Subscription not found.");
+    }
+
+    await syncSubscriptionStatusIfNeeded(subscription, now);
+
+    if (subscription.status !== "active") {
+        throw new AppError(
+            409,
+            `Cannot resume a ${subscription.status} subscription.`
+        );
+    }
+
+    if (!subscription.cancelAtPeriodEnd) {
+        return {
+            subscription,
+            alreadyActive: true,
+            message: "Subscription is already active.",
+        };
+    }
+
+    const updated = await Subscription.findOneAndUpdate(
+        { _id: subscription._id, userId, status: "active" },
+        {
+            $set: {
+                cancelAtPeriodEnd: false,
+                cancellationReason: "",
+            },
+        },
+        { new: true }
+    );
+
+    return {
+        subscription: updated,
+        alreadyActive: false,
+        message: "Scheduled cancellation removed. Subscription remains active.",
+    };
+};
+
 module.exports = {
     computeSubscriptionWindow,
     evaluateSubscriptionLifecycle,
@@ -612,4 +900,8 @@ module.exports = {
     initiateRenewalCheckout,
     applyRenewalPayment,
     verifyRenewalPayment,
+    cancelSubscription,
+    resumeSubscription,
+    processExpiredSubscriptions,
+    getGracePeriodDays,
 };

@@ -16,15 +16,29 @@ process.env.RAZORPAY_WEBHOOK_SECRET = "rzp_webhook_secret_789";
 const { setRazorpayClient } = require("../config/paymentGateway");
 const Subscription = require("../models/Subscription");
 const StoreConfig = require("../models/StoreConfig");
+const StoreDomain = require("../models/StoreDomain");
 const Payment = require("../models/Payment");
+const TemplatePurchase = require("../models/TemplatePurchase");
+const User = require("../models/User");
+const Invoice = require("../models/Invoice");
+const Counter = require("../models/Counter");
 const subscriptionService = require("../services/subscriptionService");
+const entitlementService = require("../services/entitlementService");
+const domainService = require("../services/domainService");
+const publicService = require("../services/publicService");
+const adminProductService = require("../services/adminProductService");
+const configService = require("../services/configService");
+const invoiceService = require("../services/invoiceService");
 const subscriptionController = require("../controllers/subscriptionController");
+const invoiceController = require("../controllers/invoiceController");
+const paymentController = require("../controllers/paymentController");
+const billingController = require("../controllers/billingController");
 const app = require("../app");
 
 const oid = () => new mongoose.Types.ObjectId();
 
 const mockRes = () => {
-    const r = { code: 200, body: null };
+    const r = { code: 200, body: null, headers: {} };
     r.status = (c) => {
         r.code = c;
         return r;
@@ -33,6 +47,13 @@ const mockRes = () => {
         r.body = b;
         return r;
     };
+    r.send = (b) => {
+        r.body = b;
+        return r;
+    };
+    r.setHeader = (k, v) => {
+        r.headers[k] = v;
+    };
     return r;
 };
 
@@ -40,21 +61,35 @@ function installSubscriptionFakeDb() {
     const stores = [];
     const subscriptions = [];
     const payments = [];
+    const domains = [];
+    const users = [];
+    const invoices = [];
+    const counters = [];
 
     const clone = (doc) => JSON.parse(JSON.stringify(doc));
 
+    const getVal = (doc, path) =>
+        String(path)
+            .split(".")
+            .reduce((acc, part) => (acc == null ? undefined : acc[part]), doc);
+
     const matches = (doc, filter = {}) => {
         for (const [k, v] of Object.entries(filter)) {
+            if (k === "$or") {
+                if (!v.some((sub) => matches(doc, sub))) return false;
+                continue;
+            }
+            const actual = getVal(doc, k);
             if (v && typeof v === "object" && !mongoose.isValidObjectId(v) && !(v instanceof Date)) {
-                if ("$in" in v && !v.$in.map(String).includes(String(doc[k]))) return false;
+                if ("$in" in v && !v.$in.map(String).includes(String(actual))) return false;
                 if ("$ne" in v) {
-                    if (Array.isArray(doc[k])) {
-                        if (doc[k].map(String).includes(String(v.$ne))) return false;
-                    } else if (String(doc[k]) === String(v.$ne)) {
+                    if (Array.isArray(actual)) {
+                        if (actual.map(String).includes(String(v.$ne))) return false;
+                    } else if (String(actual) === String(v.$ne)) {
                         return false;
                     }
                 }
-            } else if (String(doc[k]) !== String(v)) {
+            } else if (String(actual) !== String(v)) {
                 return false;
             }
         }
@@ -66,15 +101,24 @@ function installSubscriptionFakeDb() {
         toObject() {
             return clone(raw);
         },
+        set(k, v) {
+            this[k] = v;
+            raw[k] = v;
+        },
+        markModified() {},
         async save() {
             this.updatedAt = new Date();
+            Object.assign(raw, clone(this));
             return this;
         },
     });
 
     const makeQuery = (rows, single = false) => {
         let sortDir = -1;
+        let skipN = 0;
+        let limitN = null;
         const populates = [];
+        let useLean = false;
         const q = {
             select() {
                 return q;
@@ -83,11 +127,20 @@ function installSubscriptionFakeDb() {
                 if (spec?.createdAt) sortDir = spec.createdAt;
                 return q;
             },
+            skip(n) {
+                skipN = n;
+                return q;
+            },
+            limit(n) {
+                limitN = n;
+                return q;
+            },
             populate(field) {
                 populates.push(field);
                 return q;
             },
             lean() {
+                useLean = true;
                 return resolve();
             },
             then(a, b) {
@@ -101,11 +154,12 @@ function installSubscriptionFakeDb() {
         const resolve = async () => {
             if (single) {
                 if (!rows) return null;
-                let out = clone(rows);
+                if (!useLean && populates.length === 0) return rows;
+                let out = useLean ? clone(rows) : rows;
                 for (const p of populates) {
                     if (p === "storeId" && out.storeId) {
                         const s = stores.find((x) => String(x._id) === String(out.storeId));
-                        if (s) out.storeId = clone(s);
+                        if (s) out = { ...out, storeId: clone(s) };
                     }
                 }
                 return out;
@@ -115,7 +169,8 @@ function installSubscriptionFakeDb() {
                 const tb = new Date(b.createdAt || 0).getTime();
                 return sortDir === -1 ? tb - ta : ta - tb;
             });
-            return sorted.map((r) => {
+            const sliced = sorted.slice(skipN, limitN !== null ? skipN + limitN : undefined);
+            return sliced.map((r) => {
                 const out = clone(r);
                 for (const p of populates) {
                     if (p === "storeId" && out.storeId) {
@@ -140,6 +195,7 @@ function installSubscriptionFakeDb() {
         stores.push(doc);
         return doc;
     };
+    StoreConfig.find = (f = {}) => makeQuery(stores.filter((d) => matches(d, f)), false);
     StoreConfig.findOne = (f) => makeQuery(stores.find((d) => matches(d, f)) || null, true);
     StoreConfig.findById = (id) => makeQuery(stores.find((d) => String(d._id) === String(id)) || null, true);
     StoreConfig.findOneAndUpdate = async (f, upd) => {
@@ -180,12 +236,16 @@ function installSubscriptionFakeDb() {
         payments.push(doc);
         return doc;
     };
+    Payment.find = (f = {}) => makeQuery(payments.filter((d) => matches(d, f)), false);
+    Payment.countDocuments = async (f = {}) => payments.filter((d) => matches(d, f)).length;
     Payment.findOne = (f = {}) => makeQuery(payments.find((d) => matches(d, f)) || null, true);
     Payment.findById = (id) => makeQuery(payments.find((d) => String(d._id) === String(id)) || null, true);
     Payment.findOneAndUpdate = async (f, upd) => {
         const d = payments.find((x) => matches(x, f));
         return d ? applyUpdate(d, upd) : null;
     };
+
+    TemplatePurchase.find = () => makeQuery([], false);
 
     Subscription.create = async (input) => {
         const isArr = Array.isArray(input);
@@ -230,7 +290,74 @@ function installSubscriptionFakeDb() {
         return { modifiedCount: count };
     };
 
-    return { stores, subscriptions, payments };
+    StoreDomain.create = async (input) => {
+        const doc = wrap(domains, {
+            _id: oid(),
+            createdAt: new Date(),
+            updatedAt: new Date(),
+            ...clone(input),
+        });
+        domains.push(doc);
+        return doc;
+    };
+    StoreDomain.findOne = (f = {}) => makeQuery(domains.find((d) => matches(d, f)) || null, true);
+
+    User.findById = (id) => makeQuery(users.find((u) => String(u._id) === String(id)) || null, true);
+    User.findByIdAndUpdate = (id, upd) => {
+        const u = users.find((x) => String(x._id) === String(id)) || null;
+        if (!u) return makeQuery(null, true);
+        if (upd.$set) Object.assign(u, clone(upd.$set));
+        return makeQuery(u, true);
+    };
+    User.create = async (d) => {
+        const doc = wrap(users, { _id: d._id || oid(), ...clone(d) });
+        users.push(doc);
+        return doc;
+    };
+
+    Invoice.create = async (input) => {
+        const isArr = Array.isArray(input);
+        const items = isArr ? input : [input];
+        const out = [];
+        for (const item of items) {
+            const inst = new Invoice(item);
+            await inst.validate();
+            if (invoices.some((inv) => String(inv.paymentId) === String(item.paymentId))) {
+                const dupErr = new Error("Duplicate paymentId");
+                dupErr.code = 11000;
+                throw dupErr;
+            }
+            const doc = wrap(invoices, {
+                _id: oid(),
+                createdAt: new Date(Date.now() + invoices.length),
+                updatedAt: new Date(),
+                ...clone(item),
+            });
+            invoices.push(doc);
+            out.push(doc);
+        }
+        return isArr ? out : out[0];
+    };
+    Invoice.find = (f = {}) => makeQuery(invoices.filter((d) => matches(d, f)), false);
+    Invoice.findOne = (f = {}) => makeQuery(invoices.find((d) => matches(d, f)) || null, true);
+    Invoice.countDocuments = async (f = {}) => invoices.filter((d) => matches(d, f)).length;
+
+    Counter.findOneAndUpdate = async (f, upd, opts = {}) => {
+        let c = counters.find((x) => String(x._id) === String(f._id));
+        if (!c && opts.upsert) {
+            c = { _id: f._id, seq: 0 };
+            counters.push(c);
+        }
+        if (!c) return null;
+        if (upd.$inc) {
+            for (const [k, v] of Object.entries(upd.$inc)) {
+                c[k] = Number(c[k] || 0) + v;
+            }
+        }
+        return clone(c);
+    };
+
+    return { stores, subscriptions, payments, domains, users, invoices, counters };
 }
 
 const results = [];
@@ -309,10 +436,11 @@ async function test(name, fn) {
         assert.equal(bizWin.expiryDate.toISOString(), "2027-01-01T00:00:00.000Z");
     });
 
-    await test("evaluateSubscriptionLifecycle detects expiry, grace period, and end-of-period cancellation", () => {
+    await test("evaluateSubscriptionLifecycle detects 7-day grace period, final expiry, and cancel-at-period-end without grace", () => {
         const now = new Date("2026-06-15T00:00:00.000Z");
 
-        const pastExpired = subscriptionService.evaluateSubscriptionLifecycle(
+        // Expired 5 days ago -> enters 7-day grace_period (June 17)
+        const withinGrace = subscriptionService.evaluateSubscriptionLifecycle(
             {
                 plan: "pro",
                 status: "active",
@@ -321,9 +449,26 @@ async function test(name, fn) {
             },
             now
         );
-        assert.equal(pastExpired.effectiveStatus, "expired");
-        assert.equal(pastExpired.needsSync, true);
+        assert.equal(withinGrace.effectiveStatus, "grace_period");
+        assert.equal(withinGrace.isInGracePeriod, true);
+        assert.equal(withinGrace.shouldDowngradeStore, false);
+        assert.equal(withinGrace.needsSync, true);
 
+        // Expired 10 days ago -> grace period elapsed -> expired + downgrade
+        const pastGrace = subscriptionService.evaluateSubscriptionLifecycle(
+            {
+                plan: "pro",
+                status: "active",
+                expiryDate: new Date("2026-06-05T00:00:00.000Z"),
+                cancelAtPeriodEnd: false,
+            },
+            now
+        );
+        assert.equal(pastGrace.effectiveStatus, "expired");
+        assert.equal(pastGrace.isExpired, true);
+        assert.equal(pastGrace.shouldDowngradeStore, true);
+
+        // Cancelled at period end -> cancelled immediately at expiry, NO grace period
         const cancelAtEnd = subscriptionService.evaluateSubscriptionLifecycle(
             {
                 plan: "pro",
@@ -334,7 +479,9 @@ async function test(name, fn) {
             now
         );
         assert.equal(cancelAtEnd.effectiveStatus, "cancelled");
+        assert.equal(cancelAtEnd.shouldDowngradeStore, true);
 
+        // Grace period whose graceUntil is still in the future stays grace_period
         const inGrace = subscriptionService.evaluateSubscriptionLifecycle(
             {
                 plan: "pro",
@@ -350,6 +497,12 @@ async function test(name, fn) {
 
     const userA = String(oid());
     const userB = String(oid());
+    await User.create({
+        _id: userA,
+        name: "Bikas Gupta",
+        username: "bikas_inv",
+        email: "bikas.inv@example.com",
+    });
     let storeA;
 
     await test("activateStoreSubscription supersedes prior active subscription and syncs StoreConfig.plan", async () => {
@@ -588,6 +741,518 @@ async function test(name, fn) {
         } finally {
             await new Promise((resolve) => server.close(resolve));
         }
+    });
+
+    await test("grace_period retains paid entitlements while expired downgrades to Starter and preserves store data", async () => {
+        const existingProducts = Array.from({ length: 12 }, (_, idx) => ({
+            _id: `prod_${idx + 1}`,
+            name: `Item ${idx + 1}`,
+            price: "199",
+            description: "Kept on expiry",
+        }));
+
+        const bizStore = await StoreConfig.create({
+            userId: userA,
+            storeName: "Biz Storefront",
+            slug: "biz-storefront",
+            published: true,
+            plan: "business_growth",
+            products: { items: existingProducts },
+            hero: { title: "Important Content" },
+        });
+
+        await StoreDomain.create({
+            storeId: bizStore._id,
+            userId: userA,
+            domain: "shop.bizexample.com",
+            plan: "business_growth",
+            domainType: "custom",
+            isVerified: true,
+            isRoutingReady: true,
+            status: "active",
+        });
+
+        // 1. Within 7-day grace period (expired 2 days ago) -> retains Business Growth features
+        const bizSub = await Subscription.create({
+            userId: userA,
+            storeId: bizStore._id,
+            plan: "business_growth",
+            billingCycle: "monthly",
+            amount: 149900,
+            status: "active",
+            startDate: new Date(Date.now() - 32 * 86400000),
+            expiryDate: new Date(Date.now() - 2 * 86400000),
+        });
+
+        const graceEnt = await entitlementService.getStoreEntitlements(bizStore._id);
+        assert.equal(graceEnt.effectivePlan, "business_growth");
+        assert.equal(graceEnt.isInGracePeriod, true);
+        assert.equal(graceEnt.allowCustomDomain, true);
+        assert.equal(graceEnt.maxProducts, null);
+        assert.equal(bizSub.status, "grace_period");
+        assert.equal(bizStore.plan, "business_growth");
+
+        // Custom domain still resolves during grace period
+        const resolvedDuringGrace = await publicService.resolvePublicStore("shop.bizexample.com");
+        assert.equal(resolvedDuringGrace.storeName, "Biz Storefront");
+
+        // 2. Move graceUntil into the past -> final expiry triggers Starter downgrade without losing data
+        bizSub.graceUntil = new Date(Date.now() - 60000);
+        const expiredEnt = await entitlementService.getStoreEntitlements(bizStore._id);
+        assert.equal(expiredEnt.effectivePlan, "starter");
+        assert.equal(expiredEnt.subscriptionStatus, "expired");
+        assert.equal(expiredEnt.isDowngraded, true);
+        assert.equal(expiredEnt.allowCustomDomain, false);
+        assert.equal(expiredEnt.maxProducts, 10);
+        assert.equal(bizStore.plan, "starter");
+        assert.equal(bizStore.published, true);
+        assert.equal(bizStore.products.items.length, 12);
+        assert.equal(bizStore.hero.title, "Important Content");
+
+        // Public /s/:slug storefront still works, while custom domain routing is restricted
+        const slugPublic = await publicService.getPublicStore("biz-storefront");
+        assert.equal(slugPublic.storeName, "Biz Storefront");
+
+        await assert.rejects(
+            () => publicService.resolvePublicStore("shop.bizexample.com"),
+            (err) => err.status === 403 && err.extra?.code === "SUBSCRIPTION_DOMAIN_RESTRICTED"
+        );
+
+        await assert.rejects(
+            () =>
+                domainService.checkDomainAvailability(userA, {
+                    domain: "newshop.bizexample.com",
+                    domainType: "custom",
+                    storeId: String(bizStore._id),
+                }),
+            (err) => err.status === 403 && err.extra?.code === "DOMAIN_NOT_INCLUDED"
+        );
+
+        // Adding a new product above Starter limit (10) is blocked, while editing existing 12 items works
+        await assert.rejects(
+            () =>
+                adminProductService.createProduct({
+                    storeId: String(bizStore._id),
+                    name: "Blocked 13th Product",
+                    price: 499,
+                }),
+            (err) => err.status === 403 && err.extra?.code === "PLAN_PRODUCT_LIMIT_REACHED"
+        );
+
+        const updatedExisting = await configService.updateConfig(
+            userA,
+            String(bizStore._id),
+            { products: { items: existingProducts } }
+        );
+        assert.equal(updatedExisting.products.items.length, 12);
+
+        await assert.rejects(
+            () =>
+                configService.updateConfig(userA, String(bizStore._id), {
+                    products: {
+                        items: [
+                            ...existingProducts,
+                            { name: "13th Item", price: "299" },
+                        ],
+                    },
+                }),
+            (err) => err.status === 403 && err.extra?.code === "PLAN_PRODUCT_LIMIT_REACHED"
+        );
+
+        // Entitlements HTTP endpoint returns downgraded state
+        const rEnt = mockRes();
+        await subscriptionController.getStoreEntitlements(
+            { user: { id: userA }, params: { storeId: String(bizStore._id) } },
+            rEnt
+        );
+        assert.equal(rEnt.code, 200);
+        assert.equal(rEnt.body.data.effectivePlan, "starter");
+        assert.equal(rEnt.body.data.isDowngraded, true);
+    });
+
+    await test("processExpiredSubscriptions sweeps overdue subscriptions cleanly", async () => {
+        const sweepStore = await StoreConfig.create({ userId: userB, storeName: "Sweep Store", plan: "pro" });
+        await Subscription.create({
+            userId: userB,
+            storeId: sweepStore._id,
+            plan: "pro",
+            billingCycle: "monthly",
+            amount: 49900,
+            status: "active",
+            startDate: new Date(Date.now() - 45 * 86400000),
+            expiryDate: new Date(Date.now() - 15 * 86400000),
+        });
+
+        const sweep = await subscriptionService.processExpiredSubscriptions(new Date());
+        assert.ok(sweep.transitionedToExpired >= 1);
+        assert.equal(sweepStore.plan, "starter");
+    });
+
+    await test("cancel at period end preserves access until expiry, supports resume, and skips grace period on expiry", async () => {
+        const cStore = await StoreConfig.create({
+            userId: userA,
+            storeName: "Cancel Period End Store",
+            plan: "business_growth",
+            published: true,
+        });
+        const cSub = await Subscription.create({
+            userId: userA,
+            storeId: cStore._id,
+            plan: "business_growth",
+            billingCycle: "monthly",
+            amount: 149900,
+            status: "active",
+            startDate: new Date(Date.now() - 5 * 86400000),
+            expiryDate: new Date(Date.now() + 25 * 86400000),
+        });
+
+        // Cross-user cancel/resume blocked
+        const rOther = mockRes();
+        await subscriptionController.cancelSubscription(
+            { user: { id: userB }, params: { subscriptionId: String(cSub._id) }, body: {} },
+            rOther
+        );
+        assert.equal(rOther.code, 404);
+
+        // Default cancel (at period end)
+        const rCancel = mockRes();
+        await subscriptionController.cancelSubscription(
+            {
+                user: { id: userA },
+                params: { subscriptionId: String(cSub._id) },
+                body: { reason: "Seasonal pause" },
+            },
+            rCancel
+        );
+        assert.equal(rCancel.code, 200);
+        assert.equal(rCancel.body.data.subscription.status, "active");
+        assert.equal(rCancel.body.data.subscription.cancelAtPeriodEnd, true);
+        assert.equal(rCancel.body.data.subscription.cancellationReason, "Seasonal pause");
+
+        // Paid entitlements remain active before expiry
+        const entBeforeExpiry = await entitlementService.getStoreEntitlements(cStore._id);
+        assert.equal(entBeforeExpiry.effectivePlan, "business_growth");
+
+        // Repeated cancel at period end is idempotent
+        const rRepeat = mockRes();
+        await subscriptionController.cancelSubscription(
+            { user: { id: userA }, params: { subscriptionId: String(cSub._id) }, body: {} },
+            rRepeat
+        );
+        assert.equal(rRepeat.code, 200);
+        assert.equal(rRepeat.body.data.alreadyScheduled, true);
+
+        // Resume clears cancelAtPeriodEnd and reason
+        const rResume = mockRes();
+        await subscriptionController.resumeSubscription(
+            { user: { id: userA }, params: { subscriptionId: String(cSub._id) } },
+            rResume
+        );
+        assert.equal(rResume.code, 200);
+        assert.equal(rResume.body.data.subscription.cancelAtPeriodEnd, false);
+        assert.equal(rResume.body.data.subscription.cancellationReason, "");
+
+        // Re-schedule cancel and move expiry into past -> transitions directly to cancelled (NO grace period)
+        await subscriptionController.cancelSubscription(
+            { user: { id: userA }, params: { subscriptionId: String(cSub._id) }, body: {} },
+            mockRes()
+        );
+        cSub.expiryDate = new Date(Date.now() - 60000);
+        const entAfterExpiry = await entitlementService.getStoreEntitlements(cStore._id);
+        assert.equal(entAfterExpiry.subscriptionStatus, "cancelled");
+        assert.equal(entAfterExpiry.isInGracePeriod, false);
+        assert.equal(entAfterExpiry.effectivePlan, "starter");
+        assert.equal(cStore.published, true);
+
+        // Cannot resume once period-end cancellation has taken effect
+        const rResumeAfter = mockRes();
+        await subscriptionController.resumeSubscription(
+            { user: { id: userA }, params: { subscriptionId: String(cSub._id) } },
+            rResumeAfter
+        );
+        assert.equal(rResumeAfter.code, 409);
+    });
+
+    await test("immediate cancellation downgrades to Starter right away, preserves store data, and blocks resume", async () => {
+        const immStore = await StoreConfig.create({
+            userId: userA,
+            storeName: "Immediate Cancel Store",
+            plan: "pro",
+            published: true,
+            hero: { title: "Keep Me" },
+        });
+        const immSub = await Subscription.create({
+            userId: userA,
+            storeId: immStore._id,
+            plan: "pro",
+            billingCycle: "monthly",
+            amount: 49900,
+            status: "active",
+            startDate: new Date(Date.now() - 2 * 86400000),
+            expiryDate: new Date(Date.now() + 28 * 86400000),
+        });
+
+        const rImm = mockRes();
+        await subscriptionController.cancelSubscription(
+            {
+                user: { id: userA },
+                params: { subscriptionId: String(immSub._id) },
+                body: { immediate: true, reason: "No longer needed" },
+            },
+            rImm
+        );
+        assert.equal(rImm.code, 200);
+        assert.equal(rImm.body.data.subscription.status, "cancelled");
+        assert.equal(rImm.body.data.subscription.cancelAtPeriodEnd, false);
+        assert.equal(rImm.body.data.subscription.graceUntil, null);
+        assert.equal(immStore.plan, "starter");
+        assert.equal(immStore.published, true);
+        assert.equal(immStore.hero.title, "Keep Me");
+
+        // Repeated immediate cancel is idempotent
+        const rImmDup = mockRes();
+        await subscriptionController.cancelSubscription(
+            {
+                user: { id: userA },
+                params: { subscriptionId: String(immSub._id) },
+                body: { immediate: true },
+            },
+            rImmDup
+        );
+        assert.equal(rImmDup.code, 200);
+        assert.equal(rImmDup.body.data.alreadyCancelled, true);
+
+        // Resume blocked
+        const rImmResume = mockRes();
+        await subscriptionController.resumeSubscription(
+            { user: { id: userA }, params: { subscriptionId: String(immSub._id) } },
+            rImmResume
+        );
+        assert.equal(rImmResume.code, 409);
+    });
+
+    await test("calculateTaxBreakdown computes exact integer-paise GST breakdown summing to totalAmount", () => {
+        const noTax = invoiceService.calculateTaxBreakdown(49900, { taxRatePercent: 0 });
+        assert.equal(noTax.taxableAmount, 49900);
+        assert.equal(noTax.taxAmount, 0);
+        assert.equal(noTax.totalAmount, 49900);
+
+        const intraGst = invoiceService.calculateTaxBreakdown(118000, {
+            taxRatePercent: 18,
+            taxType: "intra",
+        });
+        assert.equal(intraGst.taxableAmount, 100000);
+        assert.equal(intraGst.taxAmount, 18000);
+        assert.equal(intraGst.gstBreakdown.cgst, 9000);
+        assert.equal(intraGst.gstBreakdown.sgst, 9000);
+        assert.equal(intraGst.gstBreakdown.igst, 0);
+        assert.equal(intraGst.taxableAmount + intraGst.taxAmount, 118000);
+
+        const interGst = invoiceService.calculateTaxBreakdown(118000, {
+            taxRatePercent: 18,
+            taxType: "inter",
+        });
+        assert.equal(interGst.gstBreakdown.igst, 18000);
+        assert.equal(interGst.gstBreakdown.cgst, 0);
+    });
+
+    await test("generateNextInvoiceNumber allocates sequential INV-YYYY-XXXX numbers safely under concurrency", async () => {
+        const prevCount = db.counters.find((c) => c._id === "invoice_2027")?.seq || 0;
+        const numbers = await Promise.all([
+            invoiceService.generateNextInvoiceNumber(new Date("2027-03-01T00:00:00.000Z")),
+            invoiceService.generateNextInvoiceNumber(new Date("2027-03-01T00:00:00.000Z")),
+            invoiceService.generateNextInvoiceNumber(new Date("2027-03-01T00:00:00.000Z")),
+        ]);
+        assert.equal(prevCount, 0);
+        assert.equal(new Set(numbers).size, 3);
+        assert.deepEqual(numbers.sort(), ["INV-2027-0001", "INV-2027-0002", "INV-2027-0003"]);
+    });
+
+    await test("invoices are created idempotently for captured paid renewals, skipped for free/failed, and downloadable as PDF/HTML", async () => {
+        // Earlier renewal tests in this suite already created 2 captured renewal payments for userA!
+        assert.equal(db.invoices.length, 2);
+        const firstInv = db.invoices[0];
+        assert.match(firstInv.invoiceNumber, /^INV-\d{4}-\d{4}$/);
+        assert.equal(firstInv.invoiceType, "subscription_renewal");
+        assert.equal(firstInv.buyerSnapshot.name, "Bikas Gupta");
+
+        // Free or pending/failed payment must NOT create an invoice
+        assert.equal(await invoiceService.createInvoiceForCapturedPayment({ payment: null }), null);
+        assert.equal(
+            await invoiceService.createInvoiceForCapturedPayment({
+                payment: { _id: oid(), userId: userA, status: "pending", amount: 49900 },
+            }),
+            null
+        );
+        assert.equal(
+            await invoiceService.createInvoiceForCapturedPayment({
+                payment: { _id: oid(), userId: userA, status: "captured", amount: 0 },
+            }),
+            null
+        );
+        assert.equal(db.invoices.length, 2);
+
+        // Idempotent re-invocation for an already invoiced payment returns existing invoice
+        const existingPayment = db.payments[0];
+        const dupInv = await invoiceService.createInvoiceForCapturedPayment({
+            payment: existingPayment,
+        });
+        assert.equal(dupInv.alreadyExisted, true);
+        assert.equal(db.invoices.length, 2);
+
+        // API endpoints enforce owner-only access and download PDF/HTML
+        const rList = mockRes();
+        await invoiceController.getUserInvoices({ user: { id: userA }, query: {} }, rList);
+        assert.equal(rList.code, 200);
+        assert.equal(rList.body.data.length, 2);
+
+        const rOther = mockRes();
+        await invoiceController.getInvoiceDetails(
+            { user: { id: userB }, params: { invoiceId: String(firstInv._id) } },
+            rOther
+        );
+        assert.equal(rOther.code, 404);
+
+        const rByNum = mockRes();
+        await invoiceController.getInvoiceDetails(
+            { user: { id: userA }, params: { invoiceId: firstInv.invoiceNumber } },
+            rByNum
+        );
+        assert.equal(rByNum.code, 200);
+        assert.equal(rByNum.body.data.invoiceNumber, firstInv.invoiceNumber);
+
+        const rPdf = mockRes();
+        await invoiceController.downloadInvoice(
+            { user: { id: userA }, params: { invoiceId: String(firstInv._id) }, query: { format: "pdf" } },
+            rPdf
+        );
+        assert.equal(rPdf.code, 200);
+        assert.equal(rPdf.headers["Content-Type"], "application/pdf");
+        assert.match(rPdf.headers["Content-Disposition"], new RegExp(`${firstInv.invoiceNumber}\\.pdf`));
+        assert.ok(Buffer.isBuffer(rPdf.body));
+        assert.equal(rPdf.body.subarray(0, 5).toString("ascii"), "%PDF-");
+
+        const rHtml = mockRes();
+        await invoiceController.downloadInvoice(
+            { user: { id: userA }, params: { invoiceId: String(firstInv._id) }, query: { format: "html" } },
+            rHtml
+        );
+        assert.equal(rHtml.code, 200);
+        assert.match(rHtml.headers["Content-Type"], /text\/html/);
+        assert.ok(String(rHtml.body).includes(firstInv.invoiceNumber));
+        assert.ok(String(rHtml.body).includes("Bikas Gupta"));
+    });
+
+    await test("editable billing profile validates GSTIN, populates future invoices, and keeps past snapshots unchanged", async () => {
+        const priorInvoice = db.invoices[0];
+        const priorBuyerName = priorInvoice.buyerSnapshot.name;
+        const priorBuyerGstin = priorInvoice.buyerSnapshot.gstin;
+
+        // Invalid GSTIN must be rejected
+        const rBad = mockRes();
+        await billingController.updateBillingProfile(
+            {
+                user: { id: userA },
+                body: {
+                    legalName: "Bikas Retail Pvt Ltd",
+                    gstin: "BADGSTIN123",
+                },
+            },
+            rBad
+        );
+        assert.equal(rBad.code, 400);
+
+        // Valid GSTIN & billing address saves cleanly
+        const rSave = mockRes();
+        await billingController.updateBillingProfile(
+            {
+                user: { id: userA },
+                body: {
+                    legalName: "Bikas Retail Pvt Ltd",
+                    gstin: "29abcde1234f1z5",
+                    billingAddress: {
+                        addressLine1: "42 MG Road",
+                        addressLine2: "Suite 300",
+                        city: "Bengaluru",
+                        state: "Karnataka",
+                        postalCode: "560001",
+                        country: "India",
+                    },
+                },
+            },
+            rSave
+        );
+        assert.equal(rSave.code, 200);
+        assert.equal(rSave.body.data.billingDetails.gstin, "29ABCDE1234F1Z5");
+        assert.equal(rSave.body.data.billingDetails.legalName, "Bikas Retail Pvt Ltd");
+
+        const rGet = mockRes();
+        await billingController.getBillingProfile({ user: { id: userA } }, rGet);
+        assert.equal(rGet.code, 200);
+        assert.equal(rGet.body.data.email, "bikas.inv@example.com");
+        assert.equal(rGet.body.data.billingDetails.billingAddress.city, "Bengaluru");
+
+        // Create a second store and capture a payment so we can verify future snapshots AND store filters
+        const storeOther = await StoreConfig.create({ userId: userA, storeName: "Beta Store", plan: "business_growth" });
+        const subOther = await subscriptionService.activateStoreSubscription({
+            userId: userA,
+            storeId: storeOther._id,
+            planId: "business_growth",
+            billingCycle: "yearly",
+        });
+
+        const futurePay = await Payment.create({
+            userId: userA,
+            orderId: "order_profile_snapshot_1",
+            gatewayPaymentId: "pay_profile_snapshot_1",
+            amount: 999000,
+            planAmount: 999000,
+            currency: "INR",
+            status: "captured",
+            purpose: "subscription",
+            verifiedAt: new Date(),
+            metadata: {
+                type: "subscription_renewal",
+                subscriptionId: String(subOther._id),
+                storeId: String(storeOther._id),
+                plan: "business_growth",
+                billingCycle: "yearly",
+            },
+        });
+
+        const newInvRes = await invoiceService.createInvoiceForCapturedPayment({
+            payment: futurePay,
+            subscription: subOther,
+            store: storeOther,
+        });
+        assert.equal(newInvRes.alreadyExisted, false);
+        assert.equal(newInvRes.invoice.buyerSnapshot.name, "Bikas Retail Pvt Ltd");
+        assert.equal(newInvRes.invoice.buyerSnapshot.gstin, "29ABCDE1234F1Z5");
+        assert.match(newInvRes.invoice.buyerSnapshot.billingAddress, /Bengaluru/);
+
+        // Historical invoice snapshot must remain unchanged
+        assert.equal(priorInvoice.buyerSnapshot.name, priorBuyerName);
+        assert.equal(priorInvoice.buyerSnapshot.gstin, priorBuyerGstin);
+
+        // Store filter works for both invoices and payments
+        const rInvFiltered = mockRes();
+        await invoiceController.getUserInvoices(
+            { user: { id: userA }, query: { storeId: String(storeOther._id) } },
+            rInvFiltered
+        );
+        assert.equal(rInvFiltered.code, 200);
+        assert.equal(rInvFiltered.body.data.length, 1);
+        assert.equal(rInvFiltered.body.data[0].invoiceNumber, newInvRes.invoice.invoiceNumber);
+
+        const rPayFiltered = mockRes();
+        await paymentController.getUserPayments(
+            { user: { id: userA }, query: { storeId: String(storeOther._id) } },
+            rPayFiltered
+        );
+        assert.equal(rPayFiltered.code, 200);
+        assert.equal(rPayFiltered.body.data.length, 1);
+        assert.equal(rPayFiltered.body.data[0].orderId, "order_profile_snapshot_1");
+        assert.equal(rPayFiltered.body.data[0].invoice.invoiceNumber, newInvRes.invoice.invoiceNumber);
     });
 
     console.log(results.join("\n"));

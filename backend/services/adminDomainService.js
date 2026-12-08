@@ -3,6 +3,7 @@
 const mongoose = require("mongoose");
 const StoreDomain = require("../models/StoreDomain");
 const StoreConfig = require("../models/StoreConfig");
+const { getStoreEntitlements } = require("./entitlementService");
 const { AppError } = require("../utils/AppError");
 
 /**
@@ -129,7 +130,7 @@ const activateDomain = async (domainId, { confirmDns, confirmSsl } = {}) => {
         throw new AppError(400, "Verify custom domain ownership before activation.");
     }
 
-    const store = await StoreConfig.findById(domain.storeId).select("status");
+    const store = await StoreConfig.findById(domain.storeId).select("status plan");
 
     if (!store) {
         throw new AppError(404, "Associated storefront not found.");
@@ -137,6 +138,20 @@ const activateDomain = async (domainId, { confirmDns, confirmSsl } = {}) => {
 
     if (store.status === "suspended") {
         throw new AppError(403, "Cannot activate a domain for a suspended storefront.");
+    }
+
+    const entitlements = await getStoreEntitlements(store._id, store);
+    if (domain.domainType === "custom" && !entitlements.allowCustomDomain) {
+        throw new AppError(
+            403,
+            "Custom domain activation requires an active Business Growth subscription."
+        );
+    }
+    if (domain.domainType === "subdomain" && !entitlements.allowSubdomain) {
+        throw new AppError(
+            403,
+            "Subdomain activation requires an active Pro or Business Growth subscription."
+        );
     }
 
     domain.isRoutingReady = true;

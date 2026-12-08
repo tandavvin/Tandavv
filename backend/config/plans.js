@@ -20,8 +20,11 @@ const getPlansCatalog = () => ({
         monthlyPricePaise: readPaiseEnv("PLAN_STARTER_MONTHLY_PAISE", 0),
         yearlyPricePaise: readPaiseEnv("PLAN_STARTER_YEARLY_PAISE", 0),
         maxStores: 1,
+        maxProducts: 10,
         allowCustomDomain: false,
         allowSubdomain: false,
+        allowTeamManagement: false,
+        allowPaidTemplates: false,
         features: [
             "1 storefront",
             "Free website templates",
@@ -38,8 +41,11 @@ const getPlansCatalog = () => ({
         monthlyPricePaise: readPaiseEnv("PLAN_PRO_MONTHLY_PAISE", 49900),
         yearlyPricePaise: readPaiseEnv("PLAN_PRO_YEARLY_PAISE", 478800),
         maxStores: 1,
+        maxProducts: null,
         allowCustomDomain: false,
         allowSubdomain: true,
+        allowTeamManagement: false,
+        allowPaidTemplates: true,
         features: [
             "Premium website templates",
             "TANDAVV subdomain support",
@@ -56,8 +62,11 @@ const getPlansCatalog = () => ({
         monthlyPricePaise: readPaiseEnv("PLAN_BUSINESS_MONTHLY_PAISE", 149900),
         yearlyPricePaise: readPaiseEnv("PLAN_BUSINESS_YEARLY_PAISE", 1438800),
         maxStores: 3,
+        maxProducts: null,
         allowCustomDomain: true,
         allowSubdomain: true,
+        allowTeamManagement: true,
+        allowPaidTemplates: true,
         features: [
             "Everything in Pro",
             "Up to 3 storefronts",
@@ -105,8 +114,29 @@ const getPlanPricing = (planId = "starter", billingCycle = "monthly") => {
     };
 };
 
+/**
+ * Return capability limits and feature flags for a plan ID.
+ */
+const getPlanEntitlements = (planId = "starter") => {
+    const normalized = String(planId || "starter").trim().toLowerCase();
+    const plans = getPlansCatalog();
+    const plan = plans[normalized] || plans.starter;
+
+    return {
+        planId: plan.id,
+        planName: plan.name,
+        maxStores: plan.maxStores,
+        maxProducts: plan.maxProducts,
+        allowSubdomain: Boolean(plan.allowSubdomain),
+        allowCustomDomain: Boolean(plan.allowCustomDomain),
+        allowTeamManagement: Boolean(plan.allowTeamManagement),
+        allowPaidTemplates: Boolean(plan.allowPaidTemplates),
+    };
+};
+
 module.exports = {
     getPlansCatalog,
     getPlanPricing,
+    getPlanEntitlements,
     VALID_BILLING_CYCLES,
 };

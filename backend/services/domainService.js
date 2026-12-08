@@ -6,10 +6,11 @@ const StoreConfig = require("../models/StoreConfig");
 const StoreDomain = require("../models/StoreDomain");
 const { validateDomain } = require("../utils/domainUtils");
 const { getVerificationRecord } = require("../utils/dnsVerification");
+const { getStoreEntitlements } = require("./entitlementService");
 const { AppError } = require("../utils/AppError");
 
-const validatePlanDomain = (store, domainType, normalizedDomain) => {
-    const plan = String(store.plan || "starter").toLowerCase();
+const validatePlanDomain = (store, domainType, normalizedDomain, overridePlan = null) => {
+    const plan = String(overridePlan || store.plan || "starter").toLowerCase();
 
     if (plan === "starter") {
         return {
@@ -91,7 +92,14 @@ const validateStoreAndDomainInput = async (userId, { domain, domainType, storeId
         throw new AppError(400, error.message);
     }
 
-    const planError = validatePlanDomain(store, domainType, normalizedDomain);
+    const entitlements = await getStoreEntitlements(store._id, store);
+
+    const planError = validatePlanDomain(
+        store,
+        domainType,
+        normalizedDomain,
+        entitlements.effectivePlan
+    );
     if (planError) {
         throw new AppError(planError.status, planError.message, {
             code: planError.code,
@@ -99,7 +107,7 @@ const validateStoreAndDomainInput = async (userId, { domain, domainType, storeId
         });
     }
 
-    return { store, normalizedDomain };
+    return { store, normalizedDomain, entitlements };
 };
 
 /**

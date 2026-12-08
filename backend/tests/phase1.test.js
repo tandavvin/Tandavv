@@ -29,6 +29,8 @@ const Template = require("../models/Template");
 const Payment = require("../models/Payment");
 const TemplatePurchase = require("../models/TemplatePurchase");
 const Subscription = require("../models/Subscription");
+const Invoice = require("../models/Invoice");
+const Counter = require("../models/Counter");
 
 const { seedDefaultTemplates, DEFAULT_TEMPLATES } = require("../utils/seedTemplates");
 const authController = require("../controllers/authController");
@@ -74,6 +76,8 @@ function installPhase1InMemoryDb() {
         payments: [],
         purchases: [],
         subscriptions: [],
+        invoices: [],
+        counters: [],
     };
 
     const matches = (doc, filter = {}) => {
@@ -265,12 +269,26 @@ function installPhase1InMemoryDb() {
             });
             if (!matched) {
                 if (opts.upsert) {
-                    const insertData = { ...(upd.$setOnInsert || {}), ...(upd.$set || {}) };
+                    const insertData = {
+                        ...(f._id ? { _id: f._id } : {}),
+                        ...(upd.$setOnInsert || {}),
+                        ...(upd.$set || {}),
+                    };
+                    if (upd.$inc) {
+                        for (const [k, v] of Object.entries(upd.$inc)) {
+                            insertData[k] = Number(insertData[k] || 0) + v;
+                        }
+                    }
                     return Model.create(insertData);
                 }
                 return null;
             }
             if (upd.$set) Object.assign(matched, clone(upd.$set));
+            if (upd.$inc) {
+                for (const [k, v] of Object.entries(upd.$inc)) {
+                    matched[k] = Number(matched[k] || 0) + v;
+                }
+            }
             if (upd.$addToSet) {
                 for (const [k, v] of Object.entries(upd.$addToSet)) {
                     matched[k] = matched[k] || [];
@@ -329,6 +347,24 @@ function installPhase1InMemoryDb() {
         currency: "INR",
         status: "active",
     }));
+    bindModel(Invoice, store.invoices, () => ({
+        currency: "INR",
+        status: "paid",
+    }));
+    Counter.findOneAndUpdate = async (f, upd, opts = {}) => {
+        let c = store.counters.find((x) => String(x._id) === String(f._id));
+        if (!c && opts.upsert) {
+            c = { _id: f._id, seq: 0 };
+            store.counters.push(c);
+        }
+        if (!c) return null;
+        if (upd.$inc) {
+            for (const [k, v] of Object.entries(upd.$inc)) {
+                c[k] = Number(c[k] || 0) + v;
+            }
+        }
+        return c;
+    };
 
     return store;
 }

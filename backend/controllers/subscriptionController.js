@@ -1,6 +1,7 @@
 // controllers/subscriptionController.js
 
 const subscriptionService = require("../services/subscriptionService");
+const entitlementService = require("../services/entitlementService");
 const { handleServiceError } = require("../utils/AppError");
 
 // GET /api/subscriptions
@@ -131,10 +132,82 @@ const verifyRenewalPayment = async (req, res) => {
     }
 };
 
+// GET /api/subscriptions/store/:storeId/entitlements
+const getStoreEntitlements = async (req, res) => {
+    try {
+        const data = await entitlementService.getStoreEntitlementsForOwner(
+            req.user.id,
+            req.params.storeId
+        );
+
+        return res.status(200).json({
+            success: true,
+            data,
+        });
+    } catch (error) {
+        return handleServiceError(
+            res,
+            error,
+            "Get store entitlements error:",
+            "Failed to fetch store entitlements."
+        );
+    }
+};
+
+// POST /api/subscriptions/:subscriptionId/cancel
+const cancelSubscription = async (req, res) => {
+    try {
+        const result = await subscriptionService.cancelSubscription(
+            req.user.id,
+            req.params.subscriptionId,
+            req.body || {}
+        );
+
+        return res.status(200).json({
+            success: true,
+            message: result.message,
+            data: result,
+        });
+    } catch (error) {
+        return handleServiceError(
+            res,
+            error,
+            "Cancel subscription error:",
+            "Failed to cancel subscription."
+        );
+    }
+};
+
+// POST /api/subscriptions/:subscriptionId/resume
+const resumeSubscription = async (req, res) => {
+    try {
+        const result = await subscriptionService.resumeSubscription(
+            req.user.id,
+            req.params.subscriptionId
+        );
+
+        return res.status(200).json({
+            success: true,
+            message: result.message,
+            data: result,
+        });
+    } catch (error) {
+        return handleServiceError(
+            res,
+            error,
+            "Resume subscription error:",
+            "Failed to resume subscription."
+        );
+    }
+};
+
 module.exports = {
     getUserSubscriptions,
     getStoreSubscription,
     getSubscriptionDetails,
+    getStoreEntitlements,
     initiateRenewalCheckout,
     verifyRenewalPayment,
+    cancelSubscription,
+    resumeSubscription,
 };

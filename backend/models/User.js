@@ -60,6 +60,31 @@ const userSchema = new mongoose.Schema(
             default: "",
         },
 
+        // Editable billing profile & GST details (used for future invoice snapshots only)
+        billingDetails: {
+            legalName: {
+                type: String,
+                trim: true,
+                default: "",
+                maxlength: 150,
+            },
+            gstin: {
+                type: String,
+                trim: true,
+                uppercase: true,
+                default: "",
+                maxlength: 15,
+            },
+            billingAddress: {
+                addressLine1: { type: String, trim: true, default: "", maxlength: 200 },
+                addressLine2: { type: String, trim: true, default: "", maxlength: 200 },
+                city: { type: String, trim: true, default: "", maxlength: 100 },
+                state: { type: String, trim: true, default: "", maxlength: 100 },
+                postalCode: { type: String, trim: true, default: "", maxlength: 20 },
+                country: { type: String, trim: true, default: "India", maxlength: 100 },
+            },
+        },
+
         // Password Reset OTP
         resetOtpHash: {
             type: String,

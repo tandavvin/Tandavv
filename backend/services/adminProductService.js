@@ -3,6 +3,7 @@
 const mongoose = require("mongoose");
 const crypto = require("crypto");
 const StoreConfig = require("../models/StoreConfig");
+const { getStoreEntitlements } = require("./entitlementService");
 const { AppError } = require("../utils/AppError");
 
 const getProductItems = (store) => {
@@ -176,6 +177,15 @@ const createProduct = async ({
     const products = store.products || {};
     const items = await ensureProductIds(store);
 
+    const entitlements = await getStoreEntitlements(store._id, store);
+    if (entitlements.maxProducts !== null && items.length >= entitlements.maxProducts) {
+        throw new AppError(
+            403,
+            `Your ${entitlements.planName} plan supports up to ${entitlements.maxProducts} products. Upgrade to add more products.`,
+            { code: "PLAN_PRODUCT_LIMIT_REACHED" }
+        );
+    }
+
     const newProduct = {
         _id: crypto.randomUUID(),
         name: name.trim(),
@@ -286,6 +296,15 @@ const updateProduct = async (storeId, productId, payload = {}) => {
 
     const products = store.products || {};
     const items = await ensureProductIds(store);
+
+    const entitlements = await getStoreEntitlements(store._id, store);
+    if (entitlements.maxProducts !== null && items.length >= entitlements.maxProducts) {
+        throw new AppError(
+            403,
+            `Your ${entitlements.planName} plan supports up to ${entitlements.maxProducts} products. Upgrade to add more products.`,
+            { code: "PLAN_PRODUCT_LIMIT_REACHED" }
+        );
+    }
     const index = items.findIndex((item) => String(item._id) === productId);
 
     if (index === -1) {
@@ -329,6 +348,15 @@ const updateProductStatus = async (storeId, productId, status) => {
 
     const products = store.products || {};
     const items = await ensureProductIds(store);
+
+    const entitlements = await getStoreEntitlements(store._id, store);
+    if (entitlements.maxProducts !== null && items.length >= entitlements.maxProducts) {
+        throw new AppError(
+            403,
+            `Your ${entitlements.planName} plan supports up to ${entitlements.maxProducts} products. Upgrade to add more products.`,
+            { code: "PLAN_PRODUCT_LIMIT_REACHED" }
+        );
+    }
     const index = items.findIndex((item) => String(item._id) === productId);
 
     if (index === -1) {
@@ -371,6 +399,15 @@ const deleteProduct = async (storeId, productId) => {
 
     const products = store.products || {};
     const items = await ensureProductIds(store);
+
+    const entitlements = await getStoreEntitlements(store._id, store);
+    if (entitlements.maxProducts !== null && items.length >= entitlements.maxProducts) {
+        throw new AppError(
+            403,
+            `Your ${entitlements.planName} plan supports up to ${entitlements.maxProducts} products. Upgrade to add more products.`,
+            { code: "PLAN_PRODUCT_LIMIT_REACHED" }
+        );
+    }
 
     const filteredItems = items.filter((item) => String(item._id) !== productId);
 

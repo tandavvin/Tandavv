@@ -43,6 +43,9 @@ import EditMember from "./pages/BusinessDashboard/Team/EditMember";
 
 import Analytics from "./pages/BusinessDashboard/Analytics/Analytics";
 import Billing from "./pages/BusinessDashboard/Billing/Billing";
+import InvoiceHistory from "./pages/BusinessDashboard/Billing/InvoiceHistory";
+import InvoiceDetails from "./pages/BusinessDashboard/Billing/InvoiceDetails";
+import PaymentHistory from "./pages/BusinessDashboard/Billing/PaymentHistory";
 
 import Settings from "./pages/BusinessDashboard/Settings/Settings";
 import GeneralSettings from "./pages/BusinessDashboard/Settings/GeneralSettings";
@@ -283,6 +286,9 @@ export default function App() {
 
                 {/* Billing */}
                 <Route path="billing" element={<Billing />} />
+                <Route path="billing/invoices" element={<InvoiceHistory />} />
+                <Route path="billing/invoices/:invoiceId" element={<InvoiceDetails />} />
+                <Route path="billing/payment-history" element={<PaymentHistory />} />
 
                 {/* Settings */}
                 <Route path="settings" element={<Settings />} />
