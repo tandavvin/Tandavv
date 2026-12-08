@@ -12,6 +12,7 @@ process.env.API_KEY_RESEND = "re_test_dummy";
 process.env.RAZORPAY_KEY_ID = "rzp_test_tandavv_123";
 process.env.RAZORPAY_KEY_SECRET = "rzp_secret_tandavv_456";
 process.env.RAZORPAY_WEBHOOK_SECRET = "rzp_webhook_secret_789";
+process.env.SUBSCRIPTION_GRACE_DAYS = "7";
 
 const { setRazorpayClient } = require("../config/paymentGateway");
 const Subscription = require("../models/Subscription");
@@ -870,22 +871,165 @@ async function test(name, fn) {
         assert.equal(rEnt.body.data.isDowngraded, true);
     });
 
-    await test("processExpiredSubscriptions sweeps overdue subscriptions cleanly", async () => {
-        const sweepStore = await StoreConfig.create({ userId: userB, storeName: "Sweep Store", plan: "pro" });
-        await Subscription.create({
+    await test("processExpiredSubscriptions handles grace, expiry, cancellation, Starter, and repeated sweeps", async () => {
+        const now = new Date("2026-12-08T12:00:00.000Z");
+
+        // Active subscription: expired 2 days ago.
+        // Expected: grace_period.
+        const graceStore = await StoreConfig.create({
             userId: userB,
-            storeId: sweepStore._id,
+            storeName: "Scheduler Grace Store",
+            plan: "pro",
+        });
+
+        const graceSub = await Subscription.create({
+            userId: userB,
+            storeId: graceStore._id,
             plan: "pro",
             billingCycle: "monthly",
             amount: 49900,
             status: "active",
-            startDate: new Date(Date.now() - 45 * 86400000),
-            expiryDate: new Date(Date.now() - 15 * 86400000),
+            startDate: new Date("2026-10-01T00:00:00.000Z"),
+            expiryDate: new Date("2026-12-06T12:00:00.000Z"),
         });
 
-        const sweep = await subscriptionService.processExpiredSubscriptions(new Date());
-        assert.ok(sweep.transitionedToExpired >= 1);
-        assert.equal(sweepStore.plan, "starter");
+        // Active subscription: expired 10 days ago.
+        // Expected: expired + Starter downgrade.
+        const expiredStore = await StoreConfig.create({
+            userId: userB,
+            storeName: "Scheduler Expired Store",
+            plan: "pro",
+        });
+
+        const expiredSub = await Subscription.create({
+            userId: userB,
+            storeId: expiredStore._id,
+            plan: "pro",
+            billingCycle: "monthly",
+            amount: 49900,
+            status: "active",
+            startDate: new Date("2026-10-01T00:00:00.000Z"),
+            expiryDate: new Date("2026-11-28T12:00:00.000Z"),
+        });
+
+        // Active subscription with cancellation scheduled.
+        // Expected: cancelled directly, without grace.
+        const cancelledStore = await StoreConfig.create({
+            userId: userB,
+            storeName: "Scheduler Cancelled Store",
+            plan: "business_growth",
+        });
+
+        const cancelledSub = await Subscription.create({
+            userId: userB,
+            storeId: cancelledStore._id,
+            plan: "business_growth",
+            billingCycle: "monthly",
+            amount: 149900,
+            status: "active",
+            cancelAtPeriodEnd: true,
+            startDate: new Date("2026-10-01T00:00:00.000Z"),
+            expiryDate: new Date("2026-12-07T12:00:00.000Z"),
+        });
+
+        // Already in grace period, but grace has elapsed.
+        // Expected: expired + Starter downgrade.
+        const graceExpiredStore = await StoreConfig.create({
+            userId: userB,
+            storeName: "Scheduler Grace Expired Store",
+            plan: "pro",
+        });
+
+        const graceExpiredSub = await Subscription.create({
+            userId: userB,
+            storeId: graceExpiredStore._id,
+            plan: "pro",
+            billingCycle: "monthly",
+            amount: 49900,
+            status: "grace_period",
+            startDate: new Date("2026-10-01T00:00:00.000Z"),
+            expiryDate: new Date("2026-11-28T12:00:00.000Z"),
+            graceUntil: new Date("2026-12-07T12:00:00.000Z"),
+        });
+
+        // Future expiry: must remain active.
+        const futureStore = await StoreConfig.create({
+            userId: userB,
+            storeName: "Scheduler Future Store",
+            plan: "pro",
+        });
+
+        const futureSub = await Subscription.create({
+            userId: userB,
+            storeId: futureStore._id,
+            plan: "pro",
+            billingCycle: "monthly",
+            amount: 49900,
+            status: "active",
+            startDate: new Date("2026-12-01T00:00:00.000Z"),
+            expiryDate: new Date("2026-12-20T00:00:00.000Z"),
+        });
+
+        // Starter lifetime subscription: must remain active.
+        const starterStore = await StoreConfig.create({
+            userId: userB,
+            storeName: "Scheduler Starter Store",
+            plan: "starter",
+        });
+
+        const starterSub = await Subscription.create({
+            userId: userB,
+            storeId: starterStore._id,
+            plan: "starter",
+            billingCycle: "monthly",
+            amount: 0,
+            status: "active",
+            startDate: new Date("2026-10-01T00:00:00.000Z"),
+            expiryDate: null,
+        });
+
+        // Run the first sweep using a fixed date.
+        const firstSweep =
+            await subscriptionService.processExpiredSubscriptions(now);
+
+        // Verify each targeted subscription in the fake DB store.
+        const stored = (id) =>
+            db.subscriptions.find((s) => String(s._id) === String(id));
+
+        assert.equal(stored(graceSub._id).status, "grace_period");
+        assert.equal(stored(expiredSub._id).status, "expired");
+        assert.equal(stored(cancelledSub._id).status, "cancelled");
+        assert.equal(stored(graceExpiredSub._id).status, "expired");
+        assert.equal(stored(futureSub._id).status, "active");
+        assert.equal(stored(starterSub._id).status, "active");
+
+        // Verify paid stores are downgraded only when their subscriptions end.
+        assert.equal(graceStore.plan, "pro");
+        assert.equal(expiredStore.plan, "starter");
+        assert.equal(cancelledStore.plan, "starter");
+        assert.equal(graceExpiredStore.plan, "starter");
+        assert.equal(futureStore.plan, "pro");
+        assert.equal(starterStore.plan, "starter");
+
+        // The first sweep must have processed the expected transitions.
+        assert.ok(firstSweep.transitionedToGrace >= 1);
+        assert.ok(firstSweep.transitionedToExpired >= 2);
+        assert.ok(firstSweep.transitionedToCancelled >= 1);
+
+        // Run a second sweep at the same time.
+        const secondSweep =
+            await subscriptionService.processExpiredSubscriptions(now);
+
+        // The already-transitioned records must not transition again.
+        assert.equal(stored(graceSub._id).status, "grace_period");
+        assert.equal(stored(expiredSub._id).status, "expired");
+        assert.equal(stored(cancelledSub._id).status, "cancelled");
+        assert.equal(stored(graceExpiredSub._id).status, "expired");
+
+        // Second sweep at the exact same timestamp must perform zero additional transitions.
+        assert.equal(secondSweep.transitionedToGrace, 0);
+        assert.equal(secondSweep.transitionedToExpired, 0);
+        assert.equal(secondSweep.transitionedToCancelled, 0);
     });
 
     await test("cancel at period end preserves access until expiry, supports resume, and skips grace period on expiry", async () => {
