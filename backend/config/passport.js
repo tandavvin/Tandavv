@@ -3,7 +3,6 @@ const GoogleStrategy = require("passport-google-oauth20").Strategy;
 const crypto = require("crypto");
 
 const User = require("../models/User");
-const StoreConfig = require("../models/StoreConfig");
 
 // Generate a unique username
 async function generateUsername(name, email) {
@@ -20,22 +19,6 @@ async function generateUsername(name, email) {
     } while (await User.exists({ username }));
 
     return username;
-}
-
-// Create default store
-async function createDefaultStore(user) {
-    const existingStore = await StoreConfig.findOne({
-        userId: user._id,
-    });
-
-    if (existingStore) return existingStore;
-
-    return StoreConfig.create({
-        userId: user._id,
-        storeName: `${user.name}'s Store`.slice(0, 80),
-        storeEmail: user.email,
-        templateId: "default",
-    });
 }
 
 // Register Google Strategy
@@ -75,9 +58,6 @@ passport.use(
                         await user.save();
                     }
 
-                    // Ensure default store exists
-                    await createDefaultStore(user);
-
                     return done(null, user);
                 }
 
@@ -93,19 +73,6 @@ passport.use(
                     email,
                     googleId: profile.id,
                 });
-
-                try {
-                    // Create user's default store
-                    await StoreConfig.create({
-                        userId: user._id,
-                        storeName: `${name}'s Store`.slice(0, 80),
-                        storeEmail: email,
-                        templateId: "default",
-                    });
-                } catch (storeError) {
-                    await User.deleteOne({ _id: user._id });
-                    throw storeError;
-                }
 
                 return done(null, user);
 

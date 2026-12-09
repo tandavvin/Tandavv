@@ -202,6 +202,29 @@ const addOrUpdatePage = async (req, res) => {
     }
 };
 
+// PATCH /:id/primary
+const setPrimaryStore = async (req, res) => {
+    try {
+        const data = await configService.setPrimaryStore(
+            req.user.id,
+            req.params.id
+        );
+
+        return res.status(200).json({
+            success: true,
+            message: "Primary website updated",
+            data,
+        });
+    } catch (error) {
+        return handleServiceError(
+            res,
+            error,
+            "Set primary store error:",
+            "Failed to update primary website"
+        );
+    }
+};
+
 module.exports = {
     getAllStores,
     getConfig,
@@ -210,6 +233,7 @@ module.exports = {
     deleteStore,
     duplicateStore,
     publishStore,
+    setPrimaryStore,
     exportStoreData,
     sanitizeValue,
     addOrUpdatePage,

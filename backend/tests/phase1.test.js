@@ -939,6 +939,68 @@ async function test(name, fn) {
         }
     });
 
+    // 11. Free template 1-per-user limit & Primary website default/switching
+    await test("enforces 1 free template limit per user, defaults first store as primary, and allows switching primary", async () => {
+        // userA already activated modern-store for free in check #6 and purchased fashion-store + pro in check #7
+        const rSecondFree = mockRes();
+        await purchaseController.activateFreeTemplate(
+            {
+                user: { id: userAId },
+                body: { templateId: "portfolio-minimal", plan: "starter", storeName: "Second Free" },
+            },
+            rSecondFree
+        );
+        assert.equal(rSecondFree.code, 403);
+        assert.equal(rSecondFree.body.code, "FREE_TEMPLATE_LIMIT_REACHED");
+
+        const rSecondFreeCheckout = mockRes();
+        await purchaseController.initiateCheckout(
+            {
+                user: { id: userAId },
+                body: { templateId: "portfolio-minimal", plan: "starter", storeName: "Second Free" },
+            },
+            rSecondFreeCheckout
+        );
+        assert.equal(rSecondFreeCheckout.code, 403);
+
+        // Selecting a free template WITH a paid plan (Pro Storefront) still succeeds
+        const rPaidWithPro = mockRes();
+        await purchaseController.initiateCheckout(
+            {
+                user: { id: userAId },
+                body: { templateId: "portfolio-minimal", plan: "pro", billingCycle: "monthly", storeName: "Pro Portfolio" },
+            },
+            rPaidWithPro
+        );
+        assert.equal(rPaidWithPro.code, 200);
+        assert.equal(rPaidWithPro.body.data.requiresPayment, true);
+        assert.equal(rPaidWithPro.body.data.amount, 49900);
+
+        // Verify userA stores: first store is default primary, and primary can be switched to the second store
+        const rAllBefore = mockRes();
+        await configController.getAllStores({ user: { id: userAId }, query: {} }, rAllBefore);
+        assert.equal(rAllBefore.code, 200);
+        assert.ok(rAllBefore.body.data.length >= 2);
+        const firstStore = rAllBefore.body.data.find((s) => s.storeName === "Bikas Mart");
+        const secondStore = rAllBefore.body.data.find((s) => s.storeName === "Maison Bikas");
+        assert.equal(firstStore.isPrimary, true);
+        assert.equal(secondStore.isPrimary, false);
+
+        const rSwitch = mockRes();
+        await configController.setPrimaryStore(
+            { user: { id: userAId }, params: { id: String(secondStore._id) } },
+            rSwitch
+        );
+        assert.equal(rSwitch.code, 200);
+        assert.equal(rSwitch.body.data.isPrimary, true);
+
+        const rCfg = mockRes();
+        await configController.getConfig({ user: { id: userAId }, query: {} }, rCfg);
+        assert.equal(rCfg.code, 200);
+        assert.equal(String(rCfg.body.data._id), String(secondStore._id));
+        assert.equal(rCfg.body.data.isPrimary, true);
+    });
+
     console.log(results.join("\n"));
     console.log(`\n${passed}/${results.length} Phase 1 checks passed`);
 })();

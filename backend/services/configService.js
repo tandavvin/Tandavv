@@ -25,7 +25,7 @@ const DEFAULT_PAGE_SECTIONS = [
 ];
 
 const SUMMARY_FIELDS =
-    "storeName slug published publishedAt templateId createdAt updatedAt hero.title hero.variant theme.brand navbar.logoName navbar.logoImg";
+    "storeName slug published publishedAt templateId plan status isPrimary createdAt updatedAt hero.title hero.variant theme.brand navbar.logoName navbar.logoImg";
 
 const buildLegacyHomePage = (data = {}) => ({
     id: "home",
@@ -62,13 +62,24 @@ const toOwnerJSON = (doc) => {
  * Fetch all stores owned by the user (returns [] if the user has not created or activated one yet).
  */
 const getAllStores = async (userId, { summary = false } = {}) => {
-    let query = StoreConfig.find({ userId }).sort({ createdAt: 1 });
+    let query = StoreConfig.find({ userId }).sort({ isPrimary: -1, createdAt: 1 });
 
     if (summary) {
         query = query.select(SUMMARY_FIELDS);
     }
 
     const stores = await query;
+
+    if (stores.length > 0 && !stores.some((store) => store.isPrimary === true)) {
+        const defaultPrimary = stores[0];
+        defaultPrimary.isPrimary = true;
+        if (defaultPrimary._id) {
+            await StoreConfig.findOneAndUpdate(
+                { _id: defaultPrimary._id, userId },
+                { $set: { isPrimary: true } }
+            );
+        }
+    }
 
     return stores.map(toOwnerJSON);
 };
@@ -90,10 +101,22 @@ const getConfig = async (userId, { storeId } = {}) => {
             throw new AppError(404, "Store not found");
         }
     } else {
-        config = await StoreConfig.findOne({ userId }).sort({ createdAt: 1 });
+        config = await StoreConfig.findOne({ userId, isPrimary: true });
 
         if (!config) {
-            return null;
+            config = await StoreConfig.findOne({ userId }).sort({ createdAt: 1 });
+
+            if (!config) {
+                return null;
+            }
+
+            if (!config.isPrimary && config._id) {
+                config.isPrimary = true;
+                await StoreConfig.findOneAndUpdate(
+                    { _id: config._id, userId },
+                    { $set: { isPrimary: true } }
+                );
+            }
         }
     }
 
@@ -104,6 +127,8 @@ const getConfig = async (userId, { storeId } = {}) => {
  * Create a new storefront with optional sanitized starter configuration.
  */
 const createStore = async (userId, { storeName, templateId, initial } = {}) => {
+    const existingPrimary = await StoreConfig.findOne({ userId, isPrimary: true });
+
     const doc = {
         userId,
         storeName:
@@ -111,6 +136,7 @@ const createStore = async (userId, { storeName, templateId, initial } = {}) => {
             "New Store",
         templateId:
             typeof templateId === "string" ? templateId.slice(0, 40) : "default",
+        isPrimary: !existingPrimary,
     };
 
     if (isPlainObject(initial)) {
@@ -203,6 +229,60 @@ const deleteStore = async (userId, id) => {
     if (!deleted) {
         throw new AppError(404, "Store not found");
     }
+
+    if (deleted.isPrimary) {
+        const nextStore = await StoreConfig.findOne({ userId }).sort({ createdAt: 1 });
+        if (nextStore?._id) {
+            await StoreConfig.findOneAndUpdate(
+                { _id: nextStore._id, userId },
+                { $set: { isPrimary: true } }
+            );
+        }
+    }
+};
+
+/**
+ * Mark one of the user's stores as their primary website for Dashboard Overview and Website Overview.
+ */
+const setPrimaryStore = async (userId, id) => {
+    if (!isValidId(id)) {
+        throw new AppError(400, "Invalid store id");
+    }
+
+    const target = await StoreConfig.findOne({ _id: id, userId });
+
+    if (!target) {
+        throw new AppError(404, "Store not found");
+    }
+
+    if (target.status === "suspended") {
+        throw new AppError(403, "Suspended stores cannot be set as primary.");
+    }
+
+    if (typeof StoreConfig.updateMany === "function") {
+        await StoreConfig.updateMany(
+            { userId, _id: { $ne: target._id }, isPrimary: true },
+            { $set: { isPrimary: false } }
+        );
+    } else {
+        const primaries = await StoreConfig.find({ userId, isPrimary: true });
+        for (const p of primaries) {
+            if (String(p._id) !== String(target._id)) {
+                await StoreConfig.findOneAndUpdate(
+                    { _id: p._id, userId },
+                    { $set: { isPrimary: false } }
+                );
+            }
+        }
+    }
+
+    const updated = await StoreConfig.findOneAndUpdate(
+        { _id: target._id, userId },
+        { $set: { isPrimary: true } },
+        { new: true }
+    );
+
+    return toOwnerJSON(updated || { ...target.toObject(), isPrimary: true });
 };
 
 /**
@@ -221,10 +301,13 @@ const duplicateStore = async (userId, id) => {
 
     const data = toOwnerJSON(source);
 
+    const existingPrimary = await StoreConfig.findOne({ userId, isPrimary: true });
+
     const copy = await StoreConfig.create({
         userId,
         storeName: `${data.storeName} (copy)`.slice(0, 80),
         templateId: data.templateId,
+        isPrimary: !existingPrimary,
         navbar: data.navbar,
         footer: data.footer,
         theme: data.theme,
@@ -456,4 +539,5 @@ module.exports = {
     publishStore,
     exportStoreData,
     addOrUpdatePage,
+    setPrimaryStore,
 };

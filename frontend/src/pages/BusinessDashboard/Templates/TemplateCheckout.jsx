@@ -21,6 +21,7 @@ import { apiFetch, getStoredUser } from "../../../utils/api";
 import {
     activateFreeTemplate,
     fetchTemplateDetails,
+    fetchUserPurchases,
     formatPaiseToINR,
     initiateTemplateCheckout,
     loadRazorpayScript,
@@ -35,6 +36,7 @@ export default function TemplateCheckout() {
     const [template, setTemplate] = useState(null);
     const [plans, setPlans] = useState([]);
     const [existingStores, setExistingStores] = useState([]);
+    const [hasUsedFreeTemplate, setHasUsedFreeTemplate] = useState(false);
 
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState("");
@@ -64,8 +66,11 @@ export default function TemplateCheckout() {
             apiFetch("/config/all", { signal: controller.signal }).catch(() => ({
                 data: [],
             })),
+            fetchUserPurchases({ status: "completed", limit: 50, signal: controller.signal }).catch(() => ({
+                data: [],
+            })),
         ])
-            .then(([tplRes, storesRes]) => {
+            .then(([tplRes, storesRes, purchasesRes]) => {
                 const loadedTemplate = tplRes?.data?.template || null;
                 const loadedPlans = Array.isArray(tplRes?.data?.plans)
                     ? tplRes.data.plans
@@ -73,11 +78,24 @@ export default function TemplateCheckout() {
                 const storeList = Array.isArray(storesRes?.data)
                     ? storesRes.data.filter((s) => s.status !== "suspended")
                     : [];
+                const purchaseList = Array.isArray(purchasesRes?.data)
+                    ? purchasesRes.data
+                    : [];
+                const usedFree = purchaseList.some(
+                    (p) => Number(p.totalAmount || 0) === 0
+                );
 
                 setLoadError("");
                 setTemplate(loadedTemplate);
                 setPlans(loadedPlans);
                 setExistingStores(storeList);
+                setHasUsedFreeTemplate(usedFree);
+                if (
+                    usedFree &&
+                    (loadedTemplate?.isFree || Number(loadedTemplate?.price || 0) === 0)
+                ) {
+                    setSelectedPlanId((prev) => (prev === "starter" ? "pro" : prev));
+                }
                 if (storeList.length > 0) {
                     setSelectedStoreId(storeList[0]._id);
                 }
@@ -566,21 +584,27 @@ export default function TemplateCheckout() {
                                 const priceText = formatPaiseToINR(pricePaise, {
                                     isFree: pricePaise === 0,
                                 });
+                                const isStarterBlocked =
+                                    plan.id === "starter" &&
+                                    catalogTemplateAmountPaise === 0 &&
+                                    hasUsedFreeTemplate;
 
                                 return (
                                     <button
                                         key={plan.id}
                                         type="button"
-                                        disabled={isBusy}
+                                        disabled={isBusy || isStarterBlocked}
                                         onClick={() => handlePlanSelect(plan.id)}
                                         className={`flex w-full items-start justify-between gap-4 rounded-xl border p-4 text-left transition ${
-                                            active
-                                                ? "border-[#FF7200] bg-orange-50/50 ring-1 ring-[#FF7200]"
-                                                : "border-gray-200 bg-white hover:border-orange-200"
+                                            isStarterBlocked
+                                                ? "cursor-not-allowed border-gray-200 bg-gray-100/70 opacity-60"
+                                                : active
+                                                    ? "border-[#FF7200] bg-orange-50/50 ring-1 ring-[#FF7200]"
+                                                    : "border-gray-200 bg-white hover:border-orange-200"
                                         }`}
                                     >
                                         <div className="space-y-1.5">
-                                            <div className="flex items-center gap-2">
+                                            <div className="flex flex-wrap items-center gap-2">
                                                 <span className="text-sm font-bold text-gray-900">
                                                     {plan.name}
                                                 </span>
@@ -589,7 +613,17 @@ export default function TemplateCheckout() {
                                                         POPULAR
                                                     </span>
                                                 )}
+                                                {isStarterBlocked && (
+                                                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                                                        1 Free Template Limit Reached
+                                                    </span>
+                                                )}
                                             </div>
+                                            {isStarterBlocked && (
+                                                <p className="text-xs text-amber-700">
+                                                    You already used your 1 free template. Select Pro Storefront or Business Growth to add more templates.
+                                                </p>
+                                            )}
                                             <div className="flex flex-wrap gap-x-3 gap-y-1">
                                                 {(plan.features || []).slice(0, 3).map((feat) => (
                                                     <span

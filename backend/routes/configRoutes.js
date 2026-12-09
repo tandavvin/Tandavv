@@ -9,6 +9,7 @@ const {
   deleteStore,
   duplicateStore,
   publishStore,
+  setPrimaryStore,
   exportStoreData,
 } = require("../controllers/configController");
 const { verifyToken } = require("../middleware/authMiddleware");
@@ -26,5 +27,6 @@ router.put("/", updateConfig);
 router.delete("/:id", deleteStore);
 router.post("/:id/duplicate", duplicateStore);
 router.patch("/:id/publish", publishStore);
+router.patch("/:id/primary", setPrimaryStore);
 
 module.exports = router;

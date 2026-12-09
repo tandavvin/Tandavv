@@ -53,6 +53,9 @@ const storeConfigSchema = new Schema(
     // which starter template this store began from (informational)
     templateId: { type: String, default: "default" },
 
+    // ---- primary storefront selection ----
+    isPrimary: { type: Boolean, default: false, index: true },
+
     // ---- storefront subscription plan ----
     plan: {
       type: String,

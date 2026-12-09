@@ -1,7 +1,7 @@
 // pages/BusinessDashboard/Website/WebsiteOverview.jsx
 
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   Globe,
   FileText,
@@ -17,6 +17,8 @@ import {
   LayoutDashboard,
   Settings,
   RefreshCw,
+  Star,
+  LayoutTemplate,
 } from "lucide-react";
 
 import { apiFetch } from "../../../utils/api";
@@ -24,64 +26,101 @@ import { apiFetch } from "../../../utils/api";
 export default function WebsiteOverview() {
   const navigate = useNavigate();
 
+  const [stores, setStores] = useState([]);
   const [store, setStore] = useState(null);
   const [domains, setDomains] = useState([]);
   const [loading, setLoading] = useState(true);
   const [domainLoading, setDomainLoading] = useState(false);
+  const [settingPrimaryId, setSettingPrimaryId] = useState("");
   const [error, setError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
 
   // ======================================
   // FETCH WEBSITE AND DOMAIN INFORMATION
   // ======================================
 
-  const fetchWebsiteData = async () => {
-    try {
-      setLoading(true);
-      setError("");
-
-      const response = await apiFetch("/config");
-      const storeData = response?.data;
-
-      if (!storeData) {
-        throw new Error("Website information could not be found.");
-      }
-
-      setStore(storeData);
-
-      // Fetch domains after identifying the store.
-      try {
-        setDomainLoading(true);
-
-        const domainResponse = await apiFetch(
-          `/domains?storeId=${storeData._id}`
-        );
-
-        const domainData = domainResponse?.data;
-
-        const domainList = Array.isArray(domainData)
-          ? domainData
-          : Array.isArray(domainData?.domains)
-          ? domainData.domains
-          : [];
-
-        setDomains(domainList);
-      } catch (domainError) {
-        console.error("Failed to load domains:", domainError);
-        setDomains([]);
-      } finally {
-        setDomainLoading(false);
-      }
-    } catch (err) {
-      console.error("Failed to load website overview:", err);
-      setError(err.message || "Failed to load website information.");
-    } finally {
-      setLoading(false);
-    }
+  const fetchWebsiteData = () => {
+    setLoading(true);
+    setError("");
+    setReloadKey((k) => k + 1);
   };
 
   useEffect(() => {
-    fetchWebsiteData();
-  }, []);
+    const controller = new AbortController();
+
+    apiFetch("/config/all", { signal: controller.signal })
+      .then(async (response) => {
+        const storeList = Array.isArray(response?.data) ? response.data : [];
+        const primaryStore =
+          storeList.find((item) => item.isPrimary === true) ||
+          storeList[0] ||
+          null;
+
+        setError("");
+        setStores(storeList);
+        setStore(primaryStore);
+
+        if (!primaryStore) {
+          setDomains([]);
+          return;
+        }
+
+        try {
+          setDomainLoading(true);
+          const domainResponse = await apiFetch(
+            `/domains?storeId=${primaryStore._id}`,
+            { signal: controller.signal }
+          );
+          const domainData = domainResponse?.data;
+          const domainList = Array.isArray(domainData)
+            ? domainData
+            : Array.isArray(domainData?.domains)
+            ? domainData.domains
+            : [];
+          if (!controller.signal.aborted) {
+            setDomains(domainList);
+          }
+        } catch (domainError) {
+          if (domainError.name !== "AbortError") {
+            console.error("Failed to load domains:", domainError);
+            setDomains([]);
+          }
+        } finally {
+          if (!controller.signal.aborted) {
+            setDomainLoading(false);
+          }
+        }
+      })
+      .catch((err) => {
+        if (err.name === "AbortError") return;
+        console.error("Failed to load website overview:", err);
+        setError(err.message || "Failed to load website information.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [reloadKey]);
+
+  const handleSetPrimaryStore = async (targetStoreId) => {
+    if (!targetStoreId || settingPrimaryId) return;
+    try {
+      setSettingPrimaryId(String(targetStoreId));
+      setError("");
+      await apiFetch(`/config/${encodeURIComponent(targetStoreId)}/primary`, {
+        method: "PATCH",
+      });
+      fetchWebsiteData();
+    } catch (err) {
+      console.error("Failed to switch primary website:", err);
+      setError(err.message || "Unable to update primary website.");
+    } finally {
+      setSettingPrimaryId("");
+    }
+  };
 
   // ======================================
   // DERIVED WEBSITE INFORMATION
@@ -230,10 +269,10 @@ export default function WebsiteOverview() {
   }
 
   // ======================================
-  // ERROR STATE
+  // ERROR & EMPTY STATES
   // ======================================
 
-  if (error || !store) {
+  if (error) {
     return (
       <div className="rounded-2xl border border-red-100 bg-white p-8 text-center">
         <AlertCircle className="mx-auto mb-3 text-red-500" size={32} />
@@ -243,7 +282,7 @@ export default function WebsiteOverview() {
         </h2>
 
         <p className="mt-2 text-sm text-gray-500">
-          {error || "Website information is unavailable."}
+          {error}
         </p>
 
         <button
@@ -253,6 +292,33 @@ export default function WebsiteOverview() {
           <RefreshCw size={15} />
           Try again
         </button>
+      </div>
+    );
+  }
+
+  if (!store) {
+    return (
+      <div className="rounded-2xl border border-dashed border-gray-300 bg-white p-10 text-center">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-orange-50 text-[#EA580C]">
+          <LayoutTemplate size={26} />
+        </div>
+
+        <h2 className="mt-4 text-lg font-bold text-gray-900">
+          No website created yet
+        </h2>
+
+        <p className="mx-auto mt-2 max-w-md text-sm text-gray-500">
+          Choose a template from the TANDAVV marketplace to launch your website. Your first free Starter template or paid plan store becomes your default primary website.
+        </p>
+
+        <Link
+          to="/dashboard/templates"
+          className="mt-6 inline-flex items-center gap-2 rounded-xl bg-[#EA580C] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#C94E08]"
+        >
+          <LayoutTemplate size={16} />
+          Browse Templates
+          <ArrowRight size={16} />
+        </Link>
       </div>
     );
   }
@@ -320,6 +386,80 @@ export default function WebsiteOverview() {
       </div>
 
       {/* ======================================
+          PRIMARY WEBSITE SELECTOR (MULTI-STORE)
+      ====================================== */}
+
+      {stores.length > 1 && (
+        <section className="rounded-2xl border border-gray-200 bg-white p-5">
+          <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+            <div>
+              <h2 className="text-sm font-bold text-gray-900">
+                Primary Website Selection
+              </h2>
+              <p className="text-xs text-gray-500">
+                Choose which website opens from Overview and the Edit Website button.
+              </p>
+            </div>
+            <span className="text-xs font-semibold text-gray-500">
+              {stores.length} websites available
+            </span>
+          </div>
+
+          <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {stores.map((item) => {
+              const isSelectedPrimary =
+                String(item._id) === String(store._id);
+              const isItemSuspended = item.status === "suspended";
+
+              return (
+                <div
+                  key={item._id}
+                  className={`flex items-center justify-between gap-3 rounded-xl border p-3.5 transition ${
+                    isSelectedPrimary
+                      ? "border-[#EA580C] bg-orange-50/50"
+                      : "border-gray-200 bg-gray-50/60"
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <p className="truncate text-sm font-bold text-gray-900">
+                        {item.storeName || "Untitled Website"}
+                      </p>
+                    </div>
+                    <p className="mt-0.5 truncate text-xs text-gray-500">
+                      {(item.plan || "starter").replace("_", " ")} ·{" "}
+                      {item.templateId || "custom"}
+                    </p>
+                  </div>
+
+                  {isSelectedPrimary ? (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#EA580C] px-2.5 py-1 text-[11px] font-bold text-white">
+                      <Star size={11} fill="currentColor" />
+                      Primary
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={
+                        isItemSuspended ||
+                        settingPrimaryId === String(item._id)
+                      }
+                      onClick={() => handleSetPrimaryStore(item._id)}
+                      className="shrink-0 rounded-lg border border-orange-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#EA580C] transition hover:bg-orange-50 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {settingPrimaryId === String(item._id)
+                        ? "Saving..."
+                        : "Make Primary"}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* ======================================
           WEBSITE HEADER CARD
       ====================================== */}
 
@@ -337,6 +477,11 @@ export default function WebsiteOverview() {
                   <h2 className="text-xl font-bold text-gray-900">
                     {store.storeName || "My Business Website"}
                   </h2>
+
+                  <span className="inline-flex items-center gap-1 rounded-full bg-orange-100 px-2.5 py-1 text-xs font-bold text-[#EA580C]">
+                    <Star size={11} fill="currentColor" />
+                    Primary Website
+                  </span>
 
                   <span
                     className={`rounded-full px-3 py-1 text-xs font-semibold ${

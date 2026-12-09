@@ -143,6 +143,12 @@ const applyTemplateToStore = async ({
         return updated;
     }
 
+    const hasPrimaryStore = await StoreConfig.findOne(
+        { userId, isPrimary: true },
+        null,
+        opts
+    ).select("_id");
+
     const [created] = await StoreConfig.create(
         [
             {
@@ -150,6 +156,7 @@ const applyTemplateToStore = async ({
                 storeName: storeName || template.name,
                 templateId: template.slug,
                 plan: planId,
+                isPrimary: !hasPrimaryStore,
                 ...copiedConfig,
             },
         ],
@@ -157,6 +164,25 @@ const applyTemplateToStore = async ({
     );
 
     return created;
+};
+
+/**
+ * Enforce that each account can activate at most one free template on the free Starter plan.
+ */
+const assertFreeTemplateAllowance = async (userId) => {
+    const existingFreePurchase = await TemplatePurchase.findOne({
+        userId,
+        status: "completed",
+        totalAmount: 0,
+    }).select("_id");
+
+    if (existingFreePurchase) {
+        throw new AppError(
+            403,
+            "You have already used your 1 free template on the Starter plan. Choose Pro Storefront or Business Growth to add more templates.",
+            { code: "FREE_TEMPLATE_LIMIT_REACHED" }
+        );
+    }
 };
 
 /**
@@ -322,6 +348,8 @@ const initiateCheckout = async (userId, payload = {}) => {
     } = await calculateCheckoutSummary(userId, payload);
 
     if (pricing.totalAmountPaise === 0) {
+        await assertFreeTemplateAllowance(userId);
+
         return {
             requiresPayment: false,
             pricing,
@@ -415,6 +443,8 @@ const activateFreeTemplate = async (userId, payload = {}) => {
             "Payment is required to activate this template or subscription plan."
         );
     }
+
+    await assertFreeTemplateAllowance(userId);
 
     return runWithOptionalTransaction(async (session) => {
         const opts = sessionOpt(session);

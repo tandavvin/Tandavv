@@ -13,6 +13,9 @@ import {
     Package,
     AlertTriangle,
     RefreshCw,
+    Pencil,
+    Star,
+    LayoutTemplate,
 } from "lucide-react";
 
 import StatCard from "../../components/BusinessDashboard/StatCard";
@@ -56,7 +59,15 @@ function formatDate(date) {
     });
 }
 
-function WebsiteStatus({ stores, loading, error, onRetry }) {
+function WebsiteStatus({
+    stores,
+    primaryStoreId,
+    loading,
+    error,
+    onRetry,
+    onSetPrimary,
+    settingPrimaryId,
+}) {
     if (loading) {
         return (
             <section className="rounded-2xl border border-gray-200 bg-white p-5">
@@ -101,13 +112,14 @@ function WebsiteStatus({ stores, loading, error, onRetry }) {
                         No stores found
                     </p>
                     <p className="mt-1 text-xs text-gray-500">
-                        Create your first store to get started.
+                        Choose a template from the marketplace to create your first website.
                     </p>
                     <Link
-                        to="/dashboard/website"
-                        className="mt-3 inline-block text-sm font-semibold text-[#FF7200]"
+                        to="/dashboard/templates"
+                        className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold text-[#FF7200] hover:underline"
                     >
-                        Create a store →
+                        <LayoutTemplate size={15} />
+                        Browse Templates →
                     </Link>
                 </div>
             </section>
@@ -125,6 +137,7 @@ function WebsiteStatus({ stores, loading, error, onRetry }) {
                 {stores.map((store) => {
                     const isSuspended = store.status === "suspended";
                     const isPublished = store.published === true;
+                    const isPrimary = String(store._id) === String(primaryStoreId);
                     const slug = store.slug;
                     const websiteUrl = slug
                         ? `${window.location.origin}/s/${slug}`
@@ -136,25 +149,36 @@ function WebsiteStatus({ stores, loading, error, onRetry }) {
                             className={`rounded-xl border p-4 ${
                                 isSuspended
                                     ? "border-red-200 bg-red-50"
-                                    : "border-gray-100 bg-orange-50"
+                                    : isPrimary
+                                        ? "border-orange-300 bg-orange-50"
+                                        : "border-gray-100 bg-gray-50"
                             }`}
                         >
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                                <span
-                                    className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
-                                        isSuspended
-                                            ? "bg-red-100 text-red-700"
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    <span
+                                        className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+                                            isSuspended
+                                                ? "bg-red-100 text-red-700"
+                                                : isPublished
+                                                    ? "bg-green-100 text-green-700"
+                                                    : "bg-yellow-100 text-yellow-700"
+                                        }`}
+                                    >
+                                        {isSuspended
+                                            ? "● Suspended"
                                             : isPublished
-                                                ? "bg-green-100 text-green-700"
-                                                : "bg-yellow-100 text-yellow-700"
-                                    }`}
-                                >
-                                    {isSuspended
-                                        ? "● Suspended"
-                                        : isPublished
-                                            ? "● Published"
-                                            : "● Unpublished"}
-                                </span>
+                                                ? "● Published"
+                                                : "● Unpublished"}
+                                    </span>
+
+                                    {isPrimary && (
+                                        <span className="inline-flex items-center gap-1 rounded-full bg-[#FF7200] px-2.5 py-1 text-[11px] font-bold text-white">
+                                            <Star size={11} fill="currentColor" />
+                                            Primary
+                                        </span>
+                                    )}
+                                </div>
 
                                 {isSuspended && (
                                     <AlertTriangle
@@ -209,7 +233,7 @@ function WebsiteStatus({ stores, loading, error, onRetry }) {
                                 </p>
                             )}
 
-                            <div className="mt-4 flex flex-wrap items-center gap-4">
+                            <div className="mt-4 flex flex-wrap items-center gap-3">
                                 {!isSuspended && isPublished && websiteUrl && (
                                     <a
                                         href={websiteUrl}
@@ -220,6 +244,20 @@ function WebsiteStatus({ stores, loading, error, onRetry }) {
                                         View Website
                                         <ExternalLink size={14} />
                                     </a>
+                                )}
+
+                                {stores.length > 1 && !isPrimary && !isSuspended && (
+                                    <button
+                                        type="button"
+                                        disabled={settingPrimaryId === String(store._id)}
+                                        onClick={() => onSetPrimary?.(store._id)}
+                                        className="inline-flex items-center gap-1 rounded-lg border border-orange-200 bg-white px-2.5 py-1 text-xs font-semibold text-[#FF7200] transition hover:bg-orange-50 disabled:opacity-50"
+                                    >
+                                        <Star size={12} />
+                                        {settingPrimaryId === String(store._id)
+                                            ? "Setting..."
+                                            : "Make Primary"}
+                                    </button>
                                 )}
 
                                 <Link
@@ -259,46 +297,85 @@ export default function Overview() {
     const [stores, setStores] = useState([]);
     const [loadingStores, setLoadingStores] = useState(true);
     const [storeError, setStoreError] = useState("");
+    const [settingPrimaryId, setSettingPrimaryId] = useState("");
+    const [reloadKey, setReloadKey] = useState(0);
 
-    const fetchStores = async () => {
+    const triggerReload = () => {
+        setLoadingStores(true);
+        setStoreError("");
+        setReloadKey((k) => k + 1);
+    };
+
+    const handleSetPrimary = async (storeId) => {
+        if (!storeId || settingPrimaryId) return;
         try {
-            setLoadingStores(true);
+            setSettingPrimaryId(String(storeId));
             setStoreError("");
-
-            const response = await apiFetch("/config/all");
-
-            // Support the common response shapes returned by the API.
-            const storeList = Array.isArray(response.data)
-                ? response.data
-                : Array.isArray(response.stores)
-                    ? response.stores
-                    : Array.isArray(response.data?.stores)
-                        ? response.data.stores
-                        : [];
-
-            setStores(storeList);
+            await apiFetch(`/config/${encodeURIComponent(storeId)}/primary`, {
+                method: "PATCH",
+            });
+            triggerReload();
         } catch (error) {
-            console.error("Failed to fetch stores:", error);
-            setStoreError(error.message || "Unable to load your stores.");
+            console.error("Failed to set primary website:", error);
+            setStoreError(error.message || "Unable to update primary website.");
         } finally {
-            setLoadingStores(false);
+            setSettingPrimaryId("");
         }
     };
 
     useEffect(() => {
-        fetchStores();
-    }, []);
+        const controller = new AbortController();
 
-    const activePublishedStore = stores.find(
-        (store) =>
-            store.published === true &&
-            store.status !== "suspended" &&
-            store.slug
-    );
+        apiFetch("/config/all", { signal: controller.signal })
+            .then((response) => {
+                const storeList = Array.isArray(response.data)
+                    ? response.data
+                    : Array.isArray(response.stores)
+                        ? response.stores
+                        : Array.isArray(response.data?.stores)
+                            ? response.data.stores
+                            : [];
+
+                setStoreError("");
+                setStores(storeList);
+            })
+            .catch((error) => {
+                if (error.name === "AbortError") return;
+                console.error("Failed to fetch stores:", error);
+                setStoreError(error.message || "Unable to load your stores.");
+            })
+            .finally(() => {
+                if (!controller.signal.aborted) {
+                    setLoadingStores(false);
+                }
+            });
+
+        return () => controller.abort();
+    }, [reloadKey]);
+
+    const primaryStore =
+        stores.find((store) => store.isPrimary === true) || stores[0] || null;
+
+    const activePublishedStore =
+        primaryStore &&
+        primaryStore.published === true &&
+        primaryStore.status !== "suspended" &&
+        primaryStore.slug
+            ? primaryStore
+            : stores.find(
+                  (store) =>
+                      store.published === true &&
+                      store.status !== "suspended" &&
+                      store.slug
+              );
 
     const viewWebsiteUrl = activePublishedStore
         ? `${window.location.origin}/s/${activePublishedStore.slug}`
         : null;
+
+    const editWebsiteTarget = primaryStore?._id
+        ? `/editor/${primaryStore._id}`
+        : "/dashboard/templates";
 
     return (
         <div className="space-y-7">
@@ -326,6 +403,14 @@ export default function Overview() {
                     )}
 
                     <Link
+                        to={editWebsiteTarget}
+                        className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-800 hover:border-orange-300 hover:bg-orange-50 hover:text-[#FF7200]"
+                    >
+                        <Pencil size={16} />
+                        {primaryStore?._id ? "Edit Website" : "Select Template"}
+                    </Link>
+
+                    <Link
                         to="/dashboard/products/new"
                         className="inline-flex items-center gap-2 rounded-xl bg-[#FF7200] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#E66500]"
                     >
@@ -349,9 +434,12 @@ export default function Overview() {
 
                 <WebsiteStatus
                     stores={stores}
+                    primaryStoreId={primaryStore?._id}
                     loading={loadingStores}
                     error={storeError}
-                    onRetry={fetchStores}
+                    onRetry={triggerReload}
+                    onSetPrimary={handleSetPrimary}
+                    settingPrimaryId={settingPrimaryId}
                 />
             </div>
 
