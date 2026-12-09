@@ -162,38 +162,6 @@ export default function TemplateMarketplace() {
                 <div className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-orange-200/30 blur-3xl" />
 
                 <div className="relative flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
-                    <div className="max-w-2xl">
-                        <div className="inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-white px-3 py-1 text-xs font-bold text-[#FF7200] shadow-sm">
-                            <Sparkles size={13} />
-                            TANDAVV Template Marketplace
-                        </div>
-
-                        <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-gray-900 sm:text-3xl lg:text-4xl">
-                            Choose a storefront built to convert
-                        </h1>
-
-                        <p className="mt-2 text-sm leading-relaxed text-gray-600 sm:text-base">
-                            Explore free and premium industry designs engineered
-                            for speed, mobile responsiveness, and full drag-and-drop
-                            customization inside the TANDAVV editor.
-                        </p>
-
-                        <div className="mt-4 flex flex-wrap items-center gap-4 text-xs font-semibold text-gray-600">
-                            <span className="inline-flex items-center gap-1.5">
-                                <Smartphone size={14} className="text-[#FF7200]" />
-                                Desktop, Tablet & Mobile Ready
-                            </span>
-                            <span className="inline-flex items-center gap-1.5">
-                                <Layers size={14} className="text-[#FF7200]" />
-                                Customizable Sections & Themes
-                            </span>
-                            <span className="inline-flex items-center gap-1.5">
-                                <Zap size={14} className="text-[#FF7200]" />
-                                Instant Store Activation
-                            </span>
-                        </div>
-                    </div>
-
                     <div className="flex shrink-0 items-center gap-3 self-start rounded-2xl border border-gray-200/80 bg-white px-4 py-3 shadow-sm lg:self-end">
                         <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-orange-50 text-[#FF7200]">
                             <LayoutTemplate size={20} />
