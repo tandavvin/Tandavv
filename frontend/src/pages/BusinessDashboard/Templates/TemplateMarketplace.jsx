@@ -157,31 +157,6 @@ export default function TemplateMarketplace() {
 
     return (
         <div className="space-y-6">
-            {/* Marketplace Showcase Banner */}
-            <section className="relative overflow-hidden rounded-3xl border border-orange-100 bg-gradient-to-br from-white via-orange-50/40 to-amber-50/60 p-6 sm:p-8">
-                <div className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-orange-200/30 blur-3xl" />
-
-                <div className="relative flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
-                    <div className="flex shrink-0 items-center gap-3 self-start rounded-2xl border border-gray-200/80 bg-white px-4 py-3 shadow-sm lg:self-end">
-                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-orange-50 text-[#FF7200]">
-                            <LayoutTemplate size={20} />
-                        </div>
-                        <div>
-                            <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
-                                Catalog
-                            </p>
-                            <p className="text-sm font-bold text-gray-900">
-                                {loading
-                                    ? "Loading templates..."
-                                    : `${pagination.total} template${
-                                          pagination.total === 1 ? "" : "s"
-                                      } ready`}
-                            </p>
-                        </div>
-                    </div>
-                </div>
-            </section>
-
             {/* Filters */}
             <TemplateFilters
                 search={searchInput}
