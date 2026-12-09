@@ -35,7 +35,12 @@ const billingRoutes = require("./routes/billingRoutes");
 
 // ---------- Controllers and middleware ----------
 const { UPLOAD_ROOT } = require("./controllers/uploadController");
-const { razorpayWebhook } = require("./controllers/paymentController");
+const {
+    createPaymentOrder,
+    verifyPayment,
+    razorpayWebhook,
+} = require("./controllers/paymentController");
+const { verifyToken } = require("./middleware/authMiddleware");
 const { notFound, errorHandler } = require("./middleware/errorHandler");
 
 // ---------- Passport configuration ----------
@@ -209,6 +214,8 @@ app.use("/api/domains", domainRoutes);
 app.use("/api/templates", templateRoutes);
 app.use("/api/purchases", templatePurchaseRoutes);
 app.use("/api/payments", paymentRoutes);
+app.post("/api/create-order", verifyToken, createPaymentOrder);
+app.post("/api/verify-payment", verifyToken, verifyPayment);
 app.use("/api/subscriptions", subscriptionRoutes);
 app.use("/api/invoices", invoiceRoutes);
 app.use("/api/billing", billingRoutes);

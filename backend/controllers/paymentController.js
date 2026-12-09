@@ -1,20 +1,50 @@
 // controllers/paymentController.js
 
+const Payment = require("../models/Payment");
 const paymentService = require("../services/paymentService");
 const purchaseService = require("../services/purchaseService");
 const { handleServiceError } = require("../utils/AppError");
 
-// POST /api/payments/create-order
+// POST /api/payments/create-order (and POST /api/create-order)
 const createPaymentOrder = async (req, res) => {
     try {
-        const data = await purchaseService.initiateCheckout(
-            req.user.id,
-            req.body || {}
-        );
+        const body = req.body || {};
+
+        if (body.templateId) {
+            const data = await purchaseService.initiateCheckout(req.user.id, body);
+
+            return res.status(200).json({
+                success: true,
+                data,
+            });
+        }
+
+        const amountPaise = Number(body.amount);
+        const { payment, razorpayOrder } = await paymentService.createRazorpayOrder({
+            userId: req.user.id,
+            amountPaise,
+            currency: body.currency || "INR",
+            purpose: "template_purchase",
+            receipt: body.receipt,
+            metadata: { type: "direct_order" },
+        });
+
+        const keyId = process.env.RAZORPAY_KEY_ID || "";
 
         return res.status(200).json({
             success: true,
-            data,
+            order_id: razorpayOrder.id,
+            amount: razorpayOrder.amount,
+            currency: razorpayOrder.currency,
+            keyId,
+            data: {
+                order_id: razorpayOrder.id,
+                orderId: razorpayOrder.id,
+                amount: razorpayOrder.amount,
+                currency: razorpayOrder.currency,
+                keyId,
+                paymentId: payment._id,
+            },
         });
     } catch (error) {
         return handleServiceError(
@@ -26,7 +56,7 @@ const createPaymentOrder = async (req, res) => {
     }
 };
 
-// POST /api/payments/verify
+// POST /api/payments/verify (and POST /api/verify-payment)
 const verifyPayment = async (req, res) => {
     try {
         const {
@@ -38,10 +68,47 @@ const verifyPayment = async (req, res) => {
             signature,
         } = req.body || {};
 
+        const resolvedOrderId = razorpay_order_id || orderId;
+        const resolvedPaymentId = razorpay_payment_id || paymentId;
+        const resolvedSignature = razorpay_signature || signature;
+
+        const existingPayment = resolvedOrderId
+            ? await Payment.findOne({ orderId: resolvedOrderId }).select("metadata")
+            : null;
+
+        if (existingPayment?.metadata?.type === "direct_order") {
+            const { payment, alreadyCaptured } =
+                await paymentService.verifyRazorpayCheckoutPayment({
+                    userId: req.user.id,
+                    razorpayOrderId: resolvedOrderId,
+                    razorpayPaymentId: resolvedPaymentId,
+                    razorpaySignature: resolvedSignature,
+                });
+
+            return res.status(200).json({
+                success: true,
+                message: alreadyCaptured
+                    ? "Payment already verified."
+                    : "Payment verified successfully.",
+                data: {
+                    alreadyVerified: alreadyCaptured,
+                    payment: {
+                        _id: payment._id,
+                        orderId: payment.orderId,
+                        gatewayPaymentId: payment.gatewayPaymentId,
+                        amount: payment.amount,
+                        currency: payment.currency,
+                        status: payment.status,
+                        verifiedAt: payment.verifiedAt,
+                    },
+                },
+            });
+        }
+
         const data = await purchaseService.verifyPaymentAndActivate(req.user.id, {
-            razorpayOrderId: razorpay_order_id || orderId,
-            razorpayPaymentId: razorpay_payment_id || paymentId,
-            razorpaySignature: razorpay_signature || signature,
+            razorpayOrderId: resolvedOrderId,
+            razorpayPaymentId: resolvedPaymentId,
+            razorpaySignature: resolvedSignature,
         });
 
         return res.status(200).json({

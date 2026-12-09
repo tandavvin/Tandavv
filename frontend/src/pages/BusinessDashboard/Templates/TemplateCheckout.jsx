@@ -251,7 +251,10 @@ export default function TemplateCheckout() {
                 return;
             }
 
-            if (!orderData.keyId || !orderData.orderId) {
+            const razorpayKeyId =
+                orderData.keyId || import.meta.env.VITE_RAZORPAY_KEY_ID;
+
+            if (!razorpayKeyId || !orderData.orderId) {
                 throw new Error(
                     "Razorpay checkout is not configured on the server."
                 );
@@ -267,7 +270,7 @@ export default function TemplateCheckout() {
             setStatus("awaiting_payment");
 
             const rzp = new window.Razorpay({
-                key: orderData.keyId,
+                key: razorpayKeyId,
                 amount: orderData.amount,
                 currency: orderData.currency || "INR",
                 name: "TANDAVV",

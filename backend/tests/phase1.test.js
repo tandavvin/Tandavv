@@ -37,6 +37,7 @@ const authController = require("../controllers/authController");
 const configController = require("../controllers/configController");
 const templateController = require("../controllers/templateController");
 const purchaseController = require("../controllers/templatePurchaseController");
+const paymentController = require("../controllers/paymentController");
 const app = require("../app");
 
 const oid = () => new mongoose.Types.ObjectId();
@@ -792,6 +793,150 @@ async function test(name, fn) {
         );
         assert.equal(rOwnDetails.code, 200);
         assert.equal(rOwnDetails.body.data.templateSlug, "fashion-store");
+    });
+
+    // 10. Direct Standard Checkout create-order / verify-payment validation & Razorpay error handling
+    await test("createPaymentOrder & verifyPayment enforce >=100 paise, map 401/500 errors, and verify HMAC signatures", async () => {
+        const jwt = require("jsonwebtoken");
+        const prevSecret = process.env.JWT_SECRET;
+        process.env.JWT_SECRET = "phase1-test-jwt-secret";
+
+        // Minimum 100 paise validation
+        const rTooSmall = mockRes();
+        await paymentController.createPaymentOrder(
+            { user: { id: userAId }, body: { amount: 99, currency: "INR", receipt: "rcpt_small" } },
+            rTooSmall
+        );
+        assert.equal(rTooSmall.code, 400);
+
+        // Auth failure (401) and API error (500) mapping
+        const mockSuccessClient = {
+            orders: {
+                create: async (opts) => {
+                    orderCounter += 1;
+                    return {
+                        id: `order_rzp_test_${orderCounter}`,
+                        amount: opts.amount,
+                        currency: opts.currency,
+                        receipt: opts.receipt,
+                        status: "created",
+                    };
+                },
+            },
+        };
+
+        try {
+            setRazorpayClient({
+                orders: {
+                    create: async () => {
+                        const err = new Error("Auth failed");
+                        err.statusCode = 401;
+                        err.error = { description: "Authentication failed" };
+                        throw err;
+                    },
+                },
+            });
+            const rAuthFail = mockRes();
+            await paymentController.createPaymentOrder(
+                { user: { id: userAId }, body: { amount: 50000, currency: "INR" } },
+                rAuthFail
+            );
+            assert.equal(rAuthFail.code, 401);
+
+            setRazorpayClient({
+                orders: {
+                    create: async () => {
+                        const err = new Error("Razorpay gateway unavailable");
+                        err.statusCode = 502;
+                        throw err;
+                    },
+                },
+            });
+            const rApiFail = mockRes();
+            await paymentController.createPaymentOrder(
+                { user: { id: userAId }, body: { amount: 50000, currency: "INR" } },
+                rApiFail
+            );
+            assert.equal(rApiFail.code, 500);
+        } finally {
+            setRazorpayClient(mockSuccessClient);
+        }
+
+        // End-to-end HTTP check against POST /api/create-order & POST /api/verify-payment
+        const server = app.listen(0);
+        const { port } = server.address();
+        const token = jwt.sign({ id: userAId }, process.env.JWT_SECRET);
+        try {
+            const createResp = await fetch(`http://127.0.0.1:${port}/api/create-order`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `token=${token}`,
+                },
+                body: JSON.stringify({ amount: 50000, currency: "INR", receipt: "rcpt_http_1" }),
+            });
+            assert.equal(createResp.status, 200);
+            const createJson = await createResp.json();
+            assert.ok(createJson.order_id);
+            assert.equal(createJson.amount, 50000);
+            assert.equal(createJson.currency, "INR");
+
+            // Missing fields -> 400
+            const missingResp = await fetch(`http://127.0.0.1:${port}/api/verify-payment`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `token=${token}`,
+                },
+                body: JSON.stringify({ razorpay_order_id: createJson.order_id }),
+            });
+            assert.equal(missingResp.status, 400);
+
+            // Signature mismatch -> 400 and payment remains "created"
+            const badSigResp = await fetch(`http://127.0.0.1:${port}/api/verify-payment`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `token=${token}`,
+                },
+                body: JSON.stringify({
+                    razorpay_order_id: createJson.order_id,
+                    razorpay_payment_id: "pay_direct_1",
+                    razorpay_signature: "f".repeat(64),
+                }),
+            });
+            assert.equal(badSigResp.status, 400);
+            const uncaptured = db.payments.find((p) => p.orderId === createJson.order_id);
+            assert.equal(uncaptured.status, "created");
+
+            // Valid HMAC-SHA256 signature -> 200 and payment marked "captured"
+            const validSig = crypto
+                .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
+                .update(`${createJson.order_id}|pay_direct_1`)
+                .digest("hex");
+
+            const okSigResp = await fetch(`http://127.0.0.1:${port}/api/verify-payment`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `token=${token}`,
+                },
+                body: JSON.stringify({
+                    razorpay_order_id: createJson.order_id,
+                    razorpay_payment_id: "pay_direct_1",
+                    razorpay_signature: validSig,
+                }),
+            });
+            assert.equal(okSigResp.status, 200);
+            const okSigJson = await okSigResp.json();
+            assert.equal(okSigJson.success, true);
+            const captured = db.payments.find((p) => p.orderId === createJson.order_id);
+            assert.equal(captured.status, "captured");
+        } finally {
+            await new Promise((resolve) => server.close(resolve));
+            if (prevSecret === undefined) delete process.env.JWT_SECRET;
+            else process.env.JWT_SECRET = prevSecret;
+        }
     });
 
     console.log(results.join("\n"));

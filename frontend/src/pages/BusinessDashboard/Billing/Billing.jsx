@@ -321,7 +321,10 @@ export default function Billing() {
             });
             const orderData = checkoutRes?.data;
 
-            if (!orderData?.orderId || !orderData?.keyId) {
+            const razorpayKeyId =
+                orderData?.keyId || import.meta.env.VITE_RAZORPAY_KEY_ID;
+
+            if (!orderData?.orderId || !razorpayKeyId) {
                 throw new Error("Razorpay checkout configuration is incomplete.");
             }
 
@@ -333,7 +336,7 @@ export default function Billing() {
             }
 
             const rzp = new window.Razorpay({
-                key: orderData.keyId,
+                key: razorpayKeyId,
                 amount: orderData.amount,
                 currency: orderData.currency || "INR",
                 name: "TANDAVV",
@@ -355,6 +358,9 @@ export default function Billing() {
                     ondismiss: () => {
                         setActionLoading("");
                         renewalLockRef.current = false;
+                        setActionError(
+                            "Payment was cancelled before completion. No renewal charge was made."
+                        );
                     },
                 },
             });

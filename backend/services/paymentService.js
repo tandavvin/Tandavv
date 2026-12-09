@@ -23,26 +23,57 @@ const createRazorpayOrder = async ({
     planAmountPaise = 0,
     currency = "INR",
     purpose = "template_and_subscription",
+    receipt: customReceipt,
     metadata = {},
 }) => {
-    if (!Number.isInteger(amountPaise) || amountPaise <= 0) {
-        throw new AppError(400, "Order amount must be a positive integer in paise.");
+    if (!Number.isInteger(amountPaise) || amountPaise < 100) {
+        throw new AppError(400, "Order amount must be at least 100 paise (INR 1.00).");
     }
 
-    const receipt = `tdv_${String(userId).slice(-8)}_${Date.now()}`.slice(0, 40);
-    const client = getRazorpayClient();
+    const normalizedCurrency = String(currency || "INR").trim().toUpperCase();
+    const receipt =
+        String(
+            customReceipt || `tdv_${String(userId).slice(-8)}_${Date.now()}`
+        )
+            .trim()
+            .slice(0, 40) || `tdv_${Date.now()}`;
 
-    const razorpayOrder = await client.orders.create({
-        amount: amountPaise,
-        currency,
-        receipt,
-        notes: {
-            userId: String(userId),
-            templateSlug: String(metadata.templateSlug || ""),
-            plan: String(metadata.plan || ""),
-            billingCycle: String(metadata.billingCycle || ""),
-        },
-    });
+    let client;
+    try {
+        client = getRazorpayClient();
+    } catch (error) {
+        throw new AppError(
+            500,
+            error?.message || "Razorpay is not configured on the server."
+        );
+    }
+
+    let razorpayOrder;
+    try {
+        razorpayOrder = await client.orders.create({
+            amount: amountPaise,
+            currency: normalizedCurrency,
+            receipt,
+            notes: {
+                userId: String(userId),
+                templateSlug: String(metadata.templateSlug || ""),
+                plan: String(metadata.plan || ""),
+                billingCycle: String(metadata.billingCycle || ""),
+            },
+        });
+    } catch (error) {
+        const statusCode = Number(error?.statusCode || error?.status);
+        const description =
+            error?.error?.description ||
+            error?.message ||
+            "Failed to create Razorpay order.";
+
+        if (statusCode === 401) {
+            throw new AppError(401, description);
+        }
+
+        throw new AppError(500, description);
+    }
 
     const payment = await Payment.create({
         userId,
@@ -51,7 +82,7 @@ const createRazorpayOrder = async ({
         amount: amountPaise,
         templateAmount: templateAmountPaise,
         planAmount: planAmountPaise,
-        currency,
+        currency: normalizedCurrency,
         status: "created",
         purpose,
         metadata,
