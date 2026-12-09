@@ -7,6 +7,7 @@ const dns = require("dns");
 dotenv.config({ quiet: true });
 
 const connectDB = require("./config/db");
+const StoreConfig = require("./models/StoreConfig");
 const {
   processExpiredSubscriptions,
 } = require("./services/subscriptionService");
@@ -89,6 +90,20 @@ const startSubscriptionExpiryScheduler = () => {
 
 connectDB()
   .then(async () => {
+    try {
+      const storeIndexes = await StoreConfig.collection.indexes();
+      const legacyUniqueUserIdx = storeIndexes.find(
+        (idx) => idx.name === "userId_1" && idx.unique
+      );
+      if (legacyUniqueUserIdx) {
+        await StoreConfig.collection.dropIndex("userId_1");
+        await StoreConfig.createIndexes();
+        console.log("[Schema Migration] Replaced legacy unique StoreConfig.userId_1 index with non-unique index.");
+      }
+    } catch (error) {
+      console.error("[Schema Migration] StoreConfig index check failed:", error);
+    }
+
     try {
       const seeded = await seedDefaultTemplates({ force: false });
       console.log(`[Template Seeder] Verified ${seeded.length} default marketplace templates.`);
