@@ -19,11 +19,13 @@ import {
 import TemplateGallery from "../../../components/BusinessDashboard/Templates/TemplateGallery";
 import TemplatePricing from "../../../components/BusinessDashboard/Templates/TemplatePricing";
 import TemplateCard from "../../../components/BusinessDashboard/Templates/TemplateCard";
+import TemplateLoginModal from "../../../components/BusinessDashboard/Templates/TemplateLoginModal";
 import {
     fetchMarketplaceTemplates,
     fetchTemplateDetails,
     formatPaiseToINR,
 } from "../../../utils/templateApi";
+import { usePublicTemplateSelect } from "../../../utils/usePublicTemplateSelect";
 
 const INCLUDED_SECTIONS = [
     "Navigation Header & Brand Logo",
@@ -34,9 +36,11 @@ const INCLUDED_SECTIONS = [
     "Footer & Contact Links",
 ];
 
-export default function TemplateDetails() {
+export default function TemplateDetails({ mode = "dashboard" } = {}) {
+    const basePath = mode === "public" ? "/templates" : "/dashboard/templates";
     const { templateId } = useParams();
     const navigate = useNavigate();
+    const { selectTemplate, loginModalProps } = usePublicTemplateSelect(mode);
 
     const [template, setTemplate] = useState(null);
     const [plans, setPlans] = useState([]);
@@ -115,19 +119,19 @@ export default function TemplateDetails() {
     const handlePreview = (targetTemplate) => {
         const tpl = targetTemplate || template;
         if (!tpl) return;
-        navigate(`/dashboard/templates/${tpl.slug}/preview`);
+        navigate(`${basePath}/${tpl.slug}/preview`);
     };
 
     const handleSelectTemplate = (targetTemplate) => {
         const tpl = targetTemplate || template;
         if (!tpl) return;
-        navigate(`/dashboard/templates/${tpl.slug}/checkout`);
+        selectTemplate(tpl);
     };
 
     const handleOpenDetails = (targetTemplate) => {
         if (!targetTemplate) return;
         setLoading(true);
-        navigate(`/dashboard/templates/${targetTemplate.slug}`);
+        navigate(`${basePath}/${targetTemplate.slug}`);
     };
 
     if (loading) {
@@ -152,7 +156,7 @@ export default function TemplateDetails() {
         return (
             <div className="space-y-4">
                 <Link
-                    to="/dashboard/templates"
+                    to={basePath}
                     className="inline-flex items-center gap-2 text-sm font-semibold text-gray-600 hover:text-[#FF7200]"
                 >
                     <ArrowLeft size={16} />
@@ -183,7 +187,7 @@ export default function TemplateDetails() {
                                     Try again
                                 </button>
                                 <Link
-                                    to="/dashboard/templates"
+                                    to={basePath}
                                     className="inline-flex items-center gap-1.5 rounded-xl border border-gray-300 bg-white px-3.5 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50"
                                 >
                                     Browse Marketplace
@@ -215,7 +219,7 @@ export default function TemplateDetails() {
             {/* Breadcrumb */}
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <Link
-                    to="/dashboard/templates"
+                    to={basePath}
                     className="inline-flex items-center gap-2 text-sm font-semibold text-gray-600 transition hover:text-[#FF7200]"
                 >
                     <ArrowLeft size={16} />
@@ -407,7 +411,7 @@ export default function TemplateDetails() {
                         </div>
 
                         <Link
-                            to="/dashboard/templates"
+                            to={basePath}
                             className="text-sm font-semibold text-[#FF7200] hover:underline"
                         >
                             View all
@@ -427,6 +431,8 @@ export default function TemplateDetails() {
                     </div>
                 </section>
             )}
+
+            <TemplateLoginModal {...loginModalProps} />
         </div>
     );
 }

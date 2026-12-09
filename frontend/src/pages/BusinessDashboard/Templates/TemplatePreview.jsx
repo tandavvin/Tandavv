@@ -18,8 +18,10 @@ import {
 } from "lucide-react";
 
 import Storefront from "../../../Templates/Storefront";
+import TemplateLoginModal from "../../../components/BusinessDashboard/Templates/TemplateLoginModal";
 import { configFromDoc } from "../../../Editor/storeConfig";
 import { fetchTemplatePreview, formatPaiseToINR } from "../../../utils/templateApi";
+import { usePublicTemplateSelect } from "../../../utils/usePublicTemplateSelect";
 
 const VIEWPORTS = {
     desktop: {
@@ -42,10 +44,12 @@ const VIEWPORTS = {
     },
 };
 
-export default function TemplatePreview() {
+export default function TemplatePreview({ mode = "dashboard" } = {}) {
+    const basePath = mode === "public" ? "/templates" : "/dashboard/templates";
     const { templateId } = useParams();
     const navigate = useNavigate();
     const previewContainerRef = useRef(null);
+    const { selectTemplate, loginModalProps } = usePublicTemplateSelect(mode);
 
     const [template, setTemplate] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -146,12 +150,12 @@ export default function TemplatePreview() {
 
     const handleBackToDetails = () => {
         const slug = template?.slug || templateId;
-        navigate(`/dashboard/templates/${slug}`);
+        navigate(`${basePath}/${slug}`);
     };
 
     const handleSelectTemplate = () => {
-        const slug = template?.slug || templateId;
-        navigate(`/dashboard/templates/${slug}/checkout`);
+        const target = template || { slug: templateId, name: templateId };
+        selectTemplate(target);
     };
 
     const handleResetViewport = () => {
@@ -484,6 +488,8 @@ export default function TemplatePreview() {
                     </div>
                 </footer>
             )}
+
+            <TemplateLoginModal {...loginModalProps} />
         </div>
     );
 }

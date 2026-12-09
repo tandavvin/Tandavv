@@ -1,11 +1,15 @@
 
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 
 import {
     apiFetch,
     saveSession,
 } from "../utils/api";
+import {
+    consumePostLoginRedirect,
+    getPostLoginDestination,
+} from "../utils/authRedirect";
 
 function Signup() {
     const [form, setForm] = useState({
@@ -27,6 +31,7 @@ function Signup() {
     const [resendCountdown, setResendCountdown] = useState(0);
 
     const navigate = useNavigate();
+    const location = useLocation();
 
     // Check existing authentication
     useEffect(() => {
@@ -38,11 +43,11 @@ function Signup() {
 
                 if (isMounted) {
                     const user = data.user || data;
+                    const requestedPath =
+                        location.state?.from || consumePostLoginRedirect();
 
                     navigate(
-                        user.role === "superadmin"
-                            ? "/admin/dashboard"
-                            : "/dashboard",
+                        getPostLoginDestination(user.role, requestedPath),
                         { replace: true }
                     );
                 }
@@ -60,7 +65,7 @@ function Signup() {
         return () => {
             isMounted = false;
         };
-    }, [navigate]);
+    }, [navigate, location.state?.from]);
 
     // OTP resend countdown
     useEffect(() => {
@@ -137,10 +142,11 @@ function Signup() {
 
             saveSession(data.user);
 
+            const requestedPath =
+                location.state?.from || consumePostLoginRedirect();
+
             navigate(
-                data.user.role === "superadmin"
-                    ? "/admin/dashboard"
-                    : "/dashboard",
+                getPostLoginDestination(data.user?.role, requestedPath),
                 { replace: true }
             );
 

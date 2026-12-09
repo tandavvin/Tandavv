@@ -10,6 +10,12 @@ import {
     saveSession,
     API_ORIGIN,
 } from "../utils/api";
+import {
+    consumePostLoginRedirect,
+    getPostLoginDestination,
+    peekPostLoginRedirect,
+    savePostLoginRedirect,
+} from "../utils/authRedirect";
 
 function Login() {
     const [email, setEmail] = useState("");
@@ -32,13 +38,14 @@ function Login() {
 
                 if (isActive) {
                     const role = data.user?.role;
+                    const requestedPath =
+                        location.state?.from || consumePostLoginRedirect();
+                    const destination = getPostLoginDestination(
+                        role,
+                        requestedPath
+                    );
 
-                    const dashboard =
-                        role === "superadmin" || role === "subadmin"
-                            ? "/admin/dashboard"
-                            : "/dashboard";
-
-                    navigate(dashboard, { replace: true });
+                    navigate(destination, { replace: true });
                 }
             } catch (err) {
                 if (isActive && err.status !== 401) {
@@ -56,7 +63,7 @@ function Login() {
         return () => {
             isActive = false;
         };
-    }, [navigate]);
+    }, [navigate, location.state?.from]);
 
 
     if (checkingSession) {
@@ -90,24 +97,9 @@ function Login() {
             saveSession(data.user);
 
             const role = data.user?.role;
-
-            const defaultDashboard =
-                role === "superadmin" || role === "subadmin"
-                    ? "/admin/dashboard"
-                    : "/dashboard";
-
-            const requestedPath = location.state?.from;
-
-            const isAdmin =
-                role === "superadmin" || role === "subadmin";
-
-            const destination =
-                requestedPath &&
-                    (isAdmin
-                        ? requestedPath.startsWith("/admin")
-                        : !requestedPath.startsWith("/admin"))
-                    ? requestedPath
-                    : defaultDashboard;
+            const requestedPath =
+                location.state?.from || consumePostLoginRedirect();
+            const destination = getPostLoginDestination(role, requestedPath);
 
             navigate(destination, { replace: true });
 
@@ -121,6 +113,11 @@ function Login() {
 
     // Google OAuth login
     const handleGoogleLogin = () => {
+        const requestedPath =
+            location.state?.from || peekPostLoginRedirect();
+        if (requestedPath) {
+            savePostLoginRedirect(requestedPath);
+        }
         window.location.href = `${API_ORIGIN}/api/auth/google`;
     };
 

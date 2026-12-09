@@ -62,7 +62,7 @@ import PurchaseHistory from "./pages/BusinessDashboard/Templates/PurchaseHistory
 import PurchaseDetails from "./pages/BusinessDashboard/Templates/PurchaseDetails";
 
 // Public Pages
-import TemplatePreviewPage from "./pages/TemplatePreview";
+import PublicTemplateDetails from "./pages/PublicTemplateDetails";
 import Templates from "./pages/Templates";
 import Pricing from "./pages/Pricing";
 import About from "./pages/About";
@@ -160,18 +160,19 @@ export default function App() {
 
             {/* Public Marketing & Discovery Pages */}
             <Route path="/templates" element={<Templates />} />
+            <Route path="/templates/:templateId" element={<PublicTemplateDetails />} />
             <Route path="/pricing" element={<Pricing />} />
             <Route path="/about" element={<About />} />
 
             {/* Public Template Preview */}
             <Route
                 path="/templates/preview/:templateId"
-                element={<TemplatePreviewPage />}
+                element={<DashboardTemplatePreview mode="public" />}
             />
 
             <Route
                 path="/templates/:templateId/preview"
-                element={<TemplatePreviewPage />}
+                element={<DashboardTemplatePreview mode="public" />}
             />
 
             {/* Authentication */}

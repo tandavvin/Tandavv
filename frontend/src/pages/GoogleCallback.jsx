@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { apiFetch, saveSession } from "../utils/api";
+import {
+    consumePostLoginRedirect,
+    getPostLoginDestination,
+} from "../utils/authRedirect";
 
 function GoogleCallback() {
     const [searchParams] = useSearchParams();
@@ -25,7 +29,13 @@ function GoogleCallback() {
 
                 saveSession(data.user);
 
-                navigate("/dashboard", { replace: true });
+                const requestedPath = consumePostLoginRedirect();
+                const destination = getPostLoginDestination(
+                    data.user?.role,
+                    requestedPath
+                );
+
+                navigate(destination, { replace: true });
 
             } catch (err) {
                 setError(err.message || "Google login failed.");

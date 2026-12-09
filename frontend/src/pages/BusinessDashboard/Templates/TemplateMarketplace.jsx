@@ -8,20 +8,21 @@ import {
     RefreshCw,
     ChevronLeft,
     ChevronRight,
-    Sparkles,
-    Layers,
-    Smartphone,
-    Zap,
 } from "lucide-react";
 
 import TemplateCard from "../../../components/BusinessDashboard/Templates/TemplateCard";
 import TemplateFilters from "../../../components/BusinessDashboard/Templates/TemplateFilters";
+import TemplateLoginModal from "../../../components/BusinessDashboard/Templates/TemplateLoginModal";
 import { fetchMarketplaceTemplates } from "../../../utils/templateApi";
+import { usePublicTemplateSelect } from "../../../utils/usePublicTemplateSelect";
 
 const PAGE_LIMIT = 9;
 
-export default function TemplateMarketplace() {
+export default function TemplateMarketplace({ mode = "dashboard" } = {}) {
+    const isPublic = mode === "public";
+    const basePath = isPublic ? "/templates" : "/dashboard/templates";
     const navigate = useNavigate();
+    const { selectTemplate, loginModalProps } = usePublicTemplateSelect(mode);
 
     const [templates, setTemplates] = useState([]);
     const [categories, setCategories] = useState([]);
@@ -144,15 +145,15 @@ export default function TemplateMarketplace() {
     };
 
     const handlePreview = (template) => {
-        navigate(`/dashboard/templates/${template.slug}/preview`);
+        navigate(`${basePath}/${template.slug}/preview`);
     };
 
     const handleDetails = (template) => {
-        navigate(`/dashboard/templates/${template.slug}`);
+        navigate(`${basePath}/${template.slug}`);
     };
 
     const handleSelect = (template) => {
-        navigate(`/dashboard/templates/${template.slug}/checkout`);
+        selectTemplate(template);
     };
 
     return (
@@ -304,6 +305,8 @@ export default function TemplateMarketplace() {
                     )}
                 </>
             )}
+
+            <TemplateLoginModal {...loginModalProps} />
         </div>
     );
 }
