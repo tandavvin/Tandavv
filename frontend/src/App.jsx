@@ -69,6 +69,7 @@ import About from "./pages/About";
 
 // Super Admin
 import SuperAdminLayout from "./admin/layouts/SuperAdminLayout";
+import RequireAdminPermission from "./admin/components/RequireAdminPermission";
 import Dashboard from "./admin/pages/Dashboard";
 import SubAdminList from "./admin/pages/SubAdmins/SubAdminList";
 import SubAdminForm from "./admin/pages/SubAdmins/SubAdminForm";
@@ -79,6 +80,9 @@ import ForgotPassword from "./pages/ForgetPassword";
 import Stores from "./admin/pages/Stores";
 import AdminProducts from "./admin/pages/Products";
 import DomainManagement from "./admin/pages/DomainManagement";
+import AdminTemplates from "./admin/pages/Templates";
+import AdminSubscriptions from "./admin/pages/Subscriptions";
+import AdminPayments from "./admin/pages/Payments";
 
 
 
@@ -199,23 +203,113 @@ export default function App() {
 
                 <Route path="dashboard" element={<Dashboard />} />
 
-                <Route path="sub-admins" element={<SubAdminList />} />
+                <Route
+                    path="sub-admins"
+                    element={
+                        <RequireAdminPermission superAdminOnly>
+                            <SubAdminList />
+                        </RequireAdminPermission>
+                    }
+                />
 
-                <Route path="sub-admins/create" element={<SubAdminForm />} />
+                <Route
+                    path="sub-admins/create"
+                    element={
+                        <RequireAdminPermission superAdminOnly>
+                            <SubAdminForm />
+                        </RequireAdminPermission>
+                    }
+                />
 
-                <Route path="sub-admins/view/:subAdminId" element={<SubAdminDetails />} />
+                <Route
+                    path="sub-admins/view/:subAdminId"
+                    element={
+                        <RequireAdminPermission superAdminOnly>
+                            <SubAdminDetails />
+                        </RequireAdminPermission>
+                    }
+                />
 
-                <Route path="sub-admins/edit/:subAdminId" element={<SubAdminForm />} />
+                <Route
+                    path="sub-admins/edit/:subAdminId"
+                    element={
+                        <RequireAdminPermission superAdminOnly>
+                            <SubAdminForm />
+                        </RequireAdminPermission>
+                    }
+                />
 
-                <Route path="permissions" element={<Permissions />} />
+                <Route
+                    path="permissions"
+                    element={
+                        <RequireAdminPermission superAdminOnly>
+                            <Permissions />
+                        </RequireAdminPermission>
+                    }
+                />
 
-                <Route path="users" element={<Users />} />
+                <Route
+                    path="users"
+                    element={
+                        <RequireAdminPermission permission="View Users">
+                            <Users />
+                        </RequireAdminPermission>
+                    }
+                />
 
-                <Route path="stores" element={<Stores />} />
+                <Route
+                    path="stores"
+                    element={
+                        <RequireAdminPermission permission="View Stores">
+                            <Stores />
+                        </RequireAdminPermission>
+                    }
+                />
 
-                <Route path="domains" element={<DomainManagement />} />
+                <Route
+                    path="domains"
+                    element={
+                        <RequireAdminPermission superAdminOnly>
+                            <DomainManagement />
+                        </RequireAdminPermission>
+                    }
+                />
 
-                <Route path="products" element={<AdminProducts />} />
+                <Route
+                    path="templates"
+                    element={
+                        <RequireAdminPermission permission="View Templates">
+                            <AdminTemplates />
+                        </RequireAdminPermission>
+                    }
+                />
+
+                <Route
+                    path="products"
+                    element={
+                        <RequireAdminPermission permission="View Products">
+                            <AdminProducts />
+                        </RequireAdminPermission>
+                    }
+                />
+
+                <Route
+                    path="subscriptions"
+                    element={
+                        <RequireAdminPermission permission="View Subscriptions">
+                            <AdminSubscriptions />
+                        </RequireAdminPermission>
+                    }
+                />
+
+                <Route
+                    path="payments"
+                    element={
+                        <RequireAdminPermission permission="View Payments">
+                            <AdminPayments />
+                        </RequireAdminPermission>
+                    }
+                />
 
             </Route>
 

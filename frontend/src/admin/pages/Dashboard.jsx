@@ -16,8 +16,9 @@ import {
   TrendingUp,
 } from "lucide-react";
 
-import { Link } from "react-router-dom";
+import { Link, useOutletContext } from "react-router-dom";
 import StatCard from "../components/StatCard";
+import { getStoredUser } from "../../utils/api";
 
 // Sample dashboard statistics
 const statistics = [
@@ -154,32 +155,56 @@ const activities = [
 // Quick action items
 const quickActions = [
   {
-    title: "Add New User",
-    description: "Create a platform user account.",
+    title: "Manage Users",
+    description: "View and manage platform user accounts.",
     icon: UserPlus,
     path: "/admin/users",
+    permission: "View Users",
   },
   {
     title: "Manage Templates",
     description: "Add or update website templates.",
     icon: LayoutTemplate,
     path: "/admin/templates",
+    permission: "View Templates",
+  },
+  {
+    title: "Manage Subscriptions",
+    description: "Monitor active plans and renewals.",
+    icon: CreditCard,
+    path: "/admin/subscriptions",
+    permission: "View Subscriptions",
+  },
+  {
+    title: "Manage Payments",
+    description: "Inspect Razorpay orders and refunds.",
+    icon: IndianRupee,
+    path: "/admin/payments",
+    permission: "View Payments",
   },
   {
     title: "Create Sub Admin",
     description: "Assign access to a new administrator.",
     icon: ShieldPlus,
     path: "/admin/sub-admins",
-  },
-  {
-    title: "View Activity Logs",
-    description: "Review platform activities.",
-    icon: Activity,
-    path: "/admin/activity-logs",
+    superAdminOnly: true,
   },
 ];
 
 const Dashboard = () => {
+  const outletContext = useOutletContext() || {};
+  const currentUser = outletContext.currentUser || getStoredUser();
+  const isSuperAdmin = currentUser?.role === "superadmin";
+  const permissions = Array.isArray(currentUser?.permissions)
+    ? currentUser.permissions
+    : [];
+
+  const visibleQuickActions = quickActions.filter((action) => {
+    if (isSuperAdmin) return true;
+    if (action.superAdminOnly) return false;
+    return !action.permission || permissions.includes(action.permission);
+  });
+
   return (
     <div className="space-y-8">
 
@@ -433,6 +458,7 @@ const Dashboard = () => {
       </div>
 
       {/* Quick Actions */}
+      {visibleQuickActions.length > 0 && (
       <div>
         <div className="mb-5">
           <h2 className="text-lg font-semibold text-gray-900">
@@ -444,7 +470,7 @@ const Dashboard = () => {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
-          {quickActions.map((action) => {
+          {visibleQuickActions.map((action) => {
             const Icon = action.icon;
 
             return (
@@ -474,6 +500,7 @@ const Dashboard = () => {
           })}
         </div>
       </div>
+      )}
 
     </div>
   );

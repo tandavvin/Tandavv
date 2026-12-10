@@ -38,6 +38,27 @@ const {
 } = require("../controllers/adminStoreController");
 
 const {
+    getAllTemplates,
+    getTemplateDetails,
+    createTemplate,
+    updateTemplate,
+    updateTemplateStatus,
+    deleteTemplate,
+} = require("../controllers/adminTemplateController");
+
+const {
+    getAllSubscriptions,
+    getSubscriptionDetails,
+    manageSubscription,
+} = require("../controllers/adminSubscriptionController");
+
+const {
+    getAllPayments,
+    getPaymentDetails,
+    updatePaymentStatus,
+} = require("../controllers/adminPaymentController");
+
+const {
     verifyToken,
     requireSuperAdmin,
     requirePermission,
@@ -132,6 +153,39 @@ router.patch(
     requirePermission("Suspend Stores"),
     reactivateStore
 );
+
+
+// ==========================================
+// TEMPLATE MANAGEMENT
+// SUPER ADMIN + PERMISSION-BASED SUB ADMINS
+// ==========================================
+
+router.get("/templates", requirePermission("View Templates"), getAllTemplates);
+router.get("/templates/:templateId", requirePermission("View Templates"), getTemplateDetails);
+router.post("/templates", requirePermission("Create Templates"), createTemplate);
+router.put("/templates/:templateId", requirePermission("Edit Templates"), updateTemplate);
+router.patch("/templates/:templateId/status", requirePermission("Edit Templates"), updateTemplateStatus);
+router.delete("/templates/:templateId", requirePermission("Delete Templates"), deleteTemplate);
+
+
+// ==========================================
+// SUBSCRIPTION MANAGEMENT
+// SUPER ADMIN + PERMISSION-BASED SUB ADMINS
+// ==========================================
+
+router.get("/subscriptions", requirePermission("View Subscriptions"), getAllSubscriptions);
+router.get("/subscriptions/:subscriptionId", requirePermission("View Subscriptions"), getSubscriptionDetails);
+router.patch("/subscriptions/:subscriptionId/status", requirePermission("Manage Subscriptions"), manageSubscription);
+
+
+// ==========================================
+// PAYMENT MANAGEMENT
+// SUPER ADMIN + PERMISSION-BASED SUB ADMINS
+// ==========================================
+
+router.get("/payments", requirePermission("View Payments"), getAllPayments);
+router.get("/payments/:paymentId", requirePermission("View Payments"), getPaymentDetails);
+router.patch("/payments/:paymentId/status", requirePermission("Manage Payments"), updatePaymentStatus);
 
 
 // ==========================================

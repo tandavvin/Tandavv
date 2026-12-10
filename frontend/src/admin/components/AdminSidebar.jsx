@@ -26,19 +26,21 @@ import { NavLink, useNavigate } from "react-router-dom";
 import { useState } from "react";
 import { apiFetch, clearSession, getStoredUser } from "../../utils/api";
 
-const AdminSidebar = ({ onNavigate, onClose }) => {
+const AdminSidebar = ({ onNavigate, onClose, currentUser: propUser }) => {
     const navigate = useNavigate();
 
     const [loggingOut, setLoggingOut] = useState(false);
     const [logoutError, setLogoutError] = useState("");
 
-    // Get the currently logged-in user.
-    const currentUser = getStoredUser();
+    // Get the currently logged-in user (preferring live layout-synced user).
+    const currentUser = propUser || getStoredUser();
 
     const isSuperAdmin = currentUser?.role === "superadmin";
-    const permissions = currentUser?.permissions || [];
+    const permissions = Array.isArray(currentUser?.permissions)
+        ? currentUser.permissions
+        : [];
 
-    // Check whether the user has a particular permission.
+    // Check whether the user has a particular permission (Super Admin has all permissions).
     const hasPermission = (permission) => {
         return isSuperAdmin || permissions.includes(permission);
     };

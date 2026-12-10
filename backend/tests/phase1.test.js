@@ -1001,6 +1001,183 @@ async function test(name, fn) {
         assert.equal(rCfg.body.data.isPrimary, true);
     });
 
+    // 12. Super Admin full permissions & Sub-Admin RBAC on Templates, Subscriptions, and Payments
+    await test("Super Admin has full access and Sub-Admin permissions govern /api/admin/templates, subscriptions, and payments", async () => {
+        const jwt = require("jsonwebtoken");
+        const prevSecret = process.env.JWT_SECRET;
+        process.env.JWT_SECRET = "phase1-admin-rbac-secret";
+
+        const superAdmin = await User.create({
+            name: "Super Admin",
+            username: "super_admin_1",
+            email: "superadmin@example.com",
+            role: "superadmin",
+            status: "active",
+            permissions: [],
+        });
+
+        const viewOnlySubAdmin = await User.create({
+            name: "Viewer Sub",
+            username: "viewer_sub_1",
+            email: "viewsub@example.com",
+            role: "subadmin",
+            status: "active",
+            permissions: ["View Templates", "View Subscriptions", "View Payments"],
+        });
+
+        const noPermSubAdmin = await User.create({
+            name: "No Perm Sub",
+            username: "noperm_sub_1",
+            email: "noperm@example.com",
+            role: "subadmin",
+            status: "active",
+            permissions: ["View Users"],
+        });
+
+        const superToken = jwt.sign({ id: String(superAdmin._id) }, process.env.JWT_SECRET);
+        const viewToken = jwt.sign({ id: String(viewOnlySubAdmin._id) }, process.env.JWT_SECRET);
+        const noPermToken = jwt.sign({ id: String(noPermSubAdmin._id) }, process.env.JWT_SECRET);
+
+        const server = app.listen(0);
+        const { port } = server.address();
+        const base = `http://127.0.0.1:${port}/api/admin`;
+
+        try {
+            // Sub-Admin without View permissions is blocked (403)
+            for (const path of ["/templates", "/subscriptions", "/payments"]) {
+                const blocked = await fetch(`${base}${path}`, {
+                    headers: { Cookie: `token=${noPermToken}` },
+                });
+                assert.equal(blocked.status, 403);
+            }
+
+            // View-only Sub-Admin can view all three (200)
+            for (const path of ["/templates", "/subscriptions", "/payments"]) {
+                const ok = await fetch(`${base}${path}`, {
+                    headers: { Cookie: `token=${viewToken}` },
+                });
+                assert.equal(ok.status, 200);
+            }
+
+            // View-only Sub-Admin cannot mutate without Create/Manage permissions (403)
+            const deniedCreate = await fetch(`${base}/templates`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `token=${viewToken}`,
+                },
+                body: JSON.stringify({ name: "SubBlocked", category: "Test", price: 0 }),
+            });
+            assert.equal(deniedCreate.status, 403);
+
+            // Super Admin (with empty permissions array) has ALL permissions: create, edit, delete templates; view/manage subscriptions & payments
+            const createdTpl = await fetch(`${base}/templates`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `token=${superToken}`,
+                },
+                body: JSON.stringify({
+                    name: "Admin Test Template",
+                    category: "Corporate",
+                    price: 29900,
+                    isFree: false,
+                }),
+            });
+            assert.equal(createdTpl.status, 201);
+            const createdTplJson = await createdTpl.json();
+            const tplId = createdTplJson.data._id;
+
+            const updatedTpl = await fetch(`${base}/templates/${tplId}`, {
+                method: "PUT",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `token=${superToken}`,
+                },
+                body: JSON.stringify({ name: "Admin Updated Template" }),
+            });
+            assert.equal(updatedTpl.status, 200);
+
+            const deletedTpl = await fetch(`${base}/templates/${tplId}`, {
+                method: "DELETE",
+                headers: { Cookie: `token=${superToken}` },
+            });
+            assert.equal(deletedTpl.status, 200);
+
+            const superSubs = await fetch(`${base}/subscriptions`, {
+                headers: { Cookie: `token=${superToken}` },
+            });
+            assert.equal(superSubs.status, 200);
+            const subsJson = await superSubs.json();
+            const paidSub = subsJson.data.find((s) => s.plan !== "starter");
+            assert.ok(paidSub);
+
+            const deniedSubManage = await fetch(
+                `${base}/subscriptions/${paidSub._id}/status`,
+                {
+                    method: "PATCH",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Cookie: `token=${viewToken}`,
+                    },
+                    body: JSON.stringify({ action: "extend", extendDays: 10 }),
+                }
+            );
+            assert.equal(deniedSubManage.status, 403);
+
+            const superSubManage = await fetch(
+                `${base}/subscriptions/${paidSub._id}/status`,
+                {
+                    method: "PATCH",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Cookie: `token=${superToken}`,
+                    },
+                    body: JSON.stringify({ action: "extend", extendDays: 10 }),
+                }
+            );
+            assert.equal(superSubManage.status, 200);
+
+            const superPayments = await fetch(`${base}/payments`, {
+                headers: { Cookie: `token=${superToken}` },
+            });
+            assert.equal(superPayments.status, 200);
+            const payJson = await superPayments.json();
+            const capturedPay = payJson.data.find((p) => p.status === "captured");
+            assert.ok(capturedPay);
+
+            const deniedRefund = await fetch(
+                `${base}/payments/${capturedPay._id}/status`,
+                {
+                    method: "PATCH",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Cookie: `token=${viewToken}`,
+                    },
+                    body: JSON.stringify({ status: "refunded" }),
+                }
+            );
+            assert.equal(deniedRefund.status, 403);
+
+            const superRefund = await fetch(
+                `${base}/payments/${capturedPay._id}/status`,
+                {
+                    method: "PATCH",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Cookie: `token=${superToken}`,
+                    },
+                    body: JSON.stringify({ status: "refunded" }),
+                }
+            );
+            assert.equal(superRefund.status, 200);
+        } finally {
+            await new Promise((resolve) => server.close(resolve));
+            if (prevSecret === undefined) delete process.env.JWT_SECRET;
+            else process.env.JWT_SECRET = prevSecret;
+        }
+    });
+
     console.log(results.join("\n"));
     console.log(`\n${passed}/${results.length} Phase 1 checks passed`);
 })();

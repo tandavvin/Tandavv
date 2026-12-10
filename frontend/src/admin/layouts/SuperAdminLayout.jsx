@@ -2,13 +2,34 @@
 
 import { Outlet } from "react-router-dom";
 import { useState, useEffect } from "react";
-import { X } from "lucide-react";
 
 import AdminSidebar from "../components/AdminSidebar";
 import AdminHeader from "../components/AdminHeader";
+import { apiFetch, getStoredUser, saveSession } from "../../utils/api";
 
 const SuperAdminLayout = () => {
     const [sidebarOpen, setSidebarOpen] = useState(false);
+    const [currentUser, setCurrentUser] = useState(() => getStoredUser());
+
+    // Keep admin role & sub-admin permissions synced with backend
+    useEffect(() => {
+        let active = true;
+
+        apiFetch("/auth/me")
+            .then((data) => {
+                if (active && data?.user) {
+                    saveSession(data.user);
+                    setCurrentUser(data.user);
+                }
+            })
+            .catch(() => {
+                // Auth guard in RequireAuth handles invalid sessions
+            });
+
+        return () => {
+            active = false;
+        };
+    }, []);
 
     // Close mobile sidebar when navigating or resizing to desktop
     useEffect(() => {
@@ -48,6 +69,7 @@ const SuperAdminLayout = () => {
                     }`}
             >
                 <AdminSidebar
+                    currentUser={currentUser}
                     onClose={() => setSidebarOpen(false)}
                     onNavigate={() => {
                         if (window.innerWidth < 1024) {
@@ -67,7 +89,7 @@ const SuperAdminLayout = () => {
                 />
 
                 <main className="flex-1 p-5 sm:p-6 lg:p-8">
-                    <Outlet />
+                    <Outlet context={{ currentUser }} />
                 </main>
             </div>
 
