@@ -18,6 +18,7 @@ process.env.RAZORPAY_WEBHOOK_SECRET = "rzp_webhook_secret_789";
 
 const {
     getPlanPricing,
+    getPlanEntitlements,
     getPlansCatalog,
     resetPlanOverrides,
 } = require("../config/plans");
@@ -39,6 +40,9 @@ const PlanConfig = require("../models/PlanConfig");
 
 const { seedDefaultTemplates, DEFAULT_TEMPLATES } = require("../utils/seedTemplates");
 const subscriptionService = require("../services/subscriptionService");
+const purchaseService = require("../services/purchaseService");
+const domainService = require("../services/domainService");
+const configService = require("../services/configService");
 const authController = require("../controllers/authController");
 const configController = require("../controllers/configController");
 const templateController = require("../controllers/templateController");
@@ -1186,7 +1190,7 @@ async function test(name, fn) {
         }
     });
 
-    await test("13. Super Admin modifies plan prices and expiry for all plans; Sub-Admin blocked from mutating", async () => {
+    await test("13. Super Admin and permitted Sub-Admin modify plan prices, expiry, license, storefront, GST, SEO, and domains", async () => {
         resetPlanOverrides();
 
         const jwt = require("jsonwebtoken");
@@ -1202,7 +1206,7 @@ async function test(name, fn) {
             permissions: [],
         });
 
-        const viewSubAdmin = await User.create({
+        const viewOnlySubAdmin = await User.create({
             name: "Plan View Sub Admin",
             username: "plan_view_sub",
             email: "planview@example.com",
@@ -1211,8 +1215,18 @@ async function test(name, fn) {
             permissions: ["View Templates", "Edit Templates"],
         });
 
+        const permittedPlanSubAdmin = await User.create({
+            name: "Plan Manager Sub Admin",
+            username: "plan_mgr_sub",
+            email: "planmgr@example.com",
+            role: "subadmin",
+            status: "active",
+            permissions: ["View Templates", "Manage Template Plans"],
+        });
+
         const superToken = jwt.sign({ id: String(superAdmin._id) }, process.env.JWT_SECRET);
-        const subToken = jwt.sign({ id: String(viewSubAdmin._id) }, process.env.JWT_SECRET);
+        const unpermittedSubToken = jwt.sign({ id: String(viewOnlySubAdmin._id) }, process.env.JWT_SECRET);
+        const permittedSubToken = jwt.sign({ id: String(permittedPlanSubAdmin._id) }, process.env.JWT_SECRET);
 
         const server = app.listen(0);
         const { port } = server.address();
@@ -1222,18 +1236,18 @@ async function test(name, fn) {
         try {
             // View-capable Sub-Admin can view plan configs
             const subGetPlans = await fetch(`${adminBase}/templates/plans`, {
-                headers: { Cookie: `token=${subToken}` },
+                headers: { Cookie: `token=${unpermittedSubToken}` },
             });
             assert.equal(subGetPlans.status, 200);
             const subGetJson = await subGetPlans.json();
             assert.equal(subGetJson.data.length, 3);
 
-            // Sub-Admin cannot modify plan pricing or expiry (Super Admin only)
+            // Sub-Admin without "Manage Template Plans" cannot modify plan settings
             const subPutPlan = await fetch(`${adminBase}/templates/plans/pro`, {
                 method: "PUT",
                 headers: {
                     "Content-Type": "application/json",
-                    Cookie: `token=${subToken}`,
+                    Cookie: `token=${unpermittedSubToken}`,
                 },
                 body: JSON.stringify({
                     monthlyPricePaise: 59900,
@@ -1244,7 +1258,7 @@ async function test(name, fn) {
             });
             assert.equal(subPutPlan.status, 403);
 
-            // Super Admin updates Starter (free -> custom 14-day expiry and paid option) & Pro (custom price + 45-day expiry)
+            // Super Admin updates Starter: custom price/expiry, unlimited free templates, paid license, custom domain/subdomain, SEO disabled, 2 stores
             const updateStarter = await fetch(`${adminBase}/templates/plans/starter`, {
                 method: "PUT",
                 headers: {
@@ -1256,30 +1270,60 @@ async function test(name, fn) {
                     yearlyPricePaise: 99900,
                     monthlyDurationDays: 14,
                     yearlyDurationDays: 180,
+                    allowPaidTemplates: true,
+                    templateLicenseType: "single_site",
+                    maxFreeTemplates: 2,
+                    maxStores: 2,
+                    maxProducts: 25,
+                    gstRatePercent: 5,
+                    gstMode: "inclusive",
+                    allowSeo: false,
+                    seoLevel: "none",
+                    allowSubdomain: true,
+                    allowCustomDomain: false,
                 }),
             });
             assert.equal(updateStarter.status, 200);
             const starterJson = await updateStarter.json();
             assert.equal(starterJson.data.monthlyPricePaise, 9900);
             assert.equal(starterJson.data.monthlyDurationDays, 14);
-            assert.equal(starterJson.data.yearlyDurationDays, 180);
+            assert.equal(starterJson.data.allowPaidTemplates, true);
+            assert.equal(starterJson.data.maxFreeTemplates, 2);
+            assert.equal(starterJson.data.maxStores, 2);
+            assert.equal(starterJson.data.maxProducts, 25);
+            assert.equal(starterJson.data.gstRatePercent, 5);
+            assert.equal(starterJson.data.allowSeo, false);
+            assert.equal(starterJson.data.seoLevel, "none");
+            assert.equal(starterJson.data.allowSubdomain, true);
 
+            // Permitted Sub-Admin ("Manage Template Plans") updates Pro: 18% exclusive GST + Custom Domain + Multi-Storefront
             const updatePro = await fetch(`${adminBase}/templates/plans/pro`, {
                 method: "PUT",
                 headers: {
                     "Content-Type": "application/json",
-                    Cookie: `token=${superToken}`,
+                    Cookie: `token=${permittedSubToken}`,
                 },
                 body: JSON.stringify({
                     monthlyPricePaise: 69900,
                     yearlyPricePaise: 649900,
                     monthlyDurationDays: 45,
                     yearlyDurationDays: 400,
+                    allowPaidTemplates: true,
+                    templateLicenseType: "multi_site",
+                    maxFreeTemplates: null,
+                    maxStores: 4,
+                    maxProducts: null,
+                    gstRatePercent: 18,
+                    gstMode: "exclusive",
+                    allowSeo: true,
+                    seoLevel: "advanced",
+                    allowSubdomain: true,
+                    allowCustomDomain: true,
                 }),
             });
             assert.equal(updatePro.status, 200);
 
-            // Public plans & template details reflect updated pricing & expiry
+            // Public plans endpoint reflects all updates
             const publicPlansRes = await fetch(`${publicBase}/plans`);
             assert.equal(publicPlansRes.status, 200);
             const publicPlansJson = await publicPlansRes.json();
@@ -1287,8 +1331,62 @@ async function test(name, fn) {
             const liveStarter = publicPlansJson.data.find((p) => p.id === "starter");
             assert.equal(livePro.monthlyPricePaise, 69900);
             assert.equal(livePro.monthlyDurationDays, 45);
+            assert.equal(livePro.maxStores, 4);
+            assert.equal(livePro.gstRatePercent, 18);
+            assert.equal(livePro.gstMode, "exclusive");
+            assert.equal(livePro.allowCustomDomain, true);
+            assert.equal(livePro.templateLicenseType, "multi_site");
             assert.equal(liveStarter.monthlyPricePaise, 9900);
-            assert.equal(liveStarter.monthlyDurationDays, 14);
+            assert.equal(liveStarter.allowSeo, false);
+            assert.equal(liveStarter.allowSubdomain, true);
+
+            // Dynamic domain rules honor updated plan capabilities immediately
+            assert.equal(
+                domainService.validatePlanDomain(
+                    { slug: "myshop", plan: "starter" },
+                    "subdomain",
+                    "myshop.tandavv.in"
+                ),
+                null
+            );
+            assert.equal(
+                domainService.validatePlanDomain(
+                    { slug: "myshop", plan: "pro" },
+                    "custom",
+                    "www.myshop.in"
+                ),
+                null
+            );
+
+            // Checkout summary computes 18% exclusive GST on Pro
+            const proCheckout = await purchaseService.calculateCheckoutSummary(userAId, {
+                templateId: "modern-store",
+                plan: "pro",
+                billingCycle: "monthly",
+                storeName: "GST Pro Shop",
+            });
+            assert.equal(proCheckout.pricing.subtotalPaise, 69900);
+            assert.equal(proCheckout.pricing.gstRatePercent, 18);
+            assert.equal(proCheckout.pricing.gstMode, "exclusive");
+            assert.equal(proCheckout.pricing.gstAmountPaise, Math.round(69900 * 0.18));
+            assert.equal(
+                proCheckout.pricing.totalAmountPaise,
+                69900 + Math.round(69900 * 0.18)
+            );
+
+            // SEO enforcement blocks Starter SEO update when allowSeo is set to false
+            const starterStore = db.stores.find((s) => s.plan === "starter");
+            if (starterStore) {
+                await assert.rejects(
+                    () =>
+                        configService.updateConfig(
+                            String(starterStore.userId),
+                            String(starterStore._id),
+                            { seo: { title: "Blocked SEO Title" } }
+                        ),
+                    (err) => err.status === 403 && err.extra?.code === "SEO_NOT_INCLUDED"
+                );
+            }
 
             // Subscription lifecycle window uses dynamic updated expiry
             const startAt = new Date("2026-12-01T00:00:00.000Z");

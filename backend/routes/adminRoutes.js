@@ -163,7 +163,7 @@ router.patch(
 // ==========================================
 
 router.get("/templates/plans", requirePermission("View Templates"), getPlans);
-router.put("/templates/plans/:planId", requireSuperAdmin, updatePlan);
+router.put("/templates/plans/:planId", requirePermission("Manage Template Plans"), updatePlan);
 
 router.get("/templates", requirePermission("View Templates"), getAllTemplates);
 router.get("/templates/:templateId", requirePermission("View Templates"), getTemplateDetails);

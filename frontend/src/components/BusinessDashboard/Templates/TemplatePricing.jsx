@@ -115,8 +115,31 @@ export default function TemplatePricing({ template, plans = [] }) {
                                     {expiryLabel && (
                                         <p className="mt-1 text-[11px] font-medium text-gray-500">
                                             {expiryLabel}
+                                            {Number(plan.gstRatePercent || 0) > 0
+                                                ? ` • ${Number(plan.gstRatePercent)}% GST (${
+                                                      plan.gstMode === "exclusive"
+                                                          ? "extra"
+                                                          : "incl."
+                                                  })`
+                                                : ""}
                                         </p>
                                     )}
+
+                                    <p className="mt-1 text-[11px] text-gray-500">
+                                        {plan.maxStores || 1} StoreFront
+                                        {Number(plan.maxStores || 1) === 1 ? "" : "s"} •{" "}
+                                        {plan.allowSeo === false
+                                            ? "No SEO"
+                                            : plan.seoLevel === "advanced"
+                                            ? "Advanced SEO"
+                                            : "Basic SEO"}{" "}
+                                        •{" "}
+                                        {plan.allowCustomDomain
+                                            ? "Custom Domain"
+                                            : plan.allowSubdomain
+                                            ? "Subdomain"
+                                            : "/s/:slug URL"}
+                                    </p>
 
                                     {Array.isArray(plan.features) &&
                                         plan.features.length > 0 && (

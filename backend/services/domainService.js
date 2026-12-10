@@ -7,35 +7,42 @@ const StoreDomain = require("../models/StoreDomain");
 const { validateDomain } = require("../utils/domainUtils");
 const { getVerificationRecord } = require("../utils/dnsVerification");
 const { getStoreEntitlements } = require("./entitlementService");
+const { getPlanEntitlements } = require("../config/plans");
 const { AppError } = require("../utils/AppError");
 
 const validatePlanDomain = (store, domainType, normalizedDomain, overridePlan = null) => {
     const plan = String(overridePlan || store.plan || "starter").toLowerCase();
+    const capabilities = getPlanEntitlements(plan);
 
-    if (plan === "starter") {
+    if (domainType === "subdomain" && !capabilities.allowSubdomain) {
         return {
             status: 403,
             code: "DOMAIN_NOT_INCLUDED",
-            message:
-                "Custom domains and TANDAVV subdomains are not included in the Starter plan.",
+            message: !capabilities.allowCustomDomain
+                ? `Custom domains and TANDAVV subdomains are not included in the ${capabilities.planName} plan.`
+                : `TANDAVV subdomains are not enabled in the ${capabilities.planName} plan.`,
             storefrontPath: store.slug ? `/s/${store.slug}` : null,
         };
     }
 
-    if (plan === "pro" && domainType !== "subdomain") {
+    if (domainType === "custom" && !capabilities.allowCustomDomain) {
         return {
             status: 403,
-            code: "PLAN_NOT_ELIGIBLE",
-            message:
-                "Custom domains are available only on the Business Growth plan.",
+            code: !capabilities.allowSubdomain ? "DOMAIN_NOT_INCLUDED" : "PLAN_NOT_ELIGIBLE",
+            message: !capabilities.allowSubdomain
+                ? `Custom domains and TANDAVV subdomains are not included in the ${capabilities.planName} plan.`
+                : `Custom domains are not enabled in the ${capabilities.planName} plan.`,
+            ...(store.slug && !capabilities.allowSubdomain
+                ? { storefrontPath: `/s/${store.slug}` }
+                : {}),
         };
     }
 
-    if (plan !== "pro" && plan !== "business_growth") {
+    if (domainType !== "subdomain" && domainType !== "custom") {
         return {
             status: 403,
             code: "INVALID_STORE_PLAN",
-            message: "Your storefront plan does not support domain registration.",
+            message: "Your storefront plan does not support this domain type.",
         };
     }
 
@@ -583,6 +590,7 @@ const removeDomain = async (userId, domainId) => {
 };
 
 module.exports = {
+    validatePlanDomain,
     checkDomainAvailability,
     registerDomain,
     getDomainVerificationInstructions,

@@ -150,9 +150,29 @@ export default function TemplateCheckout() {
         serverPricing?.templateAmountPaise ?? catalogTemplateAmountPaise;
     const planAmountPaise =
         serverPricing?.planAmountPaise ?? catalogPlanAmountPaise;
+    const subtotalPaise =
+        serverPricing?.subtotalPaise ?? templateAmountPaise + planAmountPaise;
+    const gstRatePercent = Number(
+        serverPricing?.gstRatePercent ?? selectedPlan?.gstRatePercent ?? 0
+    );
+    const gstMode =
+        serverPricing?.gstMode ||
+        (selectedPlan?.gstMode === "exclusive" ? "exclusive" : "inclusive");
+
+    const computedGstAmountPaise =
+        subtotalPaise > 0 && gstRatePercent > 0
+            ? gstMode === "exclusive"
+                ? Math.round((subtotalPaise * gstRatePercent) / 100)
+                : subtotalPaise - Math.round(subtotalPaise / (1 + gstRatePercent / 100))
+            : 0;
+
+    const gstAmountPaise =
+        serverPricing?.gstAmountPaise ?? computedGstAmountPaise;
     const totalAmountPaise =
         serverPricing?.totalAmountPaise ??
-        templateAmountPaise + planAmountPaise;
+        (gstMode === "exclusive"
+            ? subtotalPaise + gstAmountPaise
+            : subtotalPaise);
 
     const targetStoreObj =
         storeMode === "existing"
@@ -592,19 +612,26 @@ export default function TemplateCheckout() {
                                 const priceText = formatPaiseToINR(pricePaise, {
                                     isFree: pricePaise === 0,
                                 });
-                                const isStarterBlocked =
+                                const isStarterFreeBlocked =
                                     plan.id === "starter" &&
                                     catalogTemplateAmountPaise === 0 &&
-                                    hasUsedFreeTemplate;
+                                    plan.maxFreeTemplates !== null &&
+                                    plan.maxFreeTemplates !== undefined &&
+                                    (plan.maxFreeTemplates === 0 || hasUsedFreeTemplate);
+                                const isPaidTplBlocked =
+                                    catalogTemplateAmountPaise > 0 &&
+                                    plan.allowPaidTemplates === false;
+                                const isPlanDisabled =
+                                    isStarterFreeBlocked || isPaidTplBlocked;
 
                                 return (
                                     <button
                                         key={plan.id}
                                         type="button"
-                                        disabled={isBusy || isStarterBlocked}
+                                        disabled={isBusy || isPlanDisabled}
                                         onClick={() => handlePlanSelect(plan.id)}
                                         className={`flex w-full items-start justify-between gap-4 rounded-xl border p-4 text-left transition ${
-                                            isStarterBlocked
+                                            isPlanDisabled
                                                 ? "cursor-not-allowed border-gray-200 bg-gray-100/70 opacity-60"
                                                 : active
                                                     ? "border-[#FF7200] bg-orange-50/50 ring-1 ring-[#FF7200]"
@@ -621,15 +648,25 @@ export default function TemplateCheckout() {
                                                         POPULAR
                                                     </span>
                                                 )}
-                                                {isStarterBlocked && (
+                                                {isStarterFreeBlocked && (
                                                     <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                                                        1 Free Template Limit Reached
+                                                        Free Template Limit Reached
+                                                    </span>
+                                                )}
+                                                {isPaidTplBlocked && (
+                                                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                                                        Paid Templates Not Included
                                                     </span>
                                                 )}
                                             </div>
-                                            {isStarterBlocked && (
+                                            {isStarterFreeBlocked && (
                                                 <p className="text-xs text-amber-700">
-                                                    You already used your 1 free template. Select Pro Storefront or Business Growth to add more templates.
+                                                    Free template allowance on {plan.name} is used. Select another plan to continue.
+                                                </p>
+                                            )}
+                                            {isPaidTplBlocked && (
+                                                <p className="text-xs text-amber-700">
+                                                    Choose a plan with Paid Template License enabled for this template.
                                                 </p>
                                             )}
                                             <div className="flex flex-wrap gap-x-3 gap-y-1">
@@ -784,6 +821,9 @@ export default function TemplateCheckout() {
                         billingCycle={billingCycle}
                         templateAmountPaise={templateAmountPaise}
                         planAmountPaise={planAmountPaise}
+                        gstRatePercent={gstRatePercent}
+                        gstMode={gstMode}
+                        gstAmountPaise={gstAmountPaise}
                         totalAmountPaise={totalAmountPaise}
                         targetStoreLabel={targetStoreLabel}
                         serverVerified={Boolean(serverPricing)}

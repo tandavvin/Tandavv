@@ -19,6 +19,7 @@ const allowedPermissions = [
     "Create Templates",
     "Edit Templates",
     "Delete Templates",
+    "Manage Template Plans",
 
     "View Products",
     "Create Products",
@@ -50,6 +51,7 @@ const permissionDependencies = {
     "Create Templates": "View Templates",
     "Edit Templates": "View Templates",
     "Delete Templates": "View Templates",
+    "Manage Template Plans": "View Templates",
 
     "Create Products": "View Products",
     "Edit Products": "View Products",

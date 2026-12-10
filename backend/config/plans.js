@@ -41,6 +41,35 @@ const setPlanOverrides = (docs = []) => {
             ...(Number.isFinite(doc.yearlyDurationDays)
                 ? { yearlyDurationDays: doc.yearlyDurationDays }
                 : {}),
+            ...(typeof doc.allowPaidTemplates === "boolean"
+                ? { allowPaidTemplates: doc.allowPaidTemplates }
+                : {}),
+            ...(doc.templateLicenseType
+                ? { templateLicenseType: doc.templateLicenseType }
+                : {}),
+            ...(doc.maxFreeTemplates === null || Number.isFinite(doc.maxFreeTemplates)
+                ? { maxFreeTemplates: doc.maxFreeTemplates }
+                : {}),
+            ...(Number.isFinite(doc.maxStores)
+                ? { maxStores: doc.maxStores }
+                : {}),
+            ...(doc.maxProducts === null || Number.isFinite(doc.maxProducts)
+                ? { maxProducts: doc.maxProducts }
+                : {}),
+            ...(Number.isFinite(doc.gstRatePercent)
+                ? { gstRatePercent: doc.gstRatePercent }
+                : {}),
+            ...(doc.gstMode ? { gstMode: doc.gstMode } : {}),
+            ...(typeof doc.allowSeo === "boolean"
+                ? { allowSeo: doc.allowSeo }
+                : {}),
+            ...(doc.seoLevel ? { seoLevel: doc.seoLevel } : {}),
+            ...(typeof doc.allowSubdomain === "boolean"
+                ? { allowSubdomain: doc.allowSubdomain }
+                : {}),
+            ...(typeof doc.allowCustomDomain === "boolean"
+                ? { allowCustomDomain: doc.allowCustomDomain }
+                : {}),
             updatedAt: doc.updatedAt || null,
         };
     }
@@ -76,6 +105,12 @@ const getPlansCatalog = () => {
             allowSubdomain: false,
             allowTeamManagement: false,
             allowPaidTemplates: false,
+            templateLicenseType: "free_only",
+            maxFreeTemplates: 1,
+            gstRatePercent: 0,
+            gstMode: "inclusive",
+            allowSeo: true,
+            seoLevel: "basic",
             features: [
                 "1 storefront",
                 "Free website templates",
@@ -99,6 +134,12 @@ const getPlansCatalog = () => {
             allowSubdomain: true,
             allowTeamManagement: false,
             allowPaidTemplates: true,
+            templateLicenseType: "single_site",
+            maxFreeTemplates: null,
+            gstRatePercent: 0,
+            gstMode: "inclusive",
+            allowSeo: true,
+            seoLevel: "advanced",
             features: [
                 "Premium website templates",
                 "TANDAVV subdomain support",
@@ -122,6 +163,12 @@ const getPlansCatalog = () => {
             allowSubdomain: true,
             allowTeamManagement: true,
             allowPaidTemplates: true,
+            templateLicenseType: "multi_site",
+            maxFreeTemplates: null,
+            gstRatePercent: 0,
+            gstMode: "inclusive",
+            allowSeo: true,
+            seoLevel: "advanced",
             features: [
                 "Everything in Pro",
                 "Up to 3 storefronts",
@@ -184,6 +231,19 @@ const getPlanPricing = (planId = "starter", billingCycle = "monthly") => {
         durationDays,
         isLifetime: durationDays === 0,
         maxStores: plan.maxStores,
+        maxProducts: plan.maxProducts,
+        allowPaidTemplates: Boolean(plan.allowPaidTemplates),
+        templateLicenseType: plan.templateLicenseType || "free_only",
+        maxFreeTemplates:
+            plan.maxFreeTemplates === null || plan.maxFreeTemplates === undefined
+                ? null
+                : Number(plan.maxFreeTemplates),
+        gstRatePercent: Number(plan.gstRatePercent || 0),
+        gstMode: plan.gstMode === "exclusive" ? "exclusive" : "inclusive",
+        allowSeo: plan.allowSeo !== false,
+        seoLevel: plan.seoLevel || "basic",
+        allowSubdomain: Boolean(plan.allowSubdomain),
+        allowCustomDomain: Boolean(plan.allowCustomDomain),
     };
 };
 
@@ -204,6 +264,15 @@ const getPlanEntitlements = (planId = "starter") => {
         allowCustomDomain: Boolean(plan.allowCustomDomain),
         allowTeamManagement: Boolean(plan.allowTeamManagement),
         allowPaidTemplates: Boolean(plan.allowPaidTemplates),
+        templateLicenseType: plan.templateLicenseType || "free_only",
+        maxFreeTemplates:
+            plan.maxFreeTemplates === null || plan.maxFreeTemplates === undefined
+                ? null
+                : Number(plan.maxFreeTemplates),
+        gstRatePercent: Number(plan.gstRatePercent || 0),
+        gstMode: plan.gstMode === "exclusive" ? "exclusive" : "inclusive",
+        allowSeo: plan.allowSeo !== false,
+        seoLevel: plan.seoLevel || "basic",
     };
 };
 

@@ -79,6 +79,12 @@ const getStoreEntitlements = async (storeId, existingStore = null, now = new Dat
         allowCustomDomain: planCapabilities.allowCustomDomain,
         allowTeamManagement: planCapabilities.allowTeamManagement,
         allowPaidTemplates: planCapabilities.allowPaidTemplates,
+        templateLicenseType: planCapabilities.templateLicenseType,
+        maxFreeTemplates: planCapabilities.maxFreeTemplates,
+        gstRatePercent: planCapabilities.gstRatePercent,
+        gstMode: planCapabilities.gstMode,
+        allowSeo: planCapabilities.allowSeo,
+        seoLevel: planCapabilities.seoLevel,
     };
 };
 

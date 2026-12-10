@@ -6,7 +6,7 @@ const Template = require("../models/Template");
 const TemplatePurchase = require("../models/TemplatePurchase");
 const Payment = require("../models/Payment");
 const Subscription = require("../models/Subscription");
-const { getPlanPricing } = require("../config/plans");
+const { getPlanPricing, getPlanEntitlements } = require("../config/plans");
 const { buildStoreUpdate } = require("../utils/sanitize");
 const { AppError } = require("../utils/AppError");
 const templateService = require("./templateService");
@@ -83,7 +83,23 @@ const calculateCheckoutSummary = async (
 
     const templateAmountPaise = template.isFree ? 0 : Number(template.price || 0);
     const planAmountPaise = planInfo.pricePaise;
-    const totalAmountPaise = templateAmountPaise + planAmountPaise;
+    const subtotalPaise = templateAmountPaise + planAmountPaise;
+    const gstRatePercent = Number(planInfo.gstRatePercent || 0);
+    const gstMode = planInfo.gstMode === "exclusive" ? "exclusive" : "inclusive";
+
+    let gstAmountPaise = 0;
+    let totalAmountPaise = subtotalPaise;
+
+    if (subtotalPaise > 0 && gstRatePercent > 0) {
+        if (gstMode === "exclusive") {
+            gstAmountPaise = Math.round((subtotalPaise * gstRatePercent) / 100);
+            totalAmountPaise = subtotalPaise + gstAmountPaise;
+        } else {
+            const taxable = Math.round(subtotalPaise / (1 + gstRatePercent / 100));
+            gstAmountPaise = subtotalPaise - taxable;
+            totalAmountPaise = subtotalPaise;
+        }
+    }
 
     const cleanStoreName =
         typeof storeName === "string" && storeName.trim()
@@ -99,6 +115,10 @@ const calculateCheckoutSummary = async (
             currency: "INR",
             templateAmountPaise,
             planAmountPaise,
+            subtotalPaise,
+            gstRatePercent,
+            gstMode,
+            gstAmountPaise,
             totalAmountPaise,
             isFree: totalAmountPaise === 0,
             plan: planInfo.planId,
@@ -170,16 +190,17 @@ const applyTemplateToStore = async ({
  * Check whether the user has already claimed their 1 free Starter template allowance.
  */
 const getFreeTemplateUsage = async (userId) => {
-    const existingFreePurchase = await TemplatePurchase.findOne({
+    const existingFreePurchases = await TemplatePurchase.find({
         userId,
         status: "completed",
         totalAmount: 0,
-    }).select("templateSlug");
+    }).select("templateSlug storeId");
 
-    if (existingFreePurchase) {
+    if (existingFreePurchases.length > 0) {
         return {
             used: true,
-            templateSlug: existingFreePurchase.templateSlug || null,
+            usedCount: existingFreePurchases.length,
+            templateSlug: existingFreePurchases[0].templateSlug || null,
         };
     }
 
@@ -201,31 +222,42 @@ const getFreeTemplateUsage = async (userId) => {
                 .map((p) => String(p.storeId))
         );
 
-        const freeStarterStore = starterStores.find(
+        const freeStarterStores = starterStores.filter(
             (store) => !paidStoreIds.has(String(store._id))
         );
 
-        if (freeStarterStore) {
+        if (freeStarterStores.length > 0) {
             return {
                 used: true,
-                templateSlug: freeStarterStore.templateId || null,
+                usedCount: freeStarterStores.length,
+                templateSlug: freeStarterStores[0].templateId || null,
             };
         }
     }
 
-    return { used: false, templateSlug: null };
+    return { used: false, usedCount: 0, templateSlug: null };
 };
 
 /**
- * Enforce that each account can activate at most one free template on the free Starter plan.
+ * Enforce that each account respects the Starter plan's configurable free template limit.
  */
 const assertFreeTemplateAllowance = async (userId) => {
+    const starterCaps = getPlanEntitlements("starter");
+    const limit = starterCaps.maxFreeTemplates;
+
+    // null means unlimited free templates configured by admin
+    if (limit === null || limit === undefined) {
+        return;
+    }
+
     const usage = await getFreeTemplateUsage(userId);
 
-    if (usage.used) {
+    if (usage.usedCount >= limit) {
         throw new AppError(
             403,
-            "You have already used your 1 free template on the Starter plan. Choose Pro Storefront or Business Growth to add more templates.",
+            limit === 0
+                ? "Free templates on the Starter plan are currently disabled. Choose Pro Storefront or Business Growth to continue."
+                : `You have already used your ${limit} free template${limit === 1 ? "" : "s"} on the Starter plan. Choose Pro Storefront or Business Growth to add more templates.`,
             { code: "FREE_TEMPLATE_LIMIT_REACHED" }
         );
     }
@@ -393,6 +425,14 @@ const initiateCheckout = async (userId, payload = {}) => {
         pricing,
     } = await calculateCheckoutSummary(userId, payload);
 
+    if (!planInfo.allowPaidTemplates && !template.isFree && Number(template.price || 0) > 0) {
+        throw new AppError(
+            403,
+            `The ${planInfo.planName} plan does not include paid template licenses. Select a plan with Paid Template License enabled.`,
+            { code: "PAID_TEMPLATE_NOT_INCLUDED" }
+        );
+    }
+
     if (pricing.totalAmountPaise === 0) {
         await assertFreeTemplateAllowance(userId);
 
@@ -431,6 +471,8 @@ const initiateCheckout = async (userId, payload = {}) => {
             templateSlug: template.slug,
             plan: planInfo.planId,
             billingCycle: planInfo.billingCycle,
+            gstRatePercent: pricing.gstRatePercent,
+            gstMode: pricing.gstMode,
             storeId: targetStore ? String(targetStore._id) : null,
             storeName: cleanStoreName,
         },

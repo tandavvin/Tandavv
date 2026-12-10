@@ -11,6 +11,7 @@ const PLAN_LABELS = {
 
 export default function DomainSettings() {
   const [store, setStore] = useState(null);
+  const [entitlements, setEntitlements] = useState(null);
   const [domains, setDomains] = useState([]);
 
   const [domainType, setDomainType] = useState("subdomain");
@@ -29,13 +30,17 @@ export default function DomainSettings() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  const plan = String(store?.plan || "starter").toLowerCase();
+  const plan = String(
+    entitlements?.effectivePlan || store?.plan || "starter"
+  ).toLowerCase();
 
-  const canRegisterSubdomain =
-    plan === "pro" || plan === "business_growth";
+  const canRegisterSubdomain = entitlements
+    ? Boolean(entitlements.allowSubdomain)
+    : plan === "pro" || plan === "business_growth";
 
-  const canRegisterCustomDomain =
-    plan === "business_growth";
+  const canRegisterCustomDomain = entitlements
+    ? Boolean(entitlements.allowCustomDomain)
+    : plan === "business_growth";
 
   // --------------------------------------------------
   // LOAD STORE AND DOMAINS
@@ -59,11 +64,32 @@ export default function DomainSettings() {
         storeId: currentStore._id,
       });
 
-      const domainRes = await apiFetch(
-        `/domains?${params.toString()}`
-      );
+      const [domainRes, entRes] = await Promise.all([
+        apiFetch(`/domains?${params.toString()}`),
+        apiFetch(
+          `/subscriptions/store/${encodeURIComponent(currentStore._id)}/entitlements`
+        ).catch(() => null),
+      ]);
 
+      const nextEnt = entRes?.data || null;
       setDomains(domainRes.data?.domains || []);
+      setEntitlements(nextEnt);
+
+      const subAllowed = nextEnt
+        ? Boolean(nextEnt.allowSubdomain)
+        : ["pro", "business_growth"].includes(String(currentStore.plan || "").toLowerCase());
+      const customAllowed = nextEnt
+        ? Boolean(nextEnt.allowCustomDomain)
+        : String(currentStore.plan || "").toLowerCase() === "business_growth";
+
+      const resolvedType =
+        !subAllowed && customAllowed ? "custom" : domainType;
+      if (resolvedType !== domainType) {
+        setDomainType(resolvedType);
+      }
+      if (resolvedType === "subdomain" && !domain) {
+        setDomain(currentStore.slug ? `${currentStore.slug}.tandavv.in` : "");
+      }
     } catch (err) {
       setError(err.message || "Unable to load domain settings.");
     } finally {
@@ -72,28 +98,80 @@ export default function DomainSettings() {
   };
 
   useEffect(() => {
-    loadDomains();
+    let active = true;
+
+    apiFetch("/config")
+      .then(async (storeRes) => {
+        if (!active) return;
+        const currentStore = storeRes.data;
+
+        if (!currentStore?._id) {
+          throw new Error("No active storefront found.");
+        }
+
+        setStore(currentStore);
+
+        const params = new URLSearchParams({
+          storeId: currentStore._id,
+        });
+
+        const [domainRes, entRes] = await Promise.all([
+          apiFetch(`/domains?${params.toString()}`),
+          apiFetch(
+            `/subscriptions/store/${encodeURIComponent(currentStore._id)}/entitlements`
+          ).catch(() => null),
+        ]);
+
+        if (!active) return;
+
+        const nextEnt = entRes?.data || null;
+        setDomains(domainRes.data?.domains || []);
+        setEntitlements(nextEnt);
+
+        const subAllowed = nextEnt
+          ? Boolean(nextEnt.allowSubdomain)
+          : ["pro", "business_growth"].includes(String(currentStore.plan || "").toLowerCase());
+        const customAllowed = nextEnt
+          ? Boolean(nextEnt.allowCustomDomain)
+          : String(currentStore.plan || "").toLowerCase() === "business_growth";
+
+        if (!subAllowed && customAllowed) {
+          setDomainType("custom");
+          setDomain("");
+        } else {
+          setDomain(currentStore.slug ? `${currentStore.slug}.tandavv.in` : "");
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(err.message || "Unable to load domain settings.");
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   // --------------------------------------------------
   // HANDLE DOMAIN TYPE
   // --------------------------------------------------
 
-  useEffect(() => {
-    if (!store) return;
-
-    if (domainType === "subdomain") {
-      setDomain(
-        store.slug ? `${store.slug}.tandavv.in` : ""
-      );
+  const handleDomainTypeChange = (nextType) => {
+    setDomainType(nextType);
+    if (nextType === "subdomain") {
+      setDomain(store?.slug ? `${store.slug}.tandavv.in` : "");
     } else {
       setDomain("");
     }
-
     setAvailability(null);
     setError("");
     setSuccess("");
-  }, [domainType, store]);
+  };
 
   // --------------------------------------------------
   // CHECK DOMAIN AVAILABILITY
@@ -417,18 +495,17 @@ export default function DomainSettings() {
         </div>
       )}
 
-      {/* STARTER PLAN INFORMATION */}
+      {/* UPGRADE INFORMATION */}
 
-      {plan === "starter" && (
+      {!canRegisterSubdomain && !canRegisterCustomDomain && (
         <div className="rounded-xl border border-orange-200 bg-orange-50 p-5">
           <h2 className="font-semibold text-gray-900">
             Upgrade to connect a domain
           </h2>
 
           <p className="mt-2 text-sm text-gray-600">
-            Your Starter plan includes the TANDAVV storefront path.
-            Upgrade to Pro to connect a TANDAVV subdomain, or Business
-            Growth to connect your own custom domain.
+            Your current plan includes the TANDAVV storefront path.
+            Upgrade to a plan with TANDAVV subdomain or custom domain support to connect a domain.
           </p>
         </div>
       )}
@@ -449,22 +526,24 @@ export default function DomainSettings() {
           {/* DOMAIN TYPE */}
 
           <div className="mt-5 flex flex-wrap gap-3">
-            <button
-              type="button"
-              onClick={() => setDomainType("subdomain")}
-              className={`rounded-lg border px-4 py-2 text-sm font-medium ${
-                domainType === "subdomain"
-                  ? "border-orange-600 bg-orange-50 text-orange-700"
-                  : "border-gray-200 text-gray-600 hover:bg-gray-50"
-              }`}
-            >
-              TANDAVV Subdomain
-            </button>
+            {canRegisterSubdomain && (
+              <button
+                type="button"
+                onClick={() => handleDomainTypeChange("subdomain")}
+                className={`rounded-lg border px-4 py-2 text-sm font-medium ${
+                  domainType === "subdomain"
+                    ? "border-orange-600 bg-orange-50 text-orange-700"
+                    : "border-gray-200 text-gray-600 hover:bg-gray-50"
+                }`}
+              >
+                TANDAVV Subdomain
+              </button>
+            )}
 
             {canRegisterCustomDomain && (
               <button
                 type="button"
-                onClick={() => setDomainType("custom")}
+                onClick={() => handleDomainTypeChange("custom")}
                 className={`rounded-lg border px-4 py-2 text-sm font-medium ${
                   domainType === "custom"
                     ? "border-orange-600 bg-orange-50 text-orange-700"

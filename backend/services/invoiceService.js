@@ -199,9 +199,22 @@ const createInvoiceForCapturedPayment = async ({
     const savedAddressString = formatBillingAddressSnapshot(savedBilling.billingAddress);
 
     const invoiceCfg = getInvoiceConfig();
+    const metaRate = Number(payment.metadata?.gstRatePercent);
+    const planCfgRate = Number(
+        subscription?.plan
+            ? getPlansCatalog()[String(subscription.plan).toLowerCase()]?.gstRatePercent || 0
+            : 0
+    );
+    const taxRatePercent =
+        Number.isFinite(metaRate) && metaRate > 0
+            ? metaRate
+            : planCfgRate > 0
+            ? planCfgRate
+            : invoiceCfg.taxRatePercent;
+
     const issuedAt = payment.verifiedAt ? new Date(payment.verifiedAt) : new Date();
     const tax = calculateTaxBreakdown(payment.amount, {
-        taxRatePercent: invoiceCfg.taxRatePercent,
+        taxRatePercent,
         taxType: invoiceCfg.taxType,
     });
 

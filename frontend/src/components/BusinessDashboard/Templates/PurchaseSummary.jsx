@@ -10,6 +10,9 @@ export default function PurchaseSummary({
     billingCycle,
     templateAmountPaise,
     planAmountPaise,
+    gstRatePercent = 0,
+    gstMode = "inclusive",
+    gstAmountPaise = 0,
     totalAmountPaise,
     targetStoreLabel,
     serverVerified = false,
@@ -84,6 +87,19 @@ export default function PurchaseSummary({
                         {formatPaiseToINR(planAmountPaise, { isFree: isFreePlan })}
                     </span>
                 </div>
+
+                {Number(gstRatePercent || 0) > 0 && Number(gstAmountPaise || 0) > 0 && (
+                    <div className="flex items-center justify-between text-gray-600">
+                        <span>
+                            GST ({Number(gstRatePercent)}%{" "}
+                            {gstMode === "exclusive" ? "Added" : "Included"})
+                        </span>
+                        <span className="font-semibold text-gray-900">
+                            {gstMode === "exclusive" ? "+" : ""}
+                            {formatPaiseToINR(gstAmountPaise)}
+                        </span>
+                    </div>
+                )}
 
                 <div className="flex items-center justify-between border-t border-gray-200 pt-3 text-base font-bold text-gray-900">
                     <span>Total Payable</span>

@@ -401,6 +401,110 @@ const updatePlanConfig = async (planId, payload = {}, adminUserId = null) => {
             ? payload.name.trim().slice(0, 80)
             : currentPlan.name;
 
+    const allowPaidTemplates =
+        payload.allowPaidTemplates !== undefined
+            ? Boolean(payload.allowPaidTemplates)
+            : Boolean(currentPlan.allowPaidTemplates);
+
+    const VALID_LICENSE_TYPES = ["free_only", "single_site", "multi_site"];
+    const templateLicenseType =
+        payload.templateLicenseType !== undefined
+            ? String(payload.templateLicenseType).trim().toLowerCase()
+            : currentPlan.templateLicenseType || "free_only";
+
+    if (!VALID_LICENSE_TYPES.includes(templateLicenseType)) {
+        throw new AppError(
+            400,
+            "templateLicenseType must be free_only, single_site, or multi_site."
+        );
+    }
+
+    let maxFreeTemplates = currentPlan.maxFreeTemplates ?? null;
+    if (payload.maxFreeTemplates !== undefined) {
+        if (payload.maxFreeTemplates === null || payload.maxFreeTemplates === "") {
+            maxFreeTemplates = null;
+        } else {
+            const parsedMaxFree = Number(payload.maxFreeTemplates);
+            if (!Number.isInteger(parsedMaxFree) || parsedMaxFree < 0 || parsedMaxFree > 100) {
+                throw new AppError(
+                    400,
+                    "maxFreeTemplates must be null (Unlimited) or an integer between 0 and 100."
+                );
+            }
+            maxFreeTemplates = parsedMaxFree;
+        }
+    }
+
+    const maxStores =
+        payload.maxStores !== undefined ? Number(payload.maxStores) : Number(currentPlan.maxStores || 1);
+    if (!Number.isInteger(maxStores) || maxStores < 1 || maxStores > 100) {
+        throw new AppError(400, "maxStores must be an integer between 1 and 100.");
+    }
+
+    let maxProducts = currentPlan.maxProducts ?? null;
+    if (payload.maxProducts !== undefined) {
+        if (payload.maxProducts === null || payload.maxProducts === "") {
+            maxProducts = null;
+        } else {
+            const parsedProducts = Number(payload.maxProducts);
+            if (!Number.isInteger(parsedProducts) || parsedProducts < 1 || parsedProducts > 100000) {
+                throw new AppError(
+                    400,
+                    "maxProducts must be null (Unlimited) or an integer between 1 and 100000."
+                );
+            }
+            maxProducts = parsedProducts;
+        }
+    }
+
+    const gstRatePercent =
+        payload.gstRatePercent !== undefined
+            ? Math.round(Number(payload.gstRatePercent) * 100) / 100
+            : Number(currentPlan.gstRatePercent || 0);
+    if (!Number.isFinite(gstRatePercent) || gstRatePercent < 0 || gstRatePercent > 100) {
+        throw new AppError(400, "gstRatePercent must be a number between 0 and 100.");
+    }
+
+    const gstMode =
+        payload.gstMode !== undefined
+            ? String(payload.gstMode).trim().toLowerCase()
+            : currentPlan.gstMode || "inclusive";
+    if (!["inclusive", "exclusive"].includes(gstMode)) {
+        throw new AppError(400, "gstMode must be inclusive or exclusive.");
+    }
+
+    const VALID_SEO_LEVELS = ["none", "basic", "advanced"];
+    let seoLevel =
+        payload.seoLevel !== undefined
+            ? String(payload.seoLevel).trim().toLowerCase()
+            : currentPlan.seoLevel || "basic";
+    if (!VALID_SEO_LEVELS.includes(seoLevel)) {
+        throw new AppError(400, "seoLevel must be none, basic, or advanced.");
+    }
+
+    let allowSeo =
+        payload.allowSeo !== undefined
+            ? Boolean(payload.allowSeo)
+            : currentPlan.allowSeo !== false;
+
+    if (payload.allowSeo === false) {
+        seoLevel = "none";
+    } else if (payload.seoLevel === "none") {
+        allowSeo = false;
+    } else if (payload.allowSeo === true && seoLevel === "none") {
+        seoLevel = "basic";
+    }
+
+    const allowSubdomain =
+        payload.allowSubdomain !== undefined
+            ? Boolean(payload.allowSubdomain)
+            : Boolean(currentPlan.allowSubdomain);
+
+    const allowCustomDomain =
+        payload.allowCustomDomain !== undefined
+            ? Boolean(payload.allowCustomDomain)
+            : Boolean(currentPlan.allowCustomDomain);
+
     await PlanConfig.findOneAndUpdate(
         { planId: normalizedPlanId },
         {
@@ -411,6 +515,17 @@ const updatePlanConfig = async (planId, payload = {}, adminUserId = null) => {
                 yearlyPricePaise,
                 monthlyDurationDays,
                 yearlyDurationDays,
+                allowPaidTemplates,
+                templateLicenseType,
+                maxFreeTemplates,
+                maxStores,
+                maxProducts,
+                gstRatePercent,
+                gstMode,
+                allowSeo,
+                seoLevel,
+                allowSubdomain,
+                allowCustomDomain,
                 ...(adminUserId ? { updatedBy: adminUserId } : {}),
             },
         },

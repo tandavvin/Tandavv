@@ -36,6 +36,31 @@ const formatPlanExpiryLabel = (days) => {
     return `${parsed} day${parsed === 1 ? "" : "s"}`;
 };
 
+const LICENSE_TYPE_LABELS = {
+    free_only: "Free Templates Only",
+    single_site: "Single Storefront License",
+    multi_site: "Multi-Storefront License",
+};
+
+const SEO_LEVEL_LABELS = {
+    none: "Disabled",
+    basic: "Basic Meta SEO",
+    advanced: "Advanced SEO & Meta",
+};
+
+const formatDomainSummary = (plan) => {
+    if (plan?.allowCustomDomain && plan?.allowSubdomain) {
+        return "Subdomain + Custom Domain";
+    }
+    if (plan?.allowCustomDomain) {
+        return "Custom Domain";
+    }
+    if (plan?.allowSubdomain) {
+        return "TANDAVV Subdomain";
+    }
+    return "/s/:slug Only";
+};
+
 const EMPTY_FORM = {
     name: "",
     slug: "",
@@ -81,6 +106,8 @@ export default function AdminTemplates() {
         isSuperAdmin || permissions.includes("Edit Templates");
     const canDeleteTemplates =
         isSuperAdmin || permissions.includes("Delete Templates");
+    const canManagePlans =
+        isSuperAdmin || permissions.includes("Manage Template Plans");
 
     const [templates, setTemplates] = useState([]);
     const [categories, setCategories] = useState([]);
@@ -125,6 +152,17 @@ export default function AdminTemplates() {
         yearlyPriceRupees: "0",
         monthlyDurationDays: "0",
         yearlyDurationDays: "0",
+        allowPaidTemplates: false,
+        templateLicenseType: "free_only",
+        maxFreeTemplates: "1",
+        maxStores: "1",
+        maxProducts: "",
+        gstRatePercent: "0",
+        gstMode: "inclusive",
+        allowSeo: true,
+        seoLevel: "basic",
+        allowSubdomain: false,
+        allowCustomDomain: false,
     });
     const [savingPlan, setSavingPlan] = useState(false);
 
@@ -327,7 +365,7 @@ export default function AdminTemplates() {
     };
 
     const openEditPlanModal = (plan) => {
-        if (!isSuperAdmin || !plan) return;
+        if (!canManagePlans || !plan) return;
         setError("");
         setActionMessage("");
         setEditingPlan(plan);
@@ -341,17 +379,44 @@ export default function AdminTemplates() {
             ),
             monthlyDurationDays: String(Number(plan.monthlyDurationDays ?? 0)),
             yearlyDurationDays: String(Number(plan.yearlyDurationDays ?? 0)),
+            allowPaidTemplates: Boolean(plan.allowPaidTemplates),
+            templateLicenseType: plan.templateLicenseType || "free_only",
+            maxFreeTemplates:
+                plan.maxFreeTemplates === null || plan.maxFreeTemplates === undefined
+                    ? ""
+                    : String(plan.maxFreeTemplates),
+            maxStores: String(Number(plan.maxStores || 1)),
+            maxProducts:
+                plan.maxProducts === null || plan.maxProducts === undefined
+                    ? ""
+                    : String(plan.maxProducts),
+            gstRatePercent: String(Number(plan.gstRatePercent ?? 0)),
+            gstMode: plan.gstMode === "exclusive" ? "exclusive" : "inclusive",
+            allowSeo: plan.allowSeo !== false,
+            seoLevel: plan.seoLevel || (plan.allowSeo === false ? "none" : "basic"),
+            allowSubdomain: Boolean(plan.allowSubdomain),
+            allowCustomDomain: Boolean(plan.allowCustomDomain),
         });
     };
 
     const handleSavePlan = async (e) => {
         e.preventDefault();
-        if (!isSuperAdmin || !editingPlan || savingPlan) return;
+        if (!canManagePlans || !editingPlan || savingPlan) return;
 
         const monthlyPriceRupees = Number(planForm.monthlyPriceRupees);
         const yearlyPriceRupees = Number(planForm.yearlyPriceRupees);
         const monthlyDurationDays = Number.parseInt(planForm.monthlyDurationDays, 10);
         const yearlyDurationDays = Number.parseInt(planForm.yearlyDurationDays, 10);
+        const maxStores = Number.parseInt(planForm.maxStores, 10);
+        const maxProducts =
+            String(planForm.maxProducts).trim() === ""
+                ? null
+                : Number.parseInt(planForm.maxProducts, 10);
+        const maxFreeTemplates =
+            String(planForm.maxFreeTemplates).trim() === ""
+                ? null
+                : Number.parseInt(planForm.maxFreeTemplates, 10);
+        const gstRatePercent = Number(planForm.gstRatePercent);
 
         if (
             !Number.isFinite(monthlyPriceRupees) ||
@@ -375,6 +440,32 @@ export default function AdminTemplates() {
             return;
         }
 
+        if (!Number.isInteger(maxStores) || maxStores < 1 || maxStores > 100) {
+            setError("Storefronts limit must be a whole number between 1 and 100.");
+            return;
+        }
+
+        if (
+            maxProducts !== null &&
+            (!Number.isInteger(maxProducts) || maxProducts < 1 || maxProducts > 100000)
+        ) {
+            setError("Max products must be blank (Unlimited) or a whole number from 1 to 100000.");
+            return;
+        }
+
+        if (
+            maxFreeTemplates !== null &&
+            (!Number.isInteger(maxFreeTemplates) || maxFreeTemplates < 0 || maxFreeTemplates > 100)
+        ) {
+            setError("Free templates allowance must be blank (Unlimited) or a whole number from 0 to 100.");
+            return;
+        }
+
+        if (!Number.isFinite(gstRatePercent) || gstRatePercent < 0 || gstRatePercent > 100) {
+            setError("GST rate must be between 0% and 100%.");
+            return;
+        }
+
         try {
             setSavingPlan(true);
             setError("");
@@ -388,6 +479,17 @@ export default function AdminTemplates() {
                     yearlyPricePaise: Math.round(yearlyPriceRupees * 100),
                     monthlyDurationDays,
                     yearlyDurationDays,
+                    allowPaidTemplates: Boolean(planForm.allowPaidTemplates),
+                    templateLicenseType: planForm.templateLicenseType,
+                    maxFreeTemplates,
+                    maxStores,
+                    maxProducts,
+                    gstRatePercent: Math.round(gstRatePercent * 100) / 100,
+                    gstMode: planForm.gstMode,
+                    allowSeo: Boolean(planForm.allowSeo) && planForm.seoLevel !== "none",
+                    seoLevel: planForm.allowSeo ? planForm.seoLevel : "none",
+                    allowSubdomain: Boolean(planForm.allowSubdomain),
+                    allowCustomDomain: Boolean(planForm.allowCustomDomain),
                 },
             });
 
@@ -400,7 +502,7 @@ export default function AdminTemplates() {
             }
 
             setActionMessage(
-                `Updated ${planForm.name.trim() || editingPlan.name} plan pricing and expiry.`
+                `Updated ${planForm.name.trim() || editingPlan.name} plan configuration.`
             );
             setEditingPlan(null);
             triggerReload();
@@ -503,15 +605,15 @@ export default function AdminTemplates() {
                     <div>
                         <h2 className="flex items-center gap-2 text-lg font-bold text-gray-900">
                             <CreditCard size={18} className="text-orange-600" />
-                            Template Plans, Pricing &amp; Expiry
+                            Template Plans, License, StoreFront, GST, SEO &amp; Domains
                         </h2>
                         <p className="mt-1 text-xs text-gray-500">
-                            Configure monthly/yearly INR pricing and plan validity days across all plans (0 days = Lifetime / No Expiry).
+                            Configure INR pricing, validity days (0 = Lifetime), template license, storefront quotas, GST, SEO access, and domain rules.
                         </p>
                     </div>
-                    {!isSuperAdmin && (
+                    {!canManagePlans && (
                         <span className="inline-flex items-center rounded-full border border-gray-200 bg-gray-50 px-3 py-1 text-xs font-medium text-gray-600">
-                            Super Admin only for plan edits
+                            Read-only (Manage Template Plans required)
                         </span>
                     )}
                 </div>
@@ -570,25 +672,56 @@ export default function AdminTemplates() {
                                         </div>
                                     </div>
 
-                                    {Array.isArray(plan.features) && plan.features.length > 0 && (
-                                        <ul className="mt-3 space-y-1 text-xs text-gray-600">
-                                            {plan.features.slice(0, 3).map((feat) => (
-                                                <li key={feat} className="truncate">
-                                                    • {feat}
-                                                </li>
-                                            ))}
-                                        </ul>
-                                    )}
+                                    <dl className="mt-3 space-y-1.5 rounded-lg border border-gray-200 bg-white p-3 text-xs">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <dt className="text-gray-500">Template License</dt>
+                                            <dd className="text-right font-semibold text-gray-900">
+                                                {plan.allowPaidTemplates
+                                                    ? `Paid + Free (${LICENSE_TYPE_LABELS[plan.templateLicenseType] || "Standard"})`
+                                                    : `Free Only${plan.maxFreeTemplates !== null && plan.maxFreeTemplates !== undefined ? ` (${plan.maxFreeTemplates} max)` : " (Unlimited)"}`}
+                                            </dd>
+                                        </div>
+                                        <div className="flex items-center justify-between gap-2">
+                                            <dt className="text-gray-500">StoreFront</dt>
+                                            <dd className="text-right font-semibold text-gray-900">
+                                                {plan.maxStores || 1} store{Number(plan.maxStores || 1) === 1 ? "" : "s"} •{" "}
+                                                {plan.maxProducts === null || plan.maxProducts === undefined
+                                                    ? "Unlimited products"
+                                                    : `${plan.maxProducts} products`}
+                                            </dd>
+                                        </div>
+                                        <div className="flex items-center justify-between gap-2">
+                                            <dt className="text-gray-500">GST</dt>
+                                            <dd className="text-right font-semibold text-gray-900">
+                                                {Number(plan.gstRatePercent || 0)}% (
+                                                {plan.gstMode === "exclusive" ? "Exclusive" : "Inclusive"})
+                                            </dd>
+                                        </div>
+                                        <div className="flex items-center justify-between gap-2">
+                                            <dt className="text-gray-500">SEO</dt>
+                                            <dd className="text-right font-semibold text-gray-900">
+                                                {plan.allowSeo === false
+                                                    ? "Disabled"
+                                                    : SEO_LEVEL_LABELS[plan.seoLevel] || "Basic Meta SEO"}
+                                            </dd>
+                                        </div>
+                                        <div className="flex items-center justify-between gap-2">
+                                            <dt className="text-gray-500">Domain</dt>
+                                            <dd className="text-right font-semibold text-gray-900">
+                                                {formatDomainSummary(plan)}
+                                            </dd>
+                                        </div>
+                                    </dl>
                                 </div>
 
-                                {isSuperAdmin && (
+                                {canManagePlans && (
                                     <button
                                         type="button"
                                         onClick={() => openEditPlanModal(plan)}
                                         className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-orange-200 bg-white px-3 py-2 text-xs font-semibold text-orange-700 transition hover:bg-orange-50"
                                     >
                                         <Pencil size={13} />
-                                        Edit Price &amp; Expiry
+                                        Edit Plan Settings
                                     </button>
                                 )}
                             </div>
@@ -1100,17 +1233,17 @@ export default function AdminTemplates() {
                 </div>
             )}
 
-            {/* Edit Plan Price & Expiry Modal (Super Admin Only) */}
+            {/* Edit Plan Modal (Super Admin & Permitted Sub-Admin) */}
             {editingPlan && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-                    <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
+                    <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
                         <div className="flex items-start justify-between gap-3">
                             <div>
                                 <h3 className="text-lg font-bold text-gray-900">
                                     Edit {editingPlan.name} Plan
                                 </h3>
                                 <p className="mt-0.5 text-xs text-gray-500">
-                                    Changes apply immediately to template pricing cards, checkout, and new subscriptions.
+                                    Changes apply immediately to template pricing, checkout GST, storefront/SEO limits, and domain rules.
                                 </p>
                             </div>
                             <button
@@ -1122,7 +1255,7 @@ export default function AdminTemplates() {
                             </button>
                         </div>
 
-                        <form onSubmit={handleSavePlan} className="mt-5 space-y-4">
+                        <form onSubmit={handleSavePlan} className="mt-5 space-y-5">
                             <div>
                                 <label className="block text-xs font-semibold text-gray-700">
                                     Plan Display Name
@@ -1181,9 +1314,7 @@ export default function AdminTemplates() {
                                         className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-500"
                                     />
                                 </div>
-                            </div>
 
-                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                                 <div>
                                     <label className="block text-xs font-semibold text-gray-700">
                                         Monthly Expiry (Days)
@@ -1227,8 +1358,250 @@ export default function AdminTemplates() {
                                 </div>
                             </div>
 
+                            {/* Template License */}
+                            <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-4 space-y-3">
+                                <h4 className="text-xs font-bold uppercase tracking-wide text-gray-700">
+                                    Template License
+                                </h4>
+                                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                    <div>
+                                        <label className="block text-xs font-semibold text-gray-700">
+                                            License Scope
+                                        </label>
+                                        <select
+                                            value={planForm.templateLicenseType}
+                                            onChange={(e) =>
+                                                setPlanForm((prev) => ({
+                                                    ...prev,
+                                                    templateLicenseType: e.target.value,
+                                                }))
+                                            }
+                                            className="mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-orange-500"
+                                        >
+                                            <option value="free_only">Free Templates Only</option>
+                                            <option value="single_site">Single Storefront License</option>
+                                            <option value="multi_site">Multi-Storefront License</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs font-semibold text-gray-700">
+                                            Free Template Limit (blank = Unlimited)
+                                        </label>
+                                        <input
+                                            type="number"
+                                            min="0"
+                                            max="100"
+                                            step="1"
+                                            placeholder="Unlimited"
+                                            value={planForm.maxFreeTemplates}
+                                            onChange={(e) =>
+                                                setPlanForm((prev) => ({
+                                                    ...prev,
+                                                    maxFreeTemplates: e.target.value,
+                                                }))
+                                            }
+                                            className="mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-orange-500"
+                                        />
+                                    </div>
+                                </div>
+                                <label className="inline-flex items-center gap-2 text-xs font-medium text-gray-700">
+                                    <input
+                                        type="checkbox"
+                                        checked={Boolean(planForm.allowPaidTemplates)}
+                                        onChange={(e) =>
+                                            setPlanForm((prev) => ({
+                                                ...prev,
+                                                allowPaidTemplates: e.target.checked,
+                                            }))
+                                        }
+                                        className="rounded border-gray-300 text-orange-600 focus:ring-orange-500"
+                                    />
+                                    Allow licensing Paid / Premium Templates on this plan
+                                </label>
+                            </div>
+
+                            {/* StoreFront & GST */}
+                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-4 space-y-3">
+                                    <h4 className="text-xs font-bold uppercase tracking-wide text-gray-700">
+                                        StoreFront Limits
+                                    </h4>
+                                    <div>
+                                        <label className="block text-xs font-semibold text-gray-700">
+                                            Max Storefronts
+                                        </label>
+                                        <input
+                                            type="number"
+                                            min="1"
+                                            max="100"
+                                            step="1"
+                                            required
+                                            value={planForm.maxStores}
+                                            onChange={(e) =>
+                                                setPlanForm((prev) => ({
+                                                    ...prev,
+                                                    maxStores: e.target.value,
+                                                }))
+                                            }
+                                            className="mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-orange-500"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs font-semibold text-gray-700">
+                                            Max Products (blank = Unlimited)
+                                        </label>
+                                        <input
+                                            type="number"
+                                            min="1"
+                                            max="100000"
+                                            step="1"
+                                            placeholder="Unlimited"
+                                            value={planForm.maxProducts}
+                                            onChange={(e) =>
+                                                setPlanForm((prev) => ({
+                                                    ...prev,
+                                                    maxProducts: e.target.value,
+                                                }))
+                                            }
+                                            className="mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-orange-500"
+                                        />
+                                    </div>
+                                </div>
+
+                                <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-4 space-y-3">
+                                    <h4 className="text-xs font-bold uppercase tracking-wide text-gray-700">
+                                        GST Settings
+                                    </h4>
+                                    <div>
+                                        <label className="block text-xs font-semibold text-gray-700">
+                                            GST Rate (%)
+                                        </label>
+                                        <input
+                                            type="number"
+                                            min="0"
+                                            max="100"
+                                            step="0.01"
+                                            required
+                                            value={planForm.gstRatePercent}
+                                            onChange={(e) =>
+                                                setPlanForm((prev) => ({
+                                                    ...prev,
+                                                    gstRatePercent: e.target.value,
+                                                }))
+                                            }
+                                            className="mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-orange-500"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs font-semibold text-gray-700">
+                                            GST Calculation Mode
+                                        </label>
+                                        <select
+                                            value={planForm.gstMode}
+                                            onChange={(e) =>
+                                                setPlanForm((prev) => ({
+                                                    ...prev,
+                                                    gstMode: e.target.value,
+                                                }))
+                                            }
+                                            className="mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-orange-500"
+                                        >
+                                            <option value="inclusive">Inclusive in plan price</option>
+                                            <option value="exclusive">Exclusive (added at checkout)</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* SEO & Domain */}
+                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-4 space-y-3">
+                                    <h4 className="text-xs font-bold uppercase tracking-wide text-gray-700">
+                                        SEO Access
+                                    </h4>
+                                    <label className="inline-flex items-center gap-2 text-xs font-medium text-gray-700">
+                                        <input
+                                            type="checkbox"
+                                            checked={Boolean(planForm.allowSeo)}
+                                            onChange={(e) => {
+                                                const checked = e.target.checked;
+                                                setPlanForm((prev) => ({
+                                                    ...prev,
+                                                    allowSeo: checked,
+                                                    seoLevel: !checked
+                                                        ? "none"
+                                                        : prev.seoLevel === "none"
+                                                        ? "basic"
+                                                        : prev.seoLevel,
+                                                }));
+                                            }}
+                                            className="rounded border-gray-300 text-orange-600 focus:ring-orange-500"
+                                        />
+                                        Enable Storefront SEO Customization
+                                    </label>
+                                    <div>
+                                        <label className="block text-xs font-semibold text-gray-700">
+                                            SEO Feature Level
+                                        </label>
+                                        <select
+                                            disabled={!planForm.allowSeo}
+                                            value={planForm.seoLevel}
+                                            onChange={(e) =>
+                                                setPlanForm((prev) => ({
+                                                    ...prev,
+                                                    seoLevel: e.target.value,
+                                                    allowSeo: e.target.value !== "none",
+                                                }))
+                                            }
+                                            className="mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-orange-500 disabled:bg-gray-100"
+                                        >
+                                            <option value="none">Disabled</option>
+                                            <option value="basic">Basic Meta SEO</option>
+                                            <option value="advanced">Advanced SEO &amp; Meta</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-4 space-y-3">
+                                    <h4 className="text-xs font-bold uppercase tracking-wide text-gray-700">
+                                        Domain Changes
+                                    </h4>
+                                    <label className="flex items-center gap-2 text-xs font-medium text-gray-700">
+                                        <input
+                                            type="checkbox"
+                                            checked={Boolean(planForm.allowSubdomain)}
+                                            onChange={(e) =>
+                                                setPlanForm((prev) => ({
+                                                    ...prev,
+                                                    allowSubdomain: e.target.checked,
+                                                }))
+                                            }
+                                            className="rounded border-gray-300 text-orange-600 focus:ring-orange-500"
+                                        />
+                                        Allow TANDAVV Subdomain (*.tandavv.in)
+                                    </label>
+                                    <label className="flex items-center gap-2 text-xs font-medium text-gray-700">
+                                        <input
+                                            type="checkbox"
+                                            checked={Boolean(planForm.allowCustomDomain)}
+                                            onChange={(e) =>
+                                                setPlanForm((prev) => ({
+                                                    ...prev,
+                                                    allowCustomDomain: e.target.checked,
+                                                }))
+                                            }
+                                            className="rounded border-gray-300 text-orange-600 focus:ring-orange-500"
+                                        />
+                                        Allow Custom Domain (www.example.com)
+                                    </label>
+                                    <p className="text-[11px] text-gray-500">
+                                        Path URLs (/s/:slug) remain available on all plans.
+                                    </p>
+                                </div>
+                            </div>
+
                             <p className="rounded-xl bg-orange-50 px-3 py-2 text-xs text-orange-800">
-                                Enter <strong>0</strong> for Lifetime / No Expiry, or enter a positive number of days (for example <strong>30</strong> for monthly or <strong>365</strong> for yearly).
+                                Expiry tip: enter <strong>0</strong> days for Lifetime / No Expiry, or e.g. <strong>30</strong> / <strong>365</strong> days.
                             </p>
 
                             <div className="flex justify-end gap-2 pt-2">

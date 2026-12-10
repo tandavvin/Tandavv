@@ -166,31 +166,46 @@ const updateConfig = async (userId, storeId, payload = {}) => {
         throw new AppError(400, "Nothing to update");
     }
 
-    if (Array.isArray(update.products?.items)) {
+    const hasProductUpdate = Array.isArray(update.products?.items);
+    const hasSeoUpdate =
+        isPlainObject(update.seo) && Object.keys(update.seo).length > 0;
+
+    if (hasProductUpdate || hasSeoUpdate) {
         const existingStore = await StoreConfig.findOne({ _id: storeId, userId });
         if (!existingStore) {
             throw new AppError(404, "Store not found or access denied");
         }
 
-        const existingCount = Array.isArray(existingStore.products?.items)
-            ? existingStore.products.items.length
-            : 0;
-        const newCount = update.products.items.length;
         const entitlements = await getStoreEntitlements(
             existingStore._id,
             existingStore
         );
 
-        if (
-            entitlements.maxProducts !== null &&
-            newCount > entitlements.maxProducts &&
-            newCount > existingCount
-        ) {
+        if (hasSeoUpdate && !entitlements.allowSeo) {
             throw new AppError(
                 403,
-                `Your ${entitlements.planName} plan supports up to ${entitlements.maxProducts} products. Upgrade to add more products.`,
-                { code: "PLAN_PRODUCT_LIMIT_REACHED" }
+                `SEO settings are disabled on your ${entitlements.planName} plan.`,
+                { code: "SEO_NOT_INCLUDED" }
             );
+        }
+
+        if (hasProductUpdate) {
+            const existingCount = Array.isArray(existingStore.products?.items)
+                ? existingStore.products.items.length
+                : 0;
+            const newCount = update.products.items.length;
+
+            if (
+                entitlements.maxProducts !== null &&
+                newCount > entitlements.maxProducts &&
+                newCount > existingCount
+            ) {
+                throw new AppError(
+                    403,
+                    `Your ${entitlements.planName} plan supports up to ${entitlements.maxProducts} products. Upgrade to add more products.`,
+                    { code: "PLAN_PRODUCT_LIMIT_REACHED" }
+                );
+            }
         }
     }
 
