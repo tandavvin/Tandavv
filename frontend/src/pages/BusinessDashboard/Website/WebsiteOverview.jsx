@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 
 import { apiFetch } from "../../../utils/api";
+import { resolvePlanStoreUrls } from "../../../utils/storeUrl";
 
 export default function WebsiteOverview() {
   const navigate = useNavigate();
@@ -29,6 +30,7 @@ export default function WebsiteOverview() {
   const [stores, setStores] = useState([]);
   const [store, setStore] = useState(null);
   const [domains, setDomains] = useState([]);
+  const [entitlements, setEntitlements] = useState(null);
   const [loading, setLoading] = useState(true);
   const [domainLoading, setDomainLoading] = useState(false);
   const [settingPrimaryId, setSettingPrimaryId] = useState("");
@@ -62,15 +64,31 @@ export default function WebsiteOverview() {
 
         if (!primaryStore) {
           setDomains([]);
+          setEntitlements(null);
           return;
         }
 
         try {
           setDomainLoading(true);
-          const domainResponse = await apiFetch(
-            `/domains?storeId=${primaryStore._id}`,
-            { signal: controller.signal }
-          );
+          const [domainResponse, entResponse] = await Promise.all([
+            apiFetch(`/domains?storeId=${primaryStore._id}`, {
+              signal: controller.signal,
+            }).catch((domainError) => {
+              if (domainError.name === "AbortError") throw domainError;
+              console.error("Failed to load domains:", domainError);
+              return null;
+            }),
+            apiFetch(
+              `/subscriptions/store/${encodeURIComponent(
+                primaryStore._id
+              )}/entitlements`,
+              { signal: controller.signal }
+            ).catch((entErr) => {
+              if (entErr.name === "AbortError") throw entErr;
+              return null;
+            }),
+          ]);
+
           const domainData = domainResponse?.data;
           const domainList = Array.isArray(domainData)
             ? domainData
@@ -79,12 +97,10 @@ export default function WebsiteOverview() {
             : [];
           if (!controller.signal.aborted) {
             setDomains(domainList);
+            setEntitlements(entResponse?.data || null);
           }
-        } catch (domainError) {
-          if (domainError.name !== "AbortError") {
-            console.error("Failed to load domains:", domainError);
-            setDomains([]);
-          }
+        } catch (err) {
+          if (err.name === "AbortError") throw err;
         } finally {
           if (!controller.signal.aborted) {
             setDomainLoading(false);
@@ -126,15 +142,16 @@ export default function WebsiteOverview() {
   // DERIVED WEBSITE INFORMATION
   // ======================================
 
-  const primaryDomain = domains.find(
-    (domain) => domain.isPrimary && domain.status !== "disabled"
-  );
-
-  const websiteUrl = primaryDomain?.domain
-    ? primaryDomain.domain
-    : store?.slug
-    ? `${store.slug}.tandavv.in`
-    : null;
+  const {
+    plan: effectivePlan,
+    allowSubdomain,
+    allowCustomDomain,
+    eligiblePrimaryDomain,
+    slugUrl,
+    subdomainHost,
+    displayUrl: websiteUrl,
+    liveUrl,
+  } = resolvePlanStoreUrls(store, entitlements, domains);
 
   const pages = Array.isArray(store?.pages) ? store.pages : [];
   const totalPages = pages.length;
@@ -158,7 +175,15 @@ export default function WebsiteOverview() {
       };
     }
 
-    if (!primaryDomain) {
+    if (effectivePlan === "starter") {
+      return {
+        label: "Starter URL (/s/:slug)",
+        color: "bg-blue-50 text-blue-700",
+        icon: Globe,
+      };
+    }
+
+    if (!eligiblePrimaryDomain) {
       return {
         label: store?.slug ? "TANDAVV subdomain" : "Not configured",
         color: "bg-blue-50 text-blue-700",
@@ -166,7 +191,7 @@ export default function WebsiteOverview() {
       };
     }
 
-    if (primaryDomain.status === "disabled") {
+    if (eligiblePrimaryDomain.status === "disabled") {
       return {
         label: "Disconnected",
         color: "bg-red-50 text-red-600",
@@ -175,8 +200,8 @@ export default function WebsiteOverview() {
     }
 
     if (
-      primaryDomain.status === "active" &&
-      primaryDomain.isRoutingReady
+      eligiblePrimaryDomain.status === "active" &&
+      eligiblePrimaryDomain.isRoutingReady
     ) {
       return {
         label: "Connected",
@@ -225,12 +250,8 @@ export default function WebsiteOverview() {
   };
 
   const handleVisitLive = () => {
-    if (store?.slug) {
-      window.open(
-        `/s/${store.slug}`,
-        "_blank",
-        "noopener,noreferrer"
-      );
+    if (liveUrl) {
+      window.open(liveUrl, "_blank", "noopener,noreferrer");
     } else {
       navigate("/dashboard/website/domain");
     }
@@ -541,9 +562,9 @@ export default function WebsiteOverview() {
               Created: {createdAt}
             </span>
 
-            <span className="flex items-center gap-1.5">
+            <span className="flex items-center gap-1.5 capitalize">
               <LayoutDashboard size={14} />
-              Plan: {(store.plan || "starter").replace("_", " ")}
+              Plan: {effectivePlan.replace("_", " ")}
             </span>
           </div>
         </div>
@@ -849,12 +870,43 @@ export default function WebsiteOverview() {
 
           <div>
             <p className="text-xs font-medium text-gray-400">
-              Primary Domain
+              Website URL ({effectivePlan.replace("_", " ")} plan)
             </p>
 
             <p className="mt-1 break-all text-sm font-semibold text-gray-800">
-              {primaryDomain?.domain || websiteUrl || "Not configured"}
+              {websiteUrl || "Not configured"}
             </p>
+          </div>
+
+          <div>
+            <p className="text-xs font-medium text-gray-400">
+              Plan URL Access
+            </p>
+
+            <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px] font-semibold">
+              <span className="rounded-full bg-green-50 px-2.5 py-0.5 text-green-700">
+                /s/:slug Allowed{slugUrl ? ` (${store.slug})` : ""}
+              </span>
+              <span
+                className={`rounded-full px-2.5 py-0.5 ${
+                  allowSubdomain
+                    ? "bg-green-50 text-green-700"
+                    : "bg-red-50 text-red-600"
+                }`}
+              >
+                Subdomain {allowSubdomain ? "Allowed" : "Blocked"}
+                {allowSubdomain && subdomainHost ? ` (${subdomainHost})` : ""}
+              </span>
+              <span
+                className={`rounded-full px-2.5 py-0.5 ${
+                  allowCustomDomain
+                    ? "bg-green-50 px-2.5 py-0.5 text-green-700"
+                    : "bg-red-50 text-red-600"
+                }`}
+              >
+                Custom Domain {allowCustomDomain ? "Allowed" : "Blocked"}
+              </span>
+            </div>
           </div>
 
           <div>

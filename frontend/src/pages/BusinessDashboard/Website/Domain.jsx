@@ -42,7 +42,7 @@ export default function Domain() {
   const handleExport = async () => {
     try {
       const token = localStorage.getItem("token");
-      const response = await fetch(`http://localhost:5000/api/config/export?storeId=${storeId}`, {
+      const response = await fetch(`https://tandavv.onrender.com/api/config/export?storeId=${storeId}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       if (!response.ok) throw new Error("Export failed");

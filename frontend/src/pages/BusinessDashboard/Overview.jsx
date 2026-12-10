@@ -23,6 +23,7 @@ import DashboardChart from "../../components/BusinessDashboard/DashboardChart";
 import RecentActivity from "../../components/BusinessDashboard/RecentActivity";
 import TeamMemberCard from "../../components/BusinessDashboard/TeamMemberCard";
 import { apiFetch } from "../../utils/api";
+import { resolvePlanStoreUrls } from "../../utils/storeUrl";
 
 const orders = [
     { id: "#ORD-1024", customer: "Rahul Sharma", product: "Wireless Headphones", amount: "₹2,499", status: "Completed" },
@@ -61,12 +62,10 @@ function formatDate(date) {
 
 function WebsiteStatus({
     stores,
-    primaryStoreId,
+    primaryStore,
     loading,
     error,
     onRetry,
-    onSetPrimary,
-    settingPrimaryId,
 }) {
     if (loading) {
         return (
@@ -126,150 +125,154 @@ function WebsiteStatus({
         );
     }
 
+    const primaryStoreToRender = primaryStore || stores[0];
+    const isSuspended = primaryStoreToRender.status === "suspended";
+    const isPublished = primaryStoreToRender.published === true;
+    const {
+        plan: effectivePlan,
+        allowSubdomain,
+        allowCustomDomain,
+        displayUrl,
+        liveUrl,
+    } = resolvePlanStoreUrls(primaryStoreToRender);
+
     return (
         <section className="rounded-2xl border border-gray-200 bg-white p-5">
-            <h3 className="font-bold text-gray-900">Website status</h3>
-            <p className="mt-1 text-xs text-gray-500">
-                Your online storefronts
-            </p>
+            <div className="flex items-center justify-between gap-2">
+                <div>
+                    <h3 className="font-bold text-gray-900">Website status</h3>
+                    <p className="mt-1 text-xs text-gray-500">
+                        Your primary website
+                    </p>
+                </div>
+                {stores.length > 1 && (
+                    <Link
+                        to="/dashboard/website"
+                        className="text-xs font-semibold text-[#FF7200] hover:underline"
+                    >
+                        Switch primary ({stores.length})
+                    </Link>
+                )}
+            </div>
 
             <div className="mt-5 space-y-4">
-                {stores.map((store) => {
-                    const isSuspended = store.status === "suspended";
-                    const isPublished = store.published === true;
-                    const isPrimary = String(store._id) === String(primaryStoreId);
-                    const slug = store.slug;
-                    const websiteUrl = slug
-                        ? `${window.location.origin}/s/${slug}`
-                        : null;
+                <div
+                    className={`rounded-xl border p-4 ${
+                        isSuspended
+                            ? "border-red-200 bg-red-50"
+                            : "border-orange-300 bg-orange-50"
+                    }`}
+                >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                                className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+                                    isSuspended
+                                        ? "bg-red-100 text-red-700"
+                                        : isPublished
+                                            ? "bg-green-100 text-green-700"
+                                            : "bg-yellow-100 text-yellow-700"
+                                }`}
+                            >
+                                {isSuspended
+                                    ? "● Suspended"
+                                    : isPublished
+                                        ? "● Published"
+                                        : "● Unpublished"}
+                            </span>
 
-                    return (
-                        <div
-                            key={store._id || store.id || slug}
-                            className={`rounded-xl border p-4 ${
-                                isSuspended
-                                    ? "border-red-200 bg-red-50"
-                                    : isPrimary
-                                        ? "border-orange-300 bg-orange-50"
-                                        : "border-gray-100 bg-gray-50"
-                            }`}
-                        >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                    <span
-                                        className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
-                                            isSuspended
-                                                ? "bg-red-100 text-red-700"
-                                                : isPublished
-                                                    ? "bg-green-100 text-green-700"
-                                                    : "bg-yellow-100 text-yellow-700"
-                                        }`}
-                                    >
-                                        {isSuspended
-                                            ? "● Suspended"
-                                            : isPublished
-                                                ? "● Published"
-                                                : "● Unpublished"}
-                                    </span>
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#FF7200] px-2.5 py-1 text-[11px] font-bold text-white">
+                                <Star size={11} fill="currentColor" />
+                                Primary
+                            </span>
 
-                                    {isPrimary && (
-                                        <span className="inline-flex items-center gap-1 rounded-full bg-[#FF7200] px-2.5 py-1 text-[11px] font-bold text-white">
-                                            <Star size={11} fill="currentColor" />
-                                            Primary
-                                        </span>
-                                    )}
-                                </div>
+                            <span className="rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold capitalize text-gray-700">
+                                {effectivePlan.replace("_", " ")}
+                            </span>
+                        </div>
 
-                                {isSuspended && (
-                                    <AlertTriangle
-                                        size={17}
-                                        className="text-red-600"
-                                    />
-                                )}
-                            </div>
+                        {isSuspended && (
+                            <AlertTriangle
+                                size={17}
+                                className="text-red-600"
+                            />
+                        )}
+                    </div>
 
-                            <p className="mt-3 font-bold text-gray-900">
-                                {store.storeName || "Untitled Store"}
+                    <p className="mt-3 font-bold text-gray-900">
+                        {primaryStoreToRender.storeName || "Untitled Store"}
+                    </p>
+
+                    {displayUrl && (
+                        <p className="mt-1 break-all text-xs text-gray-600">
+                            {displayUrl}
+                        </p>
+                    )}
+
+                    <p className="mt-2 text-[11px] text-gray-500">
+                        {allowCustomDomain
+                            ? "Includes /s/:slug, subdomain & custom domain"
+                            : allowSubdomain
+                                ? "Includes /s/:slug & tandavv.in subdomain"
+                                : "Starter plan uses /s/:slug storefront URL"}
+                    </p>
+
+                    {isSuspended ? (
+                        <div className="mt-4 rounded-lg border border-red-200 bg-white p-3">
+                            <p className="text-sm font-semibold text-red-700">
+                                Your storefront is currently suspended.
                             </p>
 
-                            {slug && (
-                                <p className="mt-1 break-all text-xs text-gray-500">
-                                    {websiteUrl}
-                                </p>
-                            )}
+                            <p className="mt-2 text-xs text-gray-600">
+                                <strong>Suspended on:</strong>{" "}
+                                {formatDate(primaryStoreToRender.suspendedAt)}
+                            </p>
 
-                            {isSuspended ? (
-                                <div className="mt-4 rounded-lg border border-red-200 bg-white p-3">
-                                    <p className="text-sm font-semibold text-red-700">
-                                        Your storefront is currently suspended.
+                            {primaryStoreToRender.suspensionReason && (
+                                <div className="mt-2">
+                                    <p className="text-xs font-semibold text-gray-700">
+                                        Reason:
                                     </p>
-
-                                    <p className="mt-2 text-xs text-gray-600">
-                                        <strong>Suspended on:</strong>{" "}
-                                        {formatDate(store.suspendedAt)}
-                                    </p>
-
-                                    {store.suspensionReason && (
-                                        <div className="mt-2">
-                                            <p className="text-xs font-semibold text-gray-700">
-                                                Reason:
-                                            </p>
-                                            <p className="mt-1 whitespace-pre-wrap text-sm text-gray-600">
-                                                {store.suspensionReason}
-                                            </p>
-                                        </div>
-                                    )}
-
-                                    <p className="mt-3 text-xs text-gray-500">
-                                        If you believe this suspension was made
-                                        in error, please contact Tandav Support.
+                                    <p className="mt-1 whitespace-pre-wrap text-sm text-gray-600">
+                                        {primaryStoreToRender.suspensionReason}
                                     </p>
                                 </div>
-                            ) : (
-                                <p className="mt-2 text-xs text-gray-600">
-                                    {isPublished
-                                        ? "Your website is published and available to visitors."
-                                        : "Your website is not published yet."}
-                                </p>
                             )}
 
-                            <div className="mt-4 flex flex-wrap items-center gap-3">
-                                {!isSuspended && isPublished && websiteUrl && (
-                                    <a
-                                        href={websiteUrl}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="inline-flex items-center gap-1 text-sm font-semibold text-[#FF7200] hover:underline"
-                                    >
-                                        View Website
-                                        <ExternalLink size={14} />
-                                    </a>
-                                )}
-
-                                {stores.length > 1 && !isPrimary && !isSuspended && (
-                                    <button
-                                        type="button"
-                                        disabled={settingPrimaryId === String(store._id)}
-                                        onClick={() => onSetPrimary?.(store._id)}
-                                        className="inline-flex items-center gap-1 rounded-lg border border-orange-200 bg-white px-2.5 py-1 text-xs font-semibold text-[#FF7200] transition hover:bg-orange-50 disabled:opacity-50"
-                                    >
-                                        <Star size={12} />
-                                        {settingPrimaryId === String(store._id)
-                                            ? "Setting..."
-                                            : "Make Primary"}
-                                    </button>
-                                )}
-
-                                <Link
-                                    to="/dashboard/website"
-                                    className="text-sm font-semibold text-gray-700 hover:text-[#FF7200]"
-                                >
-                                    Manage website →
-                                </Link>
-                            </div>
+                            <p className="mt-3 text-xs text-gray-500">
+                                If you believe this suspension was made
+                                in error, please contact Tandav Support.
+                            </p>
                         </div>
-                    );
-                })}
+                    ) : (
+                        <p className="mt-2 text-xs text-gray-600">
+                            {isPublished
+                                ? "Your website is published and available to visitors."
+                                : "Your website is not published yet."}
+                        </p>
+                    )}
+
+                    <div className="mt-4 flex flex-wrap items-center gap-3">
+                        {!isSuspended && isPublished && liveUrl && (
+                            <a
+                                href={liveUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 text-sm font-semibold text-[#FF7200] hover:underline"
+                            >
+                                View Website
+                                <ExternalLink size={14} />
+                            </a>
+                        )}
+
+                        <Link
+                            to="/dashboard/website"
+                            className="text-sm font-semibold text-gray-700 hover:text-[#FF7200]"
+                        >
+                            Manage website →
+                        </Link>
+                    </div>
+                </div>
             </div>
 
             <div className="mt-4 grid grid-cols-2 gap-3">
@@ -297,30 +300,12 @@ export default function Overview() {
     const [stores, setStores] = useState([]);
     const [loadingStores, setLoadingStores] = useState(true);
     const [storeError, setStoreError] = useState("");
-    const [settingPrimaryId, setSettingPrimaryId] = useState("");
     const [reloadKey, setReloadKey] = useState(0);
 
     const triggerReload = () => {
         setLoadingStores(true);
         setStoreError("");
         setReloadKey((k) => k + 1);
-    };
-
-    const handleSetPrimary = async (storeId) => {
-        if (!storeId || settingPrimaryId) return;
-        try {
-            setSettingPrimaryId(String(storeId));
-            setStoreError("");
-            await apiFetch(`/config/${encodeURIComponent(storeId)}/primary`, {
-                method: "PATCH",
-            });
-            triggerReload();
-        } catch (error) {
-            console.error("Failed to set primary website:", error);
-            setStoreError(error.message || "Unable to update primary website.");
-        } finally {
-            setSettingPrimaryId("");
-        }
     };
 
     useEffect(() => {
@@ -434,12 +419,10 @@ export default function Overview() {
 
                 <WebsiteStatus
                     stores={stores}
-                    primaryStoreId={primaryStore?._id}
+                    primaryStore={primaryStore}
                     loading={loadingStores}
                     error={storeError}
                     onRetry={triggerReload}
-                    onSetPrimary={handleSetPrimary}
-                    settingPrimaryId={settingPrimaryId}
                 />
             </div>
 
