@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import ResourcePage from "../../../components/BusinessDashboard/ResourcePage";
-import { apiFetch } from "../../../utils/api";
+import { API_URL, apiFetch } from "../../../utils/api";
 
 const columns = [
   { key: "domain", label: "Domain" },
@@ -41,9 +41,8 @@ export default function Domain() {
 
   const handleExport = async () => {
     try {
-      const token = localStorage.getItem("token");
-      const response = await fetch(`https://tandavv.onrender.com/api/config/export?storeId=${storeId}`, {
-        headers: { Authorization: `Bearer ${token}` }
+      const response = await fetch(`${API_URL}/config/export?storeId=${encodeURIComponent(storeId)}`, {
+        credentials: "include",
       });
       if (!response.ok) throw new Error("Export failed");
       const blob = await response.blob();
