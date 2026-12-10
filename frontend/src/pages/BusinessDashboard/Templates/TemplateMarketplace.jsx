@@ -13,7 +13,10 @@ import {
 import TemplateCard from "../../../components/BusinessDashboard/Templates/TemplateCard";
 import TemplateFilters from "../../../components/BusinessDashboard/Templates/TemplateFilters";
 import TemplateLoginModal from "../../../components/BusinessDashboard/Templates/TemplateLoginModal";
-import { fetchMarketplaceTemplates } from "../../../utils/templateApi";
+import {
+    fetchMarketplaceTemplates,
+    fetchUserPurchases,
+} from "../../../utils/templateApi";
 import { usePublicTemplateSelect } from "../../../utils/usePublicTemplateSelect";
 
 const PAGE_LIMIT = 9;
@@ -22,7 +25,11 @@ export default function TemplateMarketplace({ mode = "dashboard" } = {}) {
     const isPublic = mode === "public";
     const basePath = isPublic ? "/templates" : "/dashboard/templates";
     const navigate = useNavigate();
-    const { selectTemplate, loginModalProps } = usePublicTemplateSelect(mode);
+    const { authUser, selectTemplate, loginModalProps } =
+        usePublicTemplateSelect(mode);
+
+    const [freeTemplateUsed, setFreeTemplateUsed] = useState(false);
+    const [activatedFreeSlug, setActivatedFreeSlug] = useState(null);
 
     const [templates, setTemplates] = useState([]);
     const [categories, setCategories] = useState([]);
@@ -43,6 +50,39 @@ export default function TemplateMarketplace({ mode = "dashboard" } = {}) {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [reloadKey, setReloadKey] = useState(0);
+
+    useEffect(() => {
+        if (isPublic && !authUser) {
+            return undefined;
+        }
+
+        const controller = new AbortController();
+
+        fetchUserPurchases({
+            status: "completed",
+            limit: 50,
+            signal: controller.signal,
+        })
+            .then((res) => {
+                const items = Array.isArray(res?.data) ? res.data : [];
+                const freePurchase = items.find(
+                    (p) => Number(p.totalAmount || 0) === 0
+                );
+                const used =
+                    Boolean(res?.freeTemplateUsed) || Boolean(freePurchase);
+                setFreeTemplateUsed(used);
+                setActivatedFreeSlug(
+                    res?.freeTemplateSlug || freePurchase?.templateSlug || null
+                );
+            })
+            .catch((err) => {
+                if (err.name !== "AbortError") {
+                    setFreeTemplateUsed(false);
+                }
+            });
+
+        return () => controller.abort();
+    }, [isPublic, authUser]);
 
     // Debounce search input to avoid excessive API requests while typing
     useEffect(() => {
@@ -158,6 +198,19 @@ export default function TemplateMarketplace({ mode = "dashboard" } = {}) {
 
     return (
         <div className="space-y-6">
+            {/* Free Template Limit Notice */}
+            {freeTemplateUsed && (
+                <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-3.5 text-sm text-amber-900">
+                    <AlertCircle
+                        size={18}
+                        className="mt-0.5 shrink-0 text-amber-600"
+                    />
+                    <p className="text-xs leading-relaxed sm:text-sm">
+                        <strong>1 Free Template Limit Used:</strong> Each account can activate only one free template on the Starter plan. You can still launch additional websites by choosing <strong>Pro Storefront</strong> or <strong>Business Growth</strong> at checkout, or selecting a premium template.
+                    </p>
+                </div>
+            )}
+
             {/* Filters */}
             <TemplateFilters
                 search={searchInput}
@@ -254,6 +307,8 @@ export default function TemplateMarketplace({ mode = "dashboard" } = {}) {
                             <TemplateCard
                                 key={template._id || template.slug}
                                 template={template}
+                                freeLimitReached={freeTemplateUsed}
+                                activatedFreeSlug={activatedFreeSlug}
                                 onPreview={handlePreview}
                                 onDetails={handleDetails}
                                 onSelect={handleSelect}

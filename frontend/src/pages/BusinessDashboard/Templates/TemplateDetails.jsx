@@ -23,6 +23,7 @@ import TemplateLoginModal from "../../../components/BusinessDashboard/Templates/
 import {
     fetchMarketplaceTemplates,
     fetchTemplateDetails,
+    fetchUserPurchases,
     formatPaiseToINR,
 } from "../../../utils/templateApi";
 import { usePublicTemplateSelect } from "../../../utils/usePublicTemplateSelect";
@@ -37,14 +38,18 @@ const INCLUDED_SECTIONS = [
 ];
 
 export default function TemplateDetails({ mode = "dashboard" } = {}) {
-    const basePath = mode === "public" ? "/templates" : "/dashboard/templates";
+    const isPublic = mode === "public";
+    const basePath = isPublic ? "/templates" : "/dashboard/templates";
     const { templateId } = useParams();
     const navigate = useNavigate();
-    const { selectTemplate, loginModalProps } = usePublicTemplateSelect(mode);
+    const { authUser, selectTemplate, loginModalProps } =
+        usePublicTemplateSelect(mode);
 
     const [template, setTemplate] = useState(null);
     const [plans, setPlans] = useState([]);
     const [related, setRelated] = useState([]);
+    const [freeTemplateUsed, setFreeTemplateUsed] = useState(false);
+    const [activatedFreeSlug, setActivatedFreeSlug] = useState(null);
 
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
@@ -109,6 +114,39 @@ export default function TemplateDetails({ mode = "dashboard" } = {}) {
 
         return () => controller.abort();
     }, [templateId, reloadKey]);
+
+    useEffect(() => {
+        if (isPublic && !authUser) {
+            return undefined;
+        }
+
+        const controller = new AbortController();
+
+        fetchUserPurchases({
+            status: "completed",
+            limit: 50,
+            signal: controller.signal,
+        })
+            .then((res) => {
+                const items = Array.isArray(res?.data) ? res.data : [];
+                const freePurchase = items.find(
+                    (p) => Number(p.totalAmount || 0) === 0
+                );
+                setFreeTemplateUsed(
+                    Boolean(res?.freeTemplateUsed) || Boolean(freePurchase)
+                );
+                setActivatedFreeSlug(
+                    res?.freeTemplateSlug || freePurchase?.templateSlug || null
+                );
+            })
+            .catch((err) => {
+                if (err.name !== "AbortError") {
+                    setFreeTemplateUsed(false);
+                }
+            });
+
+        return () => controller.abort();
+    }, [isPublic, authUser]);
 
     const handleRetry = useCallback(() => {
         setLoading(true);
@@ -369,6 +407,12 @@ export default function TemplateDetails({ mode = "dashboard" } = {}) {
                         </p>
 
                         <div className="mt-6 space-y-3">
+                            {isFree && freeTemplateUsed && (
+                                <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-amber-800">
+                                    You have already used your 1 free template on the Starter plan. Select <strong>Pro Storefront</strong> or <strong>Business Growth</strong> at checkout to use this template.
+                                </div>
+                            )}
+
                             <button
                                 type="button"
                                 onClick={() => handleSelectTemplate(template)}
@@ -376,7 +420,9 @@ export default function TemplateDetails({ mode = "dashboard" } = {}) {
                             >
                                 <span>
                                     {isFree
-                                        ? "Use Free Template"
+                                        ? freeTemplateUsed
+                                            ? "Use with Pro / Business Plan"
+                                            : "Use Free Template"
                                         : `Use Template (${priceLabel})`}
                                 </span>
                                 <ArrowRight size={16} />
@@ -423,6 +469,8 @@ export default function TemplateDetails({ mode = "dashboard" } = {}) {
                             <TemplateCard
                                 key={item._id || item.slug}
                                 template={item}
+                                freeLimitReached={freeTemplateUsed}
+                                activatedFreeSlug={activatedFreeSlug}
                                 onPreview={handlePreview}
                                 onDetails={handleOpenDetails}
                                 onSelect={handleSelectTemplate}

@@ -81,9 +81,9 @@ export default function TemplateCheckout() {
                 const purchaseList = Array.isArray(purchasesRes?.data)
                     ? purchasesRes.data
                     : [];
-                const usedFree = purchaseList.some(
-                    (p) => Number(p.totalAmount || 0) === 0
-                );
+                const usedFree =
+                    Boolean(purchasesRes?.freeTemplateUsed) ||
+                    purchaseList.some((p) => Number(p.totalAmount || 0) === 0);
 
                 setLoadError("");
                 setTemplate(loadedTemplate);
@@ -226,6 +226,14 @@ export default function TemplateCheckout() {
 
     const handleCheckout = async () => {
         if (!template || submittingRef.current) return;
+
+        if (hasUsedFreeTemplate && totalAmountPaise === 0) {
+            setStatus("failed");
+            setStatusError(
+                "You have already used your 1 free template on the Starter plan. Choose Pro Storefront or Business Growth to continue."
+            );
+            return;
+        }
 
         if (storeMode === "existing" && !selectedStoreId) {
             setStatus("failed");

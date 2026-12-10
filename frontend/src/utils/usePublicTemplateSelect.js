@@ -107,6 +107,7 @@ export function usePublicTemplateSelect(mode = "dashboard") {
     );
 
     return {
+        authUser,
         selectTemplate,
         loginModalProps: {
             isOpen: modalState.open,

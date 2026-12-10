@@ -167,16 +167,62 @@ const applyTemplateToStore = async ({
 };
 
 /**
- * Enforce that each account can activate at most one free template on the free Starter plan.
+ * Check whether the user has already claimed their 1 free Starter template allowance.
  */
-const assertFreeTemplateAllowance = async (userId) => {
+const getFreeTemplateUsage = async (userId) => {
     const existingFreePurchase = await TemplatePurchase.findOne({
         userId,
         status: "completed",
         totalAmount: 0,
-    }).select("_id");
+    }).select("templateSlug");
 
     if (existingFreePurchase) {
+        return {
+            used: true,
+            templateSlug: existingFreePurchase.templateSlug || null,
+        };
+    }
+
+    const starterStores = await StoreConfig.find({ userId, plan: "starter" })
+        .select("_id templateId")
+        .lean();
+
+    if (starterStores.length > 0) {
+        const paidPurchases = await TemplatePurchase.find({
+            userId,
+            status: "completed",
+        })
+            .select("storeId totalAmount")
+            .lean();
+
+        const paidStoreIds = new Set(
+            paidPurchases
+                .filter((p) => Number(p.totalAmount || 0) > 0 && p.storeId)
+                .map((p) => String(p.storeId))
+        );
+
+        const freeStarterStore = starterStores.find(
+            (store) => !paidStoreIds.has(String(store._id))
+        );
+
+        if (freeStarterStore) {
+            return {
+                used: true,
+                templateSlug: freeStarterStore.templateId || null,
+            };
+        }
+    }
+
+    return { used: false, templateSlug: null };
+};
+
+/**
+ * Enforce that each account can activate at most one free template on the free Starter plan.
+ */
+const assertFreeTemplateAllowance = async (userId) => {
+    const usage = await getFreeTemplateUsage(userId);
+
+    if (usage.used) {
         throw new AppError(
             403,
             "You have already used your 1 free template on the Starter plan. Choose Pro Storefront or Business Growth to add more templates.",
@@ -608,7 +654,7 @@ const getUserPurchases = async (
         ];
     }
 
-    const [purchases, total] = await Promise.all([
+    const [purchases, total, freeUsage] = await Promise.all([
         TemplatePurchase.find(filter)
             .populate("templateId", "name slug category thumbnail price isFree version")
             .populate("storeId", "storeName slug templateId plan published")
@@ -619,10 +665,13 @@ const getUserPurchases = async (
             .limit(perPage)
             .lean(),
         TemplatePurchase.countDocuments(filter),
+        getFreeTemplateUsage(userId),
     ]);
 
     return {
         data: purchases,
+        freeTemplateUsed: freeUsage.used,
+        freeTemplateSlug: freeUsage.templateSlug,
         pagination: {
             total,
             page: currentPage,

@@ -15,13 +15,25 @@ export default function TemplateCard({
     onPreview,
     onDetails,
     onSelect,
+    freeLimitReached = false,
+    activatedFreeSlug = null,
 }) {
     const [imgError, setImgError] = useState(false);
 
     const isFree =
         Boolean(template?.isFree) || Number(template?.price || 0) === 0;
 
-    const priceLabel = formatPaiseToINR(template?.price, { isFree });
+    const isFreeBlocked = isFree && freeLimitReached;
+    const isClaimedFree =
+        isFreeBlocked &&
+        activatedFreeSlug &&
+        template?.slug === activatedFreeSlug;
+
+    const priceLabel = isFreeBlocked
+        ? isClaimedFree
+            ? "Claimed (Free)"
+            : "Pro / Business"
+        : formatPaiseToINR(template?.price, { isFree });
 
     const features = Array.isArray(template?.features)
         ? template.features.slice(0, 3)
@@ -77,9 +89,13 @@ export default function TemplateCard({
 
                     <span
                         className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-bold shadow-md ${
-                            isFree
-                                ? "bg-emerald-600 text-white"
-                                : "bg-gray-950 text-white"
+                            isFreeBlocked
+                                ? isClaimedFree
+                                    ? "bg-amber-600 text-white"
+                                    : "bg-slate-800 text-white"
+                                : isFree
+                                    ? "bg-emerald-600 text-white"
+                                    : "bg-gray-950 text-white"
                         }`}
                     >
                         {priceLabel}
@@ -171,9 +187,13 @@ export default function TemplateCard({
                         className="mt-2.5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#EA580C] px-4 py-3 text-sm font-bold text-white shadow-sm shadow-orange-600/15 transition-all hover:bg-orange-700 hover:shadow-md hover:shadow-orange-600/20 active:scale-[0.98]"
                     >
                         <span>
-                            {isFree
-                                ? "Select Free Template"
-                                : `Select Template (${priceLabel})`}
+                            {isFreeBlocked
+                                ? isClaimedFree
+                                    ? "Already Claimed · Upgrade Plan"
+                                    : "Select with Pro / Business"
+                                : isFree
+                                    ? "Select Free Template"
+                                    : `Select Template (${priceLabel})`}
                         </span>
 
                         <ArrowRight
