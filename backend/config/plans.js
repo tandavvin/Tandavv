@@ -3,6 +3,7 @@
 // Centralized subscription plan pricing and entitlements.
 // All monetary amounts are stored in INR paise (e.g., 49900 = ₹499).
 
+const PlanConfig = require("../models/PlanConfig");
 const { AppError } = require("../utils/AppError");
 
 const readPaiseEnv = (envKey, fallback) => {
@@ -12,71 +13,137 @@ const readPaiseEnv = (envKey, fallback) => {
     return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
 };
 
-const getPlansCatalog = () => ({
-    starter: {
-        id: "starter",
-        name: "Starter",
-        currency: "INR",
-        monthlyPricePaise: readPaiseEnv("PLAN_STARTER_MONTHLY_PAISE", 0),
-        yearlyPricePaise: readPaiseEnv("PLAN_STARTER_YEARLY_PAISE", 0),
-        maxStores: 1,
-        maxProducts: 10,
-        allowCustomDomain: false,
-        allowSubdomain: false,
-        allowTeamManagement: false,
-        allowPaidTemplates: false,
-        features: [
-            "1 storefront",
-            "Free website templates",
-            "tandavv.in/s/:slug storefront URL",
-            "Basic drag-and-drop editor",
-            "Up to 10 products",
-            "Community support",
-        ],
-    },
-    pro: {
-        id: "pro",
-        name: "Pro Storefront",
-        currency: "INR",
-        monthlyPricePaise: readPaiseEnv("PLAN_PRO_MONTHLY_PAISE", 49900),
-        yearlyPricePaise: readPaiseEnv("PLAN_PRO_YEARLY_PAISE", 478800),
-        maxStores: 1,
-        maxProducts: null,
-        allowCustomDomain: false,
-        allowSubdomain: true,
-        allowTeamManagement: false,
-        allowPaidTemplates: true,
-        features: [
-            "Premium website templates",
-            "TANDAVV subdomain support",
-            "Zero platform transaction fees",
-            "Unlimited products and categories",
-            "Advanced SEO and analytics",
-            "Priority 24/7 support",
-        ],
-    },
-    business_growth: {
-        id: "business_growth",
-        name: "Business Growth",
-        currency: "INR",
-        monthlyPricePaise: readPaiseEnv("PLAN_BUSINESS_MONTHLY_PAISE", 149900),
-        yearlyPricePaise: readPaiseEnv("PLAN_BUSINESS_YEARLY_PAISE", 1438800),
-        maxStores: 3,
-        maxProducts: null,
-        allowCustomDomain: true,
-        allowSubdomain: true,
-        allowTeamManagement: true,
-        allowPaidTemplates: true,
-        features: [
-            "Everything in Pro",
-            "Up to 3 storefronts",
-            "Custom domain support",
-            "Team roles and permissions",
-            "Webhooks and API access",
-            "Dedicated account manager",
-        ],
-    },
-});
+const readDaysEnv = (envKey, fallback) => {
+    const raw = process.env[envKey];
+    if (raw === undefined || raw === "") return fallback;
+    const parsed = Number.parseInt(raw, 10);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+};
+
+let planOverrides = {};
+
+const setPlanOverrides = (docs = []) => {
+    const next = {};
+    for (const doc of Array.isArray(docs) ? docs : []) {
+        const key = String(doc?.planId || "").trim().toLowerCase();
+        if (!key) continue;
+        next[key] = {
+            ...(doc.name ? { name: doc.name } : {}),
+            ...(Number.isFinite(doc.monthlyPricePaise)
+                ? { monthlyPricePaise: doc.monthlyPricePaise }
+                : {}),
+            ...(Number.isFinite(doc.yearlyPricePaise)
+                ? { yearlyPricePaise: doc.yearlyPricePaise }
+                : {}),
+            ...(Number.isFinite(doc.monthlyDurationDays)
+                ? { monthlyDurationDays: doc.monthlyDurationDays }
+                : {}),
+            ...(Number.isFinite(doc.yearlyDurationDays)
+                ? { yearlyDurationDays: doc.yearlyDurationDays }
+                : {}),
+            updatedAt: doc.updatedAt || null,
+        };
+    }
+    planOverrides = next;
+};
+
+const resetPlanOverrides = () => {
+    planOverrides = {};
+};
+
+const loadPlanOverrides = async () => {
+    if (typeof PlanConfig.find !== "function") {
+        return {};
+    }
+    const docs = await PlanConfig.find({}).lean();
+    setPlanOverrides(docs);
+    return planOverrides;
+};
+
+const getPlansCatalog = () => {
+    const base = {
+        starter: {
+            id: "starter",
+            name: "Starter",
+            currency: "INR",
+            monthlyPricePaise: readPaiseEnv("PLAN_STARTER_MONTHLY_PAISE", 0),
+            yearlyPricePaise: readPaiseEnv("PLAN_STARTER_YEARLY_PAISE", 0),
+            monthlyDurationDays: readDaysEnv("PLAN_STARTER_MONTHLY_DAYS", 0),
+            yearlyDurationDays: readDaysEnv("PLAN_STARTER_YEARLY_DAYS", 0),
+            maxStores: 1,
+            maxProducts: 10,
+            allowCustomDomain: false,
+            allowSubdomain: false,
+            allowTeamManagement: false,
+            allowPaidTemplates: false,
+            features: [
+                "1 storefront",
+                "Free website templates",
+                "tandavv.in/s/:slug storefront URL",
+                "Basic drag-and-drop editor",
+                "Up to 10 products",
+                "Community support",
+            ],
+        },
+        pro: {
+            id: "pro",
+            name: "Pro Storefront",
+            currency: "INR",
+            monthlyPricePaise: readPaiseEnv("PLAN_PRO_MONTHLY_PAISE", 49900),
+            yearlyPricePaise: readPaiseEnv("PLAN_PRO_YEARLY_PAISE", 478800),
+            monthlyDurationDays: readDaysEnv("PLAN_PRO_MONTHLY_DAYS", 30),
+            yearlyDurationDays: readDaysEnv("PLAN_PRO_YEARLY_DAYS", 365),
+            maxStores: 1,
+            maxProducts: null,
+            allowCustomDomain: false,
+            allowSubdomain: true,
+            allowTeamManagement: false,
+            allowPaidTemplates: true,
+            features: [
+                "Premium website templates",
+                "TANDAVV subdomain support",
+                "Zero platform transaction fees",
+                "Unlimited products and categories",
+                "Advanced SEO and analytics",
+                "Priority 24/7 support",
+            ],
+        },
+        business_growth: {
+            id: "business_growth",
+            name: "Business Growth",
+            currency: "INR",
+            monthlyPricePaise: readPaiseEnv("PLAN_BUSINESS_MONTHLY_PAISE", 149900),
+            yearlyPricePaise: readPaiseEnv("PLAN_BUSINESS_YEARLY_PAISE", 1438800),
+            monthlyDurationDays: readDaysEnv("PLAN_BUSINESS_MONTHLY_DAYS", 30),
+            yearlyDurationDays: readDaysEnv("PLAN_BUSINESS_YEARLY_DAYS", 365),
+            maxStores: 3,
+            maxProducts: null,
+            allowCustomDomain: true,
+            allowSubdomain: true,
+            allowTeamManagement: true,
+            allowPaidTemplates: true,
+            features: [
+                "Everything in Pro",
+                "Up to 3 storefronts",
+                "Custom domain support",
+                "Team roles and permissions",
+                "Webhooks and API access",
+                "Dedicated account manager",
+            ],
+        },
+    };
+
+    for (const [id, plan] of Object.entries(base)) {
+        if (planOverrides[id]) {
+            base[id] = {
+                ...plan,
+                ...planOverrides[id],
+            };
+        }
+    }
+
+    return base;
+};
 
 const VALID_BILLING_CYCLES = ["monthly", "yearly"];
 
@@ -103,13 +170,19 @@ const getPlanPricing = (planId = "starter", billingCycle = "monthly") => {
             ? plan.yearlyPricePaise
             : plan.monthlyPricePaise;
 
+    const durationDays =
+        normalizedCycle === "yearly"
+            ? Number(plan.yearlyDurationDays ?? 365)
+            : Number(plan.monthlyDurationDays ?? 30);
+
     return {
         planId: plan.id,
         planName: plan.name,
         billingCycle: normalizedCycle,
         pricePaise,
         currency: plan.currency,
-        durationDays: normalizedCycle === "yearly" ? 365 : 30,
+        durationDays,
+        isLifetime: durationDays === 0,
         maxStores: plan.maxStores,
     };
 };
@@ -138,5 +211,8 @@ module.exports = {
     getPlansCatalog,
     getPlanPricing,
     getPlanEntitlements,
+    setPlanOverrides,
+    resetPlanOverrides,
+    loadPlanOverrides,
     VALID_BILLING_CYCLES,
 };

@@ -26,7 +26,7 @@ const sessionOpt = (session) => (session ? { session } : {});
 
 /**
  * Compute start and expiry dates for a subscription plan.
- * Free Starter plans have no expiry (expiryDate: null).
+ * Configured durationDays = 0 represents a lifetime (non-expiring) plan.
  */
 const computeSubscriptionWindow = ({
     planId,
@@ -35,17 +35,21 @@ const computeSubscriptionWindow = ({
     durationDays,
 }) => {
     const start = new Date(startDate);
+    let resolvedDays;
 
-    if (String(planId).toLowerCase() === "starter") {
+    if (durationDays !== undefined && durationDays !== null) {
+        resolvedDays = Number(durationDays);
+    } else {
+        resolvedDays = getPlanPricing(planId, billingCycle).durationDays;
+    }
+
+    if (!Number.isFinite(resolvedDays) || resolvedDays <= 0) {
         return {
             startDate: start,
             expiryDate: null,
             isLifetime: true,
         };
     }
-
-    const resolvedDays =
-        durationDays || (billingCycle === "yearly" ? 365 : 30);
 
     const expiryDate = new Date(start);
     expiryDate.setDate(expiryDate.getDate() + resolvedDays);
@@ -67,8 +71,7 @@ const evaluateSubscriptionLifecycle = (sub, now = new Date()) => {
 
     const nowMs = now.getTime();
     const currentStatus = sub.status || "active";
-    const isLifetime =
-        String(sub.plan || "").toLowerCase() === "starter" || !sub.expiryDate;
+    const isLifetime = !sub.expiryDate;
 
     const expiryMs = sub.expiryDate ? new Date(sub.expiryDate).getTime() : null;
     const graceMs = sub.graceUntil ? new Date(sub.graceUntil).getTime() : null;
@@ -432,8 +435,15 @@ const calculateRenewalWindow = ({
     const currentMs = currentExpiryDate ? new Date(currentExpiryDate).getTime() : 0;
     const baseDate = currentMs > nowMs ? new Date(currentMs) : new Date(nowMs);
 
+    if (!Number.isFinite(Number(durationDays)) || Number(durationDays) <= 0) {
+        return {
+            baseDate,
+            newExpiryDate: null,
+        };
+    }
+
     const newExpiryDate = new Date(baseDate);
-    newExpiryDate.setDate(newExpiryDate.getDate() + durationDays);
+    newExpiryDate.setDate(newExpiryDate.getDate() + Number(durationDays));
 
     return {
         baseDate,

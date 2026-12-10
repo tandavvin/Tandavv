@@ -12,6 +12,7 @@ const {
   processExpiredSubscriptions,
 } = require("./services/subscriptionService");
 const { seedDefaultTemplates } = require("./utils/seedTemplates");
+const { loadPlanOverrides } = require("./config/plans");
 
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 16) {
   console.error("JWT_SECRET is missing or too short. Set a long random value in backend/.env");
@@ -102,6 +103,13 @@ connectDB()
       }
     } catch (error) {
       console.error("[Schema Migration] StoreConfig index check failed:", error);
+    }
+
+    try {
+      await loadPlanOverrides();
+      console.log("[Plan Config] Loaded subscription plan settings.");
+    } catch (error) {
+      console.error("[Plan Config] Startup load failed:", error);
     }
 
     try {

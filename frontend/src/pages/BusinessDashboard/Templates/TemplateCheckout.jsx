@@ -653,11 +653,32 @@ export default function TemplateCheckout() {
                                                 {priceText}
                                             </p>
                                             <p className="text-[11px] text-gray-500">
-                                                {pricePaise === 0
-                                                    ? "Forever"
-                                                    : billingCycle === "yearly"
-                                                    ? "/ year"
-                                                    : "/ month"}
+                                                {(() => {
+                                                    const durationDays =
+                                                        billingCycle === "yearly"
+                                                            ? plan.yearlyDurationDays
+                                                            : plan.monthlyDurationDays;
+                                                    if (pricePaise === 0) {
+                                                        return durationDays !== undefined &&
+                                                            durationDays !== null &&
+                                                            Number(durationDays) > 0
+                                                            ? `${Number(durationDays)} days`
+                                                            : "Forever";
+                                                    }
+                                                    const cycleText =
+                                                        billingCycle === "yearly"
+                                                            ? "/ year"
+                                                            : "/ month";
+                                                    if (
+                                                        durationDays === undefined ||
+                                                        durationDays === null
+                                                    ) {
+                                                        return cycleText;
+                                                    }
+                                                    return Number(durationDays) <= 0
+                                                        ? `${cycleText} • Lifetime`
+                                                        : `${cycleText} • ${Number(durationDays)} days`;
+                                                })()}
                                             </p>
                                         </div>
                                     </button>

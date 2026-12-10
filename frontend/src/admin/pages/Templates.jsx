@@ -19,12 +19,22 @@ import {
     AlertCircle,
     ChevronLeft,
     ChevronRight,
+    Clock,
+    CreditCard,
 } from "lucide-react";
 
 import { apiFetch, getStoredUser } from "../../utils/api";
 import { formatPaiseToINR } from "../../utils/templateApi";
 
 const TEMPLATES_PER_PAGE = 8;
+
+const formatPlanExpiryLabel = (days) => {
+    const parsed = Number(days ?? 0);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+        return "Lifetime (No Expiry)";
+    }
+    return `${parsed} day${parsed === 1 ? "" : "s"}`;
+};
 
 const EMPTY_FORM = {
     name: "",
@@ -106,8 +116,21 @@ export default function AdminTemplates() {
     const [selectedTemplate, setSelectedTemplate] = useState(null);
     const [deletingTemplate, setDeletingTemplate] = useState(null);
 
+    const [plans, setPlans] = useState([]);
+    const [plansLoading, setPlansLoading] = useState(true);
+    const [editingPlan, setEditingPlan] = useState(null);
+    const [planForm, setPlanForm] = useState({
+        name: "",
+        monthlyPriceRupees: "0",
+        yearlyPriceRupees: "0",
+        monthlyDurationDays: "0",
+        yearlyDurationDays: "0",
+    });
+    const [savingPlan, setSavingPlan] = useState(false);
+
     const triggerReload = () => {
         setLoading(true);
+        setPlansLoading(true);
         setError("");
         setRefreshKey((k) => k + 1);
     };
@@ -146,6 +169,29 @@ export default function AdminTemplates() {
 
         return () => controller.abort();
     }, [page, search, categoryFilter, pricingFilter, statusFilter, refreshKey]);
+
+    useEffect(() => {
+        const controller = new AbortController();
+
+        apiFetch("/admin/templates/plans", {
+            signal: controller.signal,
+        })
+            .then((res) => {
+                setPlans(Array.isArray(res?.data) ? res.data : []);
+            })
+            .catch((err) => {
+                if (err.name === "AbortError") return;
+                console.error("Failed to fetch admin plan settings:", err);
+                setError((prev) => prev || err.message || "Failed to load subscription plans.");
+            })
+            .finally(() => {
+                if (!controller.signal.aborted) {
+                    setPlansLoading(false);
+                }
+            });
+
+        return () => controller.abort();
+    }, [refreshKey]);
 
     const openCreateModal = () => {
         if (!canCreateTemplates) return;
@@ -280,6 +326,91 @@ export default function AdminTemplates() {
         }
     };
 
+    const openEditPlanModal = (plan) => {
+        if (!isSuperAdmin || !plan) return;
+        setError("");
+        setActionMessage("");
+        setEditingPlan(plan);
+        setPlanForm({
+            name: plan.name || "",
+            monthlyPriceRupees: String(
+                Math.round(Number(plan.monthlyPricePaise || 0) / 100)
+            ),
+            yearlyPriceRupees: String(
+                Math.round(Number(plan.yearlyPricePaise || 0) / 100)
+            ),
+            monthlyDurationDays: String(Number(plan.monthlyDurationDays ?? 0)),
+            yearlyDurationDays: String(Number(plan.yearlyDurationDays ?? 0)),
+        });
+    };
+
+    const handleSavePlan = async (e) => {
+        e.preventDefault();
+        if (!isSuperAdmin || !editingPlan || savingPlan) return;
+
+        const monthlyPriceRupees = Number(planForm.monthlyPriceRupees);
+        const yearlyPriceRupees = Number(planForm.yearlyPriceRupees);
+        const monthlyDurationDays = Number.parseInt(planForm.monthlyDurationDays, 10);
+        const yearlyDurationDays = Number.parseInt(planForm.yearlyDurationDays, 10);
+
+        if (
+            !Number.isFinite(monthlyPriceRupees) ||
+            monthlyPriceRupees < 0 ||
+            !Number.isFinite(yearlyPriceRupees) ||
+            yearlyPriceRupees < 0
+        ) {
+            setError("Plan prices must be zero or positive INR amounts.");
+            return;
+        }
+
+        if (
+            !Number.isInteger(monthlyDurationDays) ||
+            monthlyDurationDays < 0 ||
+            monthlyDurationDays > 3650 ||
+            !Number.isInteger(yearlyDurationDays) ||
+            yearlyDurationDays < 0 ||
+            yearlyDurationDays > 3650
+        ) {
+            setError("Expiry durations must be whole days between 0 (Lifetime) and 3650.");
+            return;
+        }
+
+        try {
+            setSavingPlan(true);
+            setError("");
+            setActionMessage("");
+
+            const res = await apiFetch(`/admin/templates/plans/${editingPlan.id}`, {
+                method: "PUT",
+                body: {
+                    name: planForm.name.trim() || editingPlan.name,
+                    monthlyPricePaise: Math.round(monthlyPriceRupees * 100),
+                    yearlyPricePaise: Math.round(yearlyPriceRupees * 100),
+                    monthlyDurationDays,
+                    yearlyDurationDays,
+                },
+            });
+
+            if (res?.data) {
+                setPlans((prev) =>
+                    prev.map((item) =>
+                        item.id === editingPlan.id ? res.data : item
+                    )
+                );
+            }
+
+            setActionMessage(
+                `Updated ${planForm.name.trim() || editingPlan.name} plan pricing and expiry.`
+            );
+            setEditingPlan(null);
+            triggerReload();
+        } catch (err) {
+            setError(err.message || "Failed to update subscription plan.");
+        } finally {
+            setSavingPlan(false);
+        }
+    };
+
     return (
         <div className="space-y-6">
             {/* Header */}
@@ -364,6 +495,106 @@ export default function AdminTemplates() {
                     icon={Tag}
                     description="Premium licensed templates"
                 />
+            </div>
+
+            {/* Subscription Plans Pricing & Expiry */}
+            <div className="rounded-2xl border border-gray-200 bg-white p-5 sm:p-6">
+                <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                    <div>
+                        <h2 className="flex items-center gap-2 text-lg font-bold text-gray-900">
+                            <CreditCard size={18} className="text-orange-600" />
+                            Template Plans, Pricing &amp; Expiry
+                        </h2>
+                        <p className="mt-1 text-xs text-gray-500">
+                            Configure monthly/yearly INR pricing and plan validity days across all plans (0 days = Lifetime / No Expiry).
+                        </p>
+                    </div>
+                    {!isSuperAdmin && (
+                        <span className="inline-flex items-center rounded-full border border-gray-200 bg-gray-50 px-3 py-1 text-xs font-medium text-gray-600">
+                            Super Admin only for plan edits
+                        </span>
+                    )}
+                </div>
+
+                {plansLoading && plans.length === 0 ? (
+                    <div className="mt-4 flex items-center gap-2 text-sm text-gray-500">
+                        <Loader2 size={16} className="animate-spin text-orange-600" />
+                        Loading subscription plans...
+                    </div>
+                ) : (
+                    <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
+                        {plans.map((plan) => (
+                            <div
+                                key={plan.id}
+                                className="flex flex-col justify-between rounded-xl border border-gray-200 bg-gray-50/60 p-4"
+                            >
+                                <div>
+                                    <div className="flex items-center justify-between gap-2">
+                                        <h3 className="text-base font-bold text-gray-900">
+                                            {plan.name}
+                                        </h3>
+                                        <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-500 ring-1 ring-gray-200">
+                                            {plan.id}
+                                        </span>
+                                    </div>
+
+                                    <div className="mt-3 grid grid-cols-2 gap-2.5">
+                                        <div className="rounded-lg border border-gray-200 bg-white p-2.5">
+                                            <p className="text-[11px] font-medium text-gray-500">
+                                                Monthly Plan
+                                            </p>
+                                            <p className="mt-0.5 text-sm font-bold text-gray-900">
+                                                {formatPaiseToINR(plan.monthlyPricePaise, {
+                                                    isFree: Number(plan.monthlyPricePaise || 0) === 0,
+                                                })}
+                                            </p>
+                                            <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-gray-600">
+                                                <Clock size={11} className="text-orange-600" />
+                                                {formatPlanExpiryLabel(plan.monthlyDurationDays)}
+                                            </p>
+                                        </div>
+
+                                        <div className="rounded-lg border border-gray-200 bg-white p-2.5">
+                                            <p className="text-[11px] font-medium text-gray-500">
+                                                Yearly Plan
+                                            </p>
+                                            <p className="mt-0.5 text-sm font-bold text-gray-900">
+                                                {formatPaiseToINR(plan.yearlyPricePaise, {
+                                                    isFree: Number(plan.yearlyPricePaise || 0) === 0,
+                                                })}
+                                            </p>
+                                            <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-gray-600">
+                                                <Clock size={11} className="text-orange-600" />
+                                                {formatPlanExpiryLabel(plan.yearlyDurationDays)}
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    {Array.isArray(plan.features) && plan.features.length > 0 && (
+                                        <ul className="mt-3 space-y-1 text-xs text-gray-600">
+                                            {plan.features.slice(0, 3).map((feat) => (
+                                                <li key={feat} className="truncate">
+                                                    • {feat}
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    )}
+                                </div>
+
+                                {isSuperAdmin && (
+                                    <button
+                                        type="button"
+                                        onClick={() => openEditPlanModal(plan)}
+                                        className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-orange-200 bg-white px-3 py-2 text-xs font-semibold text-orange-700 transition hover:bg-orange-50"
+                                    >
+                                        <Pencil size={13} />
+                                        Edit Price &amp; Expiry
+                                    </button>
+                                )}
+                            </div>
+                        ))}
+                    </div>
+                )}
             </div>
 
             {/* Filters & Table */}
@@ -865,6 +1096,159 @@ export default function AdminTemplates() {
                                 Delete
                             </button>
                         </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Edit Plan Price & Expiry Modal (Super Admin Only) */}
+            {editingPlan && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+                    <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
+                        <div className="flex items-start justify-between gap-3">
+                            <div>
+                                <h3 className="text-lg font-bold text-gray-900">
+                                    Edit {editingPlan.name} Plan
+                                </h3>
+                                <p className="mt-0.5 text-xs text-gray-500">
+                                    Changes apply immediately to template pricing cards, checkout, and new subscriptions.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setEditingPlan(null)}
+                                className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+                            >
+                                <X size={18} />
+                            </button>
+                        </div>
+
+                        <form onSubmit={handleSavePlan} className="mt-5 space-y-4">
+                            <div>
+                                <label className="block text-xs font-semibold text-gray-700">
+                                    Plan Display Name
+                                </label>
+                                <input
+                                    type="text"
+                                    value={planForm.name}
+                                    onChange={(e) =>
+                                        setPlanForm((prev) => ({
+                                            ...prev,
+                                            name: e.target.value,
+                                        }))
+                                    }
+                                    required
+                                    className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-500"
+                                />
+                            </div>
+
+                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                <div>
+                                    <label className="block text-xs font-semibold text-gray-700">
+                                        Monthly Price (INR ₹)
+                                    </label>
+                                    <input
+                                        type="number"
+                                        min="0"
+                                        step="1"
+                                        value={planForm.monthlyPriceRupees}
+                                        onChange={(e) =>
+                                            setPlanForm((prev) => ({
+                                                ...prev,
+                                                monthlyPriceRupees: e.target.value,
+                                            }))
+                                        }
+                                        required
+                                        className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-500"
+                                    />
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-semibold text-gray-700">
+                                        Yearly Price (INR ₹)
+                                    </label>
+                                    <input
+                                        type="number"
+                                        min="0"
+                                        step="1"
+                                        value={planForm.yearlyPriceRupees}
+                                        onChange={(e) =>
+                                            setPlanForm((prev) => ({
+                                                ...prev,
+                                                yearlyPriceRupees: e.target.value,
+                                            }))
+                                        }
+                                        required
+                                        className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-500"
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                <div>
+                                    <label className="block text-xs font-semibold text-gray-700">
+                                        Monthly Expiry (Days)
+                                    </label>
+                                    <input
+                                        type="number"
+                                        min="0"
+                                        max="3650"
+                                        step="1"
+                                        value={planForm.monthlyDurationDays}
+                                        onChange={(e) =>
+                                            setPlanForm((prev) => ({
+                                                ...prev,
+                                                monthlyDurationDays: e.target.value,
+                                            }))
+                                        }
+                                        required
+                                        className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-500"
+                                    />
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-semibold text-gray-700">
+                                        Yearly Expiry (Days)
+                                    </label>
+                                    <input
+                                        type="number"
+                                        min="0"
+                                        max="3650"
+                                        step="1"
+                                        value={planForm.yearlyDurationDays}
+                                        onChange={(e) =>
+                                            setPlanForm((prev) => ({
+                                                ...prev,
+                                                yearlyDurationDays: e.target.value,
+                                            }))
+                                        }
+                                        required
+                                        className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-500"
+                                    />
+                                </div>
+                            </div>
+
+                            <p className="rounded-xl bg-orange-50 px-3 py-2 text-xs text-orange-800">
+                                Enter <strong>0</strong> for Lifetime / No Expiry, or enter a positive number of days (for example <strong>30</strong> for monthly or <strong>365</strong> for yearly).
+                            </p>
+
+                            <div className="flex justify-end gap-2 pt-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setEditingPlan(null)}
+                                    className="rounded-xl border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={savingPlan}
+                                    className="inline-flex items-center gap-2 rounded-xl bg-orange-600 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-700 disabled:opacity-60"
+                                >
+                                    {savingPlan && <Loader2 size={15} className="animate-spin" />}
+                                    Save Plan
+                                </button>
+                            </div>
+                        </form>
                     </div>
                 </div>
             )}

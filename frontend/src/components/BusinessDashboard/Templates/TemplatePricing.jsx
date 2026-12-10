@@ -79,6 +79,16 @@ export default function TemplatePricing({ template, plans = [] }) {
                                 cycle === "yearly"
                                     ? plan.yearlyPricePaise
                                     : plan.monthlyPricePaise;
+                            const durationDays =
+                                cycle === "yearly"
+                                    ? plan.yearlyDurationDays
+                                    : plan.monthlyDurationDays;
+                            const expiryLabel =
+                                durationDays === undefined || durationDays === null
+                                    ? null
+                                    : Number(durationDays) <= 0
+                                    ? "Lifetime access"
+                                    : `${Number(durationDays)}-day validity`;
                             const priceText = formatPaiseToINR(amountPaise, {
                                 isFree: amountPaise === 0,
                             });
@@ -102,6 +112,11 @@ export default function TemplatePricing({ template, plans = [] }) {
                                                   }`}
                                         </span>
                                     </div>
+                                    {expiryLabel && (
+                                        <p className="mt-1 text-[11px] font-medium text-gray-500">
+                                            {expiryLabel}
+                                        </p>
+                                    )}
 
                                     {Array.isArray(plan.features) &&
                                         plan.features.length > 0 && (

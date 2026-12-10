@@ -116,6 +116,45 @@ const deleteTemplate = async (req, res) => {
     }
 };
 
+const getPlans = async (req, res) => {
+    try {
+        const data = await adminTemplateService.getAllPlans();
+        return res.status(200).json({
+            success: true,
+            data,
+        });
+    } catch (error) {
+        return handleServiceError(
+            res,
+            error,
+            "Admin get plans error:",
+            "Failed to fetch plan pricing."
+        );
+    }
+};
+
+const updatePlan = async (req, res) => {
+    try {
+        const data = await adminTemplateService.updatePlanConfig(
+            req.params.planId,
+            req.body || {},
+            req.user?.id || null
+        );
+        return res.status(200).json({
+            success: true,
+            message: "Plan pricing and expiry updated successfully.",
+            data,
+        });
+    } catch (error) {
+        return handleServiceError(
+            res,
+            error,
+            "Admin update plan error:",
+            "Failed to update plan pricing."
+        );
+    }
+};
+
 module.exports = {
     getAllTemplates,
     getTemplateDetails,
@@ -123,4 +162,6 @@ module.exports = {
     updateTemplate,
     updateTemplateStatus,
     deleteTemplate,
+    getPlans,
+    updatePlan,
 };

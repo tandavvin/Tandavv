@@ -16,7 +16,11 @@ process.env.RAZORPAY_KEY_ID = "rzp_test_tandavv_123";
 process.env.RAZORPAY_KEY_SECRET = "rzp_secret_tandavv_456";
 process.env.RAZORPAY_WEBHOOK_SECRET = "rzp_webhook_secret_789";
 
-const { getPlanPricing, getPlansCatalog } = require("../config/plans");
+const {
+    getPlanPricing,
+    getPlansCatalog,
+    resetPlanOverrides,
+} = require("../config/plans");
 const {
     setRazorpayClient,
     verifyPaymentSignature,
@@ -31,8 +35,10 @@ const TemplatePurchase = require("../models/TemplatePurchase");
 const Subscription = require("../models/Subscription");
 const Invoice = require("../models/Invoice");
 const Counter = require("../models/Counter");
+const PlanConfig = require("../models/PlanConfig");
 
 const { seedDefaultTemplates, DEFAULT_TEMPLATES } = require("../utils/seedTemplates");
+const subscriptionService = require("../services/subscriptionService");
 const authController = require("../controllers/authController");
 const configController = require("../controllers/configController");
 const templateController = require("../controllers/templateController");
@@ -79,6 +85,7 @@ function installPhase1InMemoryDb() {
         subscriptions: [],
         invoices: [],
         counters: [],
+        planConfigs: [],
     };
 
     const matches = (doc, filter = {}) => {
@@ -352,6 +359,7 @@ function installPhase1InMemoryDb() {
         currency: "INR",
         status: "paid",
     }));
+    bindModel(PlanConfig, store.planConfigs);
     Counter.findOneAndUpdate = async (f, upd, opts = {}) => {
         let c = store.counters.find((x) => String(x._id) === String(f._id));
         if (!c && opts.upsert) {
@@ -1172,6 +1180,141 @@ async function test(name, fn) {
             );
             assert.equal(superRefund.status, 200);
         } finally {
+            await new Promise((resolve) => server.close(resolve));
+            if (prevSecret === undefined) delete process.env.JWT_SECRET;
+            else process.env.JWT_SECRET = prevSecret;
+        }
+    });
+
+    await test("13. Super Admin modifies plan prices and expiry for all plans; Sub-Admin blocked from mutating", async () => {
+        resetPlanOverrides();
+
+        const jwt = require("jsonwebtoken");
+        const prevSecret = process.env.JWT_SECRET;
+        process.env.JWT_SECRET = "phase1-test-secret-phase1-test-secret";
+
+        const superAdmin = await User.create({
+            name: "Plan Super Admin",
+            username: "plan_super_admin",
+            email: "plansuper@example.com",
+            role: "superadmin",
+            status: "active",
+            permissions: [],
+        });
+
+        const viewSubAdmin = await User.create({
+            name: "Plan View Sub Admin",
+            username: "plan_view_sub",
+            email: "planview@example.com",
+            role: "subadmin",
+            status: "active",
+            permissions: ["View Templates", "Edit Templates"],
+        });
+
+        const superToken = jwt.sign({ id: String(superAdmin._id) }, process.env.JWT_SECRET);
+        const subToken = jwt.sign({ id: String(viewSubAdmin._id) }, process.env.JWT_SECRET);
+
+        const server = app.listen(0);
+        const { port } = server.address();
+        const adminBase = `http://127.0.0.1:${port}/api/admin`;
+        const publicBase = `http://127.0.0.1:${port}/api/templates`;
+
+        try {
+            // View-capable Sub-Admin can view plan configs
+            const subGetPlans = await fetch(`${adminBase}/templates/plans`, {
+                headers: { Cookie: `token=${subToken}` },
+            });
+            assert.equal(subGetPlans.status, 200);
+            const subGetJson = await subGetPlans.json();
+            assert.equal(subGetJson.data.length, 3);
+
+            // Sub-Admin cannot modify plan pricing or expiry (Super Admin only)
+            const subPutPlan = await fetch(`${adminBase}/templates/plans/pro`, {
+                method: "PUT",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `token=${subToken}`,
+                },
+                body: JSON.stringify({
+                    monthlyPricePaise: 59900,
+                    yearlyPricePaise: 599900,
+                    monthlyDurationDays: 45,
+                    yearlyDurationDays: 400,
+                }),
+            });
+            assert.equal(subPutPlan.status, 403);
+
+            // Super Admin updates Starter (free -> custom 14-day expiry and paid option) & Pro (custom price + 45-day expiry)
+            const updateStarter = await fetch(`${adminBase}/templates/plans/starter`, {
+                method: "PUT",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `token=${superToken}`,
+                },
+                body: JSON.stringify({
+                    monthlyPricePaise: 9900,
+                    yearlyPricePaise: 99900,
+                    monthlyDurationDays: 14,
+                    yearlyDurationDays: 180,
+                }),
+            });
+            assert.equal(updateStarter.status, 200);
+            const starterJson = await updateStarter.json();
+            assert.equal(starterJson.data.monthlyPricePaise, 9900);
+            assert.equal(starterJson.data.monthlyDurationDays, 14);
+            assert.equal(starterJson.data.yearlyDurationDays, 180);
+
+            const updatePro = await fetch(`${adminBase}/templates/plans/pro`, {
+                method: "PUT",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `token=${superToken}`,
+                },
+                body: JSON.stringify({
+                    monthlyPricePaise: 69900,
+                    yearlyPricePaise: 649900,
+                    monthlyDurationDays: 45,
+                    yearlyDurationDays: 400,
+                }),
+            });
+            assert.equal(updatePro.status, 200);
+
+            // Public plans & template details reflect updated pricing & expiry
+            const publicPlansRes = await fetch(`${publicBase}/plans`);
+            assert.equal(publicPlansRes.status, 200);
+            const publicPlansJson = await publicPlansRes.json();
+            const livePro = publicPlansJson.data.find((p) => p.id === "pro");
+            const liveStarter = publicPlansJson.data.find((p) => p.id === "starter");
+            assert.equal(livePro.monthlyPricePaise, 69900);
+            assert.equal(livePro.monthlyDurationDays, 45);
+            assert.equal(liveStarter.monthlyPricePaise, 9900);
+            assert.equal(liveStarter.monthlyDurationDays, 14);
+
+            // Subscription lifecycle window uses dynamic updated expiry
+            const startAt = new Date("2026-12-01T00:00:00.000Z");
+            const starterWindow = subscriptionService.computeSubscriptionWindow({
+                planId: "starter",
+                billingCycle: "monthly",
+                startDate: startAt,
+            });
+            assert.equal(starterWindow.isLifetime, false);
+            assert.equal(
+                starterWindow.expiryDate.toISOString(),
+                "2026-12-15T00:00:00.000Z"
+            );
+
+            const proWindow = subscriptionService.computeSubscriptionWindow({
+                planId: "pro",
+                billingCycle: "monthly",
+                startDate: startAt,
+            });
+            assert.equal(proWindow.isLifetime, false);
+            assert.equal(
+                Math.round((proWindow.expiryDate - startAt) / (24 * 60 * 60 * 1000)),
+                45
+            );
+        } finally {
+            resetPlanOverrides();
             await new Promise((resolve) => server.close(resolve));
             if (prevSecret === undefined) delete process.env.JWT_SECRET;
             else process.env.JWT_SECRET = prevSecret;

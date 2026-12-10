@@ -44,6 +44,8 @@ const {
     updateTemplate,
     updateTemplateStatus,
     deleteTemplate,
+    getPlans,
+    updatePlan,
 } = require("../controllers/adminTemplateController");
 
 const {
@@ -159,6 +161,9 @@ router.patch(
 // TEMPLATE MANAGEMENT
 // SUPER ADMIN + PERMISSION-BASED SUB ADMINS
 // ==========================================
+
+router.get("/templates/plans", requirePermission("View Templates"), getPlans);
+router.put("/templates/plans/:planId", requireSuperAdmin, updatePlan);
 
 router.get("/templates", requirePermission("View Templates"), getAllTemplates);
 router.get("/templates/:templateId", requirePermission("View Templates"), getTemplateDetails);

@@ -4,6 +4,12 @@ const mongoose = require("mongoose");
 const Template = require("../models/Template");
 const TemplatePurchase = require("../models/TemplatePurchase");
 const StoreConfig = require("../models/StoreConfig");
+const PlanConfig = require("../models/PlanConfig");
+const {
+    getPlansCatalog,
+    loadPlanOverrides,
+    setPlanOverrides,
+} = require("../config/plans");
 const { buildStoreUpdate, slugify } = require("../utils/sanitize");
 const { AppError } = require("../utils/AppError");
 
@@ -328,6 +334,95 @@ const deleteTemplate = async (templateId) => {
     await Template.deleteOne({ _id: template._id });
 };
 
+/**
+ * Retrieve all subscription plans with live pricing (paise) and expiry durations (days).
+ */
+const getAllPlans = async () => {
+    await loadPlanOverrides();
+    return Object.values(getPlansCatalog());
+};
+
+/**
+ * Super Admin: update plan pricing and expiry durations for any plan (starter, pro, business_growth).
+ * Duration 0 means Lifetime / No Expiry.
+ */
+const updatePlanConfig = async (planId, payload = {}, adminUserId = null) => {
+    const normalizedPlanId = String(planId || "").trim().toLowerCase();
+    const catalog = getPlansCatalog();
+    const currentPlan = catalog[normalizedPlanId];
+
+    if (!currentPlan) {
+        throw new AppError(400, "Invalid plan ID. Must be starter, pro, or business_growth.");
+    }
+
+    const monthlyPricePaise =
+        payload.monthlyPricePaise !== undefined
+            ? Number(payload.monthlyPricePaise)
+            : currentPlan.monthlyPricePaise;
+    const yearlyPricePaise =
+        payload.yearlyPricePaise !== undefined
+            ? Number(payload.yearlyPricePaise)
+            : currentPlan.yearlyPricePaise;
+
+    if (
+        !Number.isInteger(monthlyPricePaise) ||
+        monthlyPricePaise < 0 ||
+        !Number.isInteger(yearlyPricePaise) ||
+        yearlyPricePaise < 0
+    ) {
+        throw new AppError(400, "Plan prices must be non-negative integers in paise.");
+    }
+
+    const monthlyDurationDays =
+        payload.monthlyDurationDays !== undefined
+            ? Number(payload.monthlyDurationDays)
+            : currentPlan.monthlyDurationDays;
+    const yearlyDurationDays =
+        payload.yearlyDurationDays !== undefined
+            ? Number(payload.yearlyDurationDays)
+            : currentPlan.yearlyDurationDays;
+
+    if (
+        !Number.isInteger(monthlyDurationDays) ||
+        monthlyDurationDays < 0 ||
+        monthlyDurationDays > 3650 ||
+        !Number.isInteger(yearlyDurationDays) ||
+        yearlyDurationDays < 0 ||
+        yearlyDurationDays > 3650
+    ) {
+        throw new AppError(
+            400,
+            "Plan expiry duration must be an integer between 0 (Lifetime) and 3650 days."
+        );
+    }
+
+    const cleanName =
+        typeof payload.name === "string" && payload.name.trim()
+            ? payload.name.trim().slice(0, 80)
+            : currentPlan.name;
+
+    await PlanConfig.findOneAndUpdate(
+        { planId: normalizedPlanId },
+        {
+            $set: {
+                planId: normalizedPlanId,
+                name: cleanName,
+                monthlyPricePaise,
+                yearlyPricePaise,
+                monthlyDurationDays,
+                yearlyDurationDays,
+                ...(adminUserId ? { updatedBy: adminUserId } : {}),
+            },
+        },
+        { upsert: true, new: true, runValidators: true }
+    );
+
+    const allDocs = await PlanConfig.find({}).lean();
+    setPlanOverrides(allDocs);
+
+    return getPlansCatalog()[normalizedPlanId];
+};
+
 module.exports = {
     getAllTemplates,
     getTemplateDetails,
@@ -335,4 +430,6 @@ module.exports = {
     updateTemplate,
     updateTemplateStatus,
     deleteTemplate,
+    getAllPlans,
+    updatePlanConfig,
 };
