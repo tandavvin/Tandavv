@@ -181,6 +181,10 @@ export default function Billing() {
                 storeId: sid,
                 storeName: store.storeName || "Untitled Store",
                 slug: store.slug || "",
+                templateId:
+                    store.templateId && store.templateId !== "default"
+                        ? store.templateId
+                        : "modern-store",
                 storeStatus: store.status || "active",
                 storePlan: store.plan || "starter",
                 subscription: primary,
@@ -196,6 +200,10 @@ export default function Billing() {
                     storeId: sid,
                     storeName: primary?.storeId?.storeName || "Storefront",
                     slug: primary?.storeId?.slug || "",
+                    templateId:
+                        primary?.storeId?.templateId && primary.storeId.templateId !== "default"
+                            ? primary.storeId.templateId
+                            : "modern-store",
                     storeStatus: primary?.storeId?.status || "active",
                     storePlan: primary?.storeId?.plan || primary?.plan || "starter",
                     subscription: primary,
@@ -986,11 +994,16 @@ export default function Billing() {
                                 </button>
                             )}
 
-                            {(!selectedSub ||
+                            {(selectedCard.storePlan !== "business_growth" ||
+                                !selectedSub ||
                                 selectedSub.plan === "starter" ||
                                 selectedEffectiveStatus === "cancelled") && (
                                 <Link
-                                    to="/dashboard/templates"
+                                    to={`/dashboard/templates/${encodeURIComponent(
+                                        selectedCard.templateId || "modern-store"
+                                    )}/checkout?storeId=${encodeURIComponent(
+                                        selectedCard.storeId
+                                    )}&mode=upgrade`}
                                     className="inline-flex items-center gap-2 rounded-xl bg-[#FF7200] px-4 py-2.5 text-sm font-semibold text-white hover:bg-orange-600"
                                 >
                                     <Sparkles size={15} />

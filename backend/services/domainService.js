@@ -622,6 +622,9 @@ const getUserDomainOverview = async (userId) => {
 
     for (const p of purchases) {
         const sid = p.storeId ? String(p.storeId) : null;
+        if (sid && seenStoreIds.has(sid)) {
+            continue;
+        }
         const st = sid ? storeById.get(sid) || null : null;
         if (sid) seenStoreIds.add(sid);
         items.push(buildEntry(p, st));

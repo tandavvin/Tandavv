@@ -568,15 +568,28 @@ export default function DomainSettings() {
       {/* UPGRADE INFORMATION */}
 
       {!canRegisterSubdomain && !canRegisterCustomDomain && (
-        <div className="rounded-xl border border-orange-200 bg-orange-50 p-5">
-          <h2 className="font-semibold text-gray-900">
-            Upgrade to connect a domain
-          </h2>
+        <div className="flex flex-col justify-between gap-4 rounded-xl border border-orange-200 bg-orange-50 p-5 sm:flex-row sm:items-center">
+          <div>
+            <h2 className="font-semibold text-gray-900">
+              Upgrade to connect a domain
+            </h2>
 
-          <p className="mt-2 text-sm text-gray-600">
-            Your current plan includes the TANDAVV storefront path.
-            Upgrade to a plan with TANDAVV subdomain or custom domain support to connect a domain.
-          </p>
+            <p className="mt-1 text-sm text-gray-600">
+              Your current plan includes the TANDAVV storefront path.
+              Upgrade your plan to connect a TANDAVV subdomain or custom domain while keeping your store design intact.
+            </p>
+          </div>
+
+          <Link
+            to={`/dashboard/templates/${encodeURIComponent(
+              store.templateId && store.templateId !== "default"
+                ? store.templateId
+                : "modern-store"
+            )}/checkout?storeId=${encodeURIComponent(store._id)}&mode=upgrade`}
+            className="inline-flex shrink-0 items-center justify-center rounded-xl bg-orange-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-orange-700"
+          >
+            Upgrade Store Plan
+          </Link>
         </div>
       )}
 

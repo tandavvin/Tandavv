@@ -1645,6 +1645,81 @@ async function test(name, fn) {
         }
     });
 
+    await test("16. Upgrading Starter store to Business Growth preserves custom store config and upgrades plan in place", async () => {
+        const starterStore = db.stores.find(
+            (s) => String(s.userId) === userAId && s.plan === "starter"
+        );
+        assert.ok(starterStore);
+
+        // Customize store content before upgrading
+        starterStore.slug = "bikas-upgraded-shop";
+        starterStore.hero = { ...(starterStore.hero || {}), title: "Custom Business Hero Kept" };
+        starterStore.products = { items: [{ name: "Signature Custom Item", price: "₹499" }] };
+        starterStore.seo = { title: "Custom Store SEO Title" };
+
+        const storeCountBefore = db.stores.length;
+
+        const rCheckout = mockRes();
+        await purchaseController.initiateCheckout(
+            {
+                user: { id: userAId },
+                body: {
+                    templateId: "modern-store",
+                    plan: "business_growth",
+                    billingCycle: "monthly",
+                    storeId: String(starterStore._id),
+                    upgradeOnly: true,
+                },
+            },
+            rCheckout
+        );
+        assert.equal(rCheckout.code, 200);
+        assert.equal(rCheckout.body.data.requiresPayment, true);
+        assert.equal(rCheckout.body.data.pricing.templateAmountPaise, 0);
+        assert.equal(rCheckout.body.data.pricing.planAmountPaise, 149900);
+        assert.equal(rCheckout.body.data.pricing.upgradeOnly, true);
+
+        const orderId = rCheckout.body.data.orderId;
+        const sig = crypto
+            .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
+            .update(`${orderId}|pay_upgrade_1`)
+            .digest("hex");
+
+        const rVerify = mockRes();
+        await purchaseController.verifyPurchasePayment(
+            {
+                user: { id: userAId },
+                body: {
+                    razorpay_order_id: orderId,
+                    razorpay_payment_id: "pay_upgrade_1",
+                    razorpay_signature: sig,
+                },
+            },
+            rVerify
+        );
+        assert.equal(rVerify.code, 200);
+        assert.equal(db.stores.length, storeCountBefore);
+
+        const upgradedStore = rVerify.body.data.store;
+        assert.equal(String(upgradedStore._id), String(starterStore._id));
+        assert.equal(upgradedStore.plan, "business_growth");
+        assert.equal(upgradedStore.slug, "bikas-upgraded-shop");
+        assert.equal(upgradedStore.hero.title, "Custom Business Hero Kept");
+        assert.equal(upgradedStore.products.items[0].name, "Signature Custom Item");
+        assert.equal(upgradedStore.seo.title, "Custom Store SEO Title");
+
+        const ents = await entitlementService.getStoreEntitlements(upgradedStore._id);
+        assert.equal(ents.effectivePlan, "business_growth");
+        assert.equal(ents.allowCustomDomain, true);
+
+        const overview = await domainService.getUserDomainOverview(userAId);
+        const matchingOverviewEntries = overview.items.filter(
+            (i) => i.store && String(i.store.id) === String(starterStore._id)
+        );
+        assert.equal(matchingOverviewEntries.length, 1);
+        assert.equal(matchingOverviewEntries[0].entitlements.effectivePlan, "business_growth");
+    });
+
     console.log(results.join("\n"));
     console.log(`\n${passed}/${results.length} Phase 1 checks passed`);
 })();

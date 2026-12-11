@@ -13,7 +13,6 @@ import {
   Search,
   LayoutTemplate,
   Download,
-  Settings,
   Star,
   Sparkles,
   ArrowRight,
@@ -483,9 +482,11 @@ export default function Domain() {
                       </button>
                     )}
 
-                    {!ent.allowCustomDomain && tpl.slug && (
+                    {!ent.allowCustomDomain && st?.id && (
                       <Link
-                        to={`/dashboard/templates/${encodeURIComponent(tpl.slug)}/checkout`}
+                        to={`/dashboard/templates/${encodeURIComponent(
+                          tpl.slug || st?.templateId || "modern-store"
+                        )}/checkout?storeId=${encodeURIComponent(st.id)}&mode=upgrade`}
                         className="inline-flex items-center gap-1.5 rounded-xl border border-orange-200 bg-orange-50 px-3.5 py-2 text-xs font-semibold text-[#EA580C] hover:bg-orange-100"
                       >
                         <Sparkles size={13} />

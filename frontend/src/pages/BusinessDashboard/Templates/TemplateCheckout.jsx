@@ -1,7 +1,7 @@
 // src/pages/BusinessDashboard/Templates/TemplateCheckout.jsx
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
     ArrowLeft,
     ArrowRight,
@@ -30,8 +30,12 @@ import {
 
 export default function TemplateCheckout() {
     const { templateId } = useParams();
+    const [searchParams] = useSearchParams();
     const navigate = useNavigate();
     const user = getStoredUser();
+
+    const requestedStoreId = searchParams.get("storeId") || "";
+    const isUpgradeMode = searchParams.get("mode") === "upgrade" || Boolean(requestedStoreId);
 
     const [template, setTemplate] = useState(null);
     const [plans, setPlans] = useState([]);
@@ -45,8 +49,9 @@ export default function TemplateCheckout() {
     // Selection state
     const [selectedPlanId, setSelectedPlanId] = useState("starter");
     const [billingCycle, setBillingCycle] = useState("monthly");
-    const [storeMode, setStoreMode] = useState("new");
-    const [selectedStoreId, setSelectedStoreId] = useState("");
+    const [storeMode, setStoreMode] = useState(isUpgradeMode ? "existing" : "new");
+    const [selectedStoreId, setSelectedStoreId] = useState(requestedStoreId);
+    const [preserveStoreConfig, setPreserveStoreConfig] = useState(isUpgradeMode);
     const [storeName, setStoreName] = useState("");
 
     // Checkout & payment state machine
@@ -103,17 +108,39 @@ export default function TemplateCheckout() {
                 const isStarterPaidBlocked =
                     !isTplFree && starterPlan?.allowPaidTemplates === false;
 
-                if (isStarterFreeBlocked || isStarterPaidBlocked) {
-                    const fallbackPlan =
-                        loadedPlans.find((p) => p.id !== "starter") || loadedPlans[0];
-                    if (fallbackPlan?.id) {
-                        setSelectedPlanId((prev) =>
-                            prev === "starter" ? fallbackPlan.id : prev
-                        );
+                const matchedStore = requestedStoreId
+                    ? storeList.find((s) => String(s._id) === String(requestedStoreId)) || null
+                    : null;
+
+                if (matchedStore) {
+                    setStoreMode("existing");
+                    setSelectedStoreId(matchedStore._id);
+                    setPreserveStoreConfig(true);
+
+                    const currentPlan = String(matchedStore.plan || "starter").toLowerCase();
+                    const nextUpgradePlan =
+                        currentPlan === "starter"
+                            ? loadedPlans.find((p) => p.id === "business_growth")?.id ||
+                              loadedPlans.find((p) => p.id === "pro")?.id
+                            : currentPlan === "pro"
+                            ? loadedPlans.find((p) => p.id === "business_growth")?.id
+                            : null;
+                    if (nextUpgradePlan) {
+                        setSelectedPlanId(nextUpgradePlan);
                     }
-                }
-                if (storeList.length > 0) {
-                    setSelectedStoreId(storeList[0]._id);
+                } else {
+                    if (isStarterFreeBlocked || isStarterPaidBlocked) {
+                        const fallbackPlan =
+                            loadedPlans.find((p) => p.id !== "starter") || loadedPlans[0];
+                        if (fallbackPlan?.id) {
+                            setSelectedPlanId((prev) =>
+                                prev === "starter" ? fallbackPlan.id : prev
+                            );
+                        }
+                    }
+                    if (storeList.length > 0) {
+                        setSelectedStoreId(storeList[0]._id);
+                    }
                 }
                 if (loadedTemplate?.name) {
                     setStoreName((prev) => prev || loadedTemplate.name);
@@ -132,7 +159,7 @@ export default function TemplateCheckout() {
             });
 
         return () => controller.abort();
-    }, [templateId, reloadKey]);
+    }, [templateId, reloadKey, requestedStoreId]);
 
     const handleRetryLoad = useCallback(() => {
         setLoading(true);
@@ -162,8 +189,12 @@ export default function TemplateCheckout() {
             ? Number(selectedPlan?.yearlyPricePaise || 0)
             : Number(selectedPlan?.monthlyPricePaise || 0);
 
+    const effectiveUpgradeOnly =
+        storeMode === "existing" && preserveStoreConfig;
+
     const templateAmountPaise =
-        serverPricing?.templateAmountPaise ?? catalogTemplateAmountPaise;
+        serverPricing?.templateAmountPaise ??
+        (effectiveUpgradeOnly ? 0 : catalogTemplateAmountPaise);
     const planAmountPaise =
         serverPricing?.planAmountPaise ?? catalogPlanAmountPaise;
     const subtotalPaise =
@@ -197,7 +228,9 @@ export default function TemplateCheckout() {
 
     const targetStoreLabel =
         storeMode === "existing" && targetStoreObj
-            ? `Update existing store: ${targetStoreObj.storeName}`
+            ? effectiveUpgradeOnly
+                ? `Upgrade plan only (keep store design): ${targetStoreObj.storeName}`
+                : `Replace design on existing store: ${targetStoreObj.storeName}`
             : `Create new store: ${storeName.trim() || template?.name || "New Store"}`;
 
     const resetTransientCheckoutState = () => {
@@ -286,7 +319,11 @@ export default function TemplateCheckout() {
             plan: selectedPlan.id,
             billingCycle,
             ...(storeMode === "existing" && selectedStoreId
-                ? { storeId: selectedStoreId }
+                ? {
+                      storeId: selectedStoreId,
+                      upgradeOnly: preserveStoreConfig,
+                      replaceConfig: !preserveStoreConfig,
+                  }
                 : { storeName: storeName.trim() || template.name }),
         };
 
@@ -635,6 +672,7 @@ export default function TemplateCheckout() {
                                     plan.maxFreeTemplates !== undefined &&
                                     (plan.maxFreeTemplates === 0 || hasUsedFreeTemplate);
                                 const isPaidTplBlocked =
+                                    !effectiveUpgradeOnly &&
                                     catalogTemplateAmountPaise > 0 &&
                                     plan.allowPaidTemplates === false;
                                 const isPlanDisabled =
@@ -754,7 +792,10 @@ export default function TemplateCheckout() {
                                 <button
                                     type="button"
                                     disabled={isBusy}
-                                    onClick={() => setStoreMode("new")}
+                                    onClick={() => {
+                                        setStoreMode("new");
+                                        resetTransientCheckoutState();
+                                    }}
                                     className={`rounded-lg py-2 text-xs font-semibold transition ${
                                         storeMode === "new"
                                             ? "bg-white text-gray-900 shadow-sm"
@@ -766,14 +807,21 @@ export default function TemplateCheckout() {
                                 <button
                                     type="button"
                                     disabled={isBusy}
-                                    onClick={() => setStoreMode("existing")}
+                                    onClick={() => {
+                                        setStoreMode("existing");
+                                        const st = existingStores.find((s) => s._id === selectedStoreId);
+                                        if (st && st.templateId === template?.slug) {
+                                            setPreserveStoreConfig(true);
+                                        }
+                                        resetTransientCheckoutState();
+                                    }}
                                     className={`rounded-lg py-2 text-xs font-semibold transition ${
                                         storeMode === "existing"
                                             ? "bg-white text-gray-900 shadow-sm"
                                             : "text-gray-600"
                                     }`}
                                 >
-                                    Apply to Existing Store
+                                    Existing Store / Upgrade Plan
                                 </button>
                             </div>
                         )}
@@ -812,7 +860,15 @@ export default function TemplateCheckout() {
                                     id="checkout-existing-store"
                                     disabled={isBusy}
                                     value={selectedStoreId}
-                                    onChange={(e) => setSelectedStoreId(e.target.value)}
+                                    onChange={(e) => {
+                                        const nextId = e.target.value;
+                                        setSelectedStoreId(nextId);
+                                        const picked = existingStores.find((s) => s._id === nextId);
+                                        if (picked?.templateId === template?.slug || isUpgradeMode) {
+                                            setPreserveStoreConfig(true);
+                                        }
+                                        resetTransientCheckoutState();
+                                    }}
                                     className="w-full rounded-xl border border-gray-200 bg-white px-3.5 py-2.5 text-sm text-gray-900 focus:border-[#FF7200] focus:outline-none"
                                 >
                                     {existingStores.map((s) => (
@@ -821,9 +877,52 @@ export default function TemplateCheckout() {
                                         </option>
                                     ))}
                                 </select>
-                                <p className="text-xs text-amber-700">
-                                    Note: Applying this template replaces the selected store’s sections and design with {template.name}’s default configuration.
-                                </p>
+
+                                <div className="mt-3 space-y-2 rounded-xl border border-gray-200 bg-gray-50 p-3">
+                                    <label className="flex cursor-pointer items-start gap-2.5 text-xs">
+                                        <input
+                                            type="radio"
+                                            name="existing-store-action"
+                                            disabled={isBusy}
+                                            checked={preserveStoreConfig}
+                                            onChange={() => {
+                                                setPreserveStoreConfig(true);
+                                                resetTransientCheckoutState();
+                                            }}
+                                            className="mt-0.5 accent-[#FF7200]"
+                                        />
+                                        <span>
+                                            <strong className="block text-gray-900">
+                                                Upgrade Plan Only (Keep my existing store config)
+                                            </strong>
+                                            <span className="text-gray-600">
+                                                Upgrades the subscription plan (e.g. Starter → Pro or Business Growth) while keeping all your existing products, pages, hero, SEO, and design intact.
+                                            </span>
+                                        </span>
+                                    </label>
+
+                                    <label className="flex cursor-pointer items-start gap-2.5 text-xs">
+                                        <input
+                                            type="radio"
+                                            name="existing-store-action"
+                                            disabled={isBusy}
+                                            checked={!preserveStoreConfig}
+                                            onChange={() => {
+                                                setPreserveStoreConfig(false);
+                                                resetTransientCheckoutState();
+                                            }}
+                                            className="mt-0.5 accent-[#FF7200]"
+                                        />
+                                        <span>
+                                            <strong className="block text-gray-900">
+                                                Replace Store Design With {template.name}
+                                            </strong>
+                                            <span className="text-amber-700">
+                                                Overwrites this store’s sections, theme, and pages with {template.name}’s default template configuration.
+                                            </span>
+                                        </span>
+                                    </label>
+                                </div>
                             </div>
                         )}
                     </section>

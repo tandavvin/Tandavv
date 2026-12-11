@@ -56,7 +56,16 @@ const sessionOpt = (session) => (session ? { session } : {});
  */
 const calculateCheckoutSummary = async (
     userId,
-    { templateId, plan = "starter", billingCycle = "monthly", storeId, storeName } = {}
+    {
+        templateId,
+        plan = "starter",
+        billingCycle = "monthly",
+        storeId,
+        storeName,
+        upgradeOnly = false,
+        preserveStoreConfig = false,
+        replaceConfig = false,
+    } = {}
 ) => {
     if (!templateId) {
         throw new AppError(400, "Template ID is required.");
@@ -81,7 +90,21 @@ const calculateCheckoutSummary = async (
         }
     }
 
-    const templateAmountPaise = template.isFree ? 0 : Number(template.price || 0);
+    const requestedUpgradeOnly = Boolean(upgradeOnly || preserveStoreConfig);
+    if (requestedUpgradeOnly && !targetStore) {
+        throw new AppError(400, "Target store ID is required to upgrade an existing store plan.");
+    }
+
+    // Upgrading an existing store's plan (explicit upgradeOnly, or renewing/upgrading on the same template)
+    // preserves all existing storefront configs instead of overwriting them or re-charging template fee.
+    const isPlanUpgradeOnly =
+        requestedUpgradeOnly ||
+        (Boolean(targetStore) &&
+            targetStore.templateId === template.slug &&
+            replaceConfig !== true);
+
+    const templateAmountPaise =
+        isPlanUpgradeOnly || template.isFree ? 0 : Number(template.price || 0);
     const planAmountPaise = planInfo.pricePaise;
     const subtotalPaise = templateAmountPaise + planAmountPaise;
     const gstRatePercent = Number(planInfo.gstRatePercent || 0);
@@ -111,6 +134,7 @@ const calculateCheckoutSummary = async (
         planInfo,
         targetStore,
         cleanStoreName,
+        upgradeOnly: isPlanUpgradeOnly,
         pricing: {
             currency: "INR",
             templateAmountPaise,
@@ -121,6 +145,7 @@ const calculateCheckoutSummary = async (
             gstAmountPaise,
             totalAmountPaise,
             isFree: totalAmountPaise === 0,
+            upgradeOnly: isPlanUpgradeOnly,
             plan: planInfo.planId,
             billingCycle: planInfo.billingCycle,
             durationDays: planInfo.durationDays,
@@ -129,7 +154,8 @@ const calculateCheckoutSummary = async (
 };
 
 /**
- * Copy template configuration into an existing or new StoreConfig without mutating the source Template.
+ * Copy template configuration into a StoreConfig, or preserve existing store configuration
+ * when upgrading an existing store's plan.
  */
 const applyTemplateToStore = async ({
     userId,
@@ -137,22 +163,27 @@ const applyTemplateToStore = async ({
     planId,
     storeId,
     storeName,
+    upgradeOnly = false,
     session,
 }) => {
-    const copiedConfig = buildStoreUpdate(template.templateConfig || {});
     const opts = sessionOpt(session);
 
     if (storeId) {
+        const updateSet = upgradeOnly
+            ? {
+                  plan: planId,
+                  ...(storeName ? { storeName } : {}),
+              }
+            : {
+                  ...buildStoreUpdate(template.templateConfig || {}),
+                  templateId: template.slug,
+                  plan: planId,
+                  ...(storeName ? { storeName } : {}),
+              };
+
         const updated = await StoreConfig.findOneAndUpdate(
             { _id: storeId, userId },
-            {
-                $set: {
-                    ...copiedConfig,
-                    templateId: template.slug,
-                    plan: planId,
-                    ...(storeName ? { storeName } : {}),
-                },
-            },
+            { $set: updateSet },
             { new: true, runValidators: true, ...opts }
         );
 
@@ -162,6 +193,8 @@ const applyTemplateToStore = async ({
 
         return updated;
     }
+
+    const copiedConfig = buildStoreUpdate(template.templateConfig || {});
 
     const hasPrimaryStore = await StoreConfig.findOne(
         { userId, isPrimary: true },
@@ -346,6 +379,7 @@ const activateOrderPurchase = async ({ payment }) => {
             planId: planInfo.planId,
             storeId: meta.storeId || null,
             storeName: meta.storeName || template.name,
+            upgradeOnly: Boolean(meta.upgradeOnly),
             session,
         });
 
@@ -427,10 +461,16 @@ const initiateCheckout = async (userId, payload = {}) => {
         planInfo,
         targetStore,
         cleanStoreName,
+        upgradeOnly,
         pricing,
     } = await calculateCheckoutSummary(userId, payload);
 
-    if (!planInfo.allowPaidTemplates && !template.isFree && Number(template.price || 0) > 0) {
+    if (
+        !upgradeOnly &&
+        !planInfo.allowPaidTemplates &&
+        !template.isFree &&
+        Number(template.price || 0) > 0
+    ) {
         throw new AppError(
             403,
             `The ${planInfo.planName} plan does not include paid template licenses. Select a plan with Paid Template License enabled.`,
@@ -478,6 +518,7 @@ const initiateCheckout = async (userId, payload = {}) => {
             billingCycle: planInfo.billingCycle,
             gstRatePercent: pricing.gstRatePercent,
             gstMode: pricing.gstMode,
+            upgradeOnly: Boolean(upgradeOnly),
             storeId: targetStore ? String(targetStore._id) : null,
             storeName: cleanStoreName,
         },
@@ -527,10 +568,11 @@ const activateFreeTemplate = async (userId, payload = {}) => {
         planInfo,
         targetStore,
         cleanStoreName,
+        upgradeOnly,
         pricing,
     } = await calculateCheckoutSummary(userId, payload);
 
-    if (pricing.totalAmountPaise > 0 || !template.isFree || Number(template.price) > 0) {
+    if (pricing.totalAmountPaise > 0 || (!upgradeOnly && (!template.isFree || Number(template.price) > 0))) {
         throw new AppError(
             402,
             "Payment is required to activate this template or subscription plan."
@@ -548,6 +590,7 @@ const activateFreeTemplate = async (userId, payload = {}) => {
             planId: planInfo.planId,
             storeId: targetStore?._id || null,
             storeName: cleanStoreName,
+            upgradeOnly: Boolean(upgradeOnly),
             session,
         });
 
