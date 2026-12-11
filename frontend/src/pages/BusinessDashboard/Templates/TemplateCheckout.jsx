@@ -90,11 +90,27 @@ export default function TemplateCheckout() {
                 setPlans(loadedPlans);
                 setExistingStores(storeList);
                 setHasUsedFreeTemplate(usedFree);
-                if (
-                    usedFree &&
-                    (loadedTemplate?.isFree || Number(loadedTemplate?.price || 0) === 0)
-                ) {
-                    setSelectedPlanId((prev) => (prev === "starter" ? "pro" : prev));
+
+                const isTplFree =
+                    Boolean(loadedTemplate?.isFree) ||
+                    Number(loadedTemplate?.price || 0) === 0;
+                const starterPlan = loadedPlans.find((p) => p.id === "starter");
+                const isStarterFreeBlocked =
+                    isTplFree &&
+                    starterPlan?.maxFreeTemplates !== null &&
+                    starterPlan?.maxFreeTemplates !== undefined &&
+                    (starterPlan.maxFreeTemplates === 0 || usedFree);
+                const isStarterPaidBlocked =
+                    !isTplFree && starterPlan?.allowPaidTemplates === false;
+
+                if (isStarterFreeBlocked || isStarterPaidBlocked) {
+                    const fallbackPlan =
+                        loadedPlans.find((p) => p.id !== "starter") || loadedPlans[0];
+                    if (fallbackPlan?.id) {
+                        setSelectedPlanId((prev) =>
+                            prev === "starter" ? fallbackPlan.id : prev
+                        );
+                    }
                 }
                 if (storeList.length > 0) {
                     setSelectedStoreId(storeList[0]._id);

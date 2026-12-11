@@ -52,12 +52,12 @@ const planConfigSchema = new Schema(
         // Template License settings
         allowPaidTemplates: {
             type: Boolean,
-            default: false,
+            default: true,
         },
         templateLicenseType: {
             type: String,
             enum: ["free_only", "single_site", "multi_site"],
-            default: "free_only",
+            default: "single_site",
         },
         // null means Unlimited free templates
         maxFreeTemplates: {
