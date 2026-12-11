@@ -37,6 +37,7 @@ const Subscription = require("../models/Subscription");
 const Invoice = require("../models/Invoice");
 const Counter = require("../models/Counter");
 const PlanConfig = require("../models/PlanConfig");
+const StoreDomain = require("../models/StoreDomain");
 
 const { seedDefaultTemplates, DEFAULT_TEMPLATES } = require("../utils/seedTemplates");
 const subscriptionService = require("../services/subscriptionService");
@@ -91,6 +92,7 @@ function installPhase1InMemoryDb() {
         invoices: [],
         counters: [],
         planConfigs: [],
+        domains: [],
     };
 
     const matches = (doc, filter = {}) => {
@@ -365,6 +367,12 @@ function installPhase1InMemoryDb() {
         status: "paid",
     }));
     bindModel(PlanConfig, store.planConfigs);
+    bindModel(StoreDomain, store.domains, () => ({
+        status: "pending",
+        isVerified: false,
+        isRoutingReady: false,
+        isPrimary: false,
+    }));
     Counter.findOneAndUpdate = async (f, upd, opts = {}) => {
         let c = store.counters.find((x) => String(x._id) === String(f._id));
         if (!c && opts.upsert) {
@@ -1560,6 +1568,77 @@ async function test(name, fn) {
         } finally {
             modernTpl.planOverrides = {};
             resetPlanOverrides();
+            await new Promise((resolve) => server.close(resolve));
+            if (prevSecret === undefined) delete process.env.JWT_SECRET;
+            else process.env.JWT_SECRET = prevSecret;
+        }
+    });
+
+    await test("15. GET /api/domains/overview returns template purchases with entitlements and connected domains", async () => {
+        const jwt = require("jsonwebtoken");
+        const prevSecret = process.env.JWT_SECRET;
+        process.env.JWT_SECRET = "phase1-test-secret-phase1-test-secret";
+
+        const userB = await User.findById(userBId);
+        assert.ok(userB);
+
+        const riyaStore = db.stores.find((s) => String(s.userId) === userBId);
+        assert.ok(riyaStore);
+        riyaStore.slug = "riya-tech";
+        riyaStore.published = true;
+
+        await StoreDomain.create({
+            storeId: riyaStore._id,
+            userId: userB._id,
+            domain: "shop.riyatech.in",
+            domainType: "custom",
+            plan: "business_growth",
+            status: "active",
+            isVerified: true,
+            isRoutingReady: true,
+            isPrimary: true,
+        });
+
+        const userBToken = jwt.sign({ id: String(userB._id) }, process.env.JWT_SECRET);
+        const userAToken = jwt.sign({ id: String(userAId) }, process.env.JWT_SECRET);
+
+        const server = app.listen(0);
+        const { port } = server.address();
+
+        try {
+            const [resB, resA] = await Promise.all([
+                fetch(`http://127.0.0.1:${port}/api/domains/overview`, {
+                    headers: { Cookie: `token=${userBToken}` },
+                }),
+                fetch(`http://127.0.0.1:${port}/api/domains/overview`, {
+                    headers: { Cookie: `token=${userAToken}` },
+                }),
+            ]);
+
+            assert.equal(resB.status, 200);
+            const jsonB = await resB.json();
+            assert.equal(jsonB.success, true);
+            assert.ok(jsonB.data.items.length >= 1);
+
+            const riyaEntry = jsonB.data.items.find(
+                (it) => it.store && String(it.store.id) === String(riyaStore._id)
+            );
+            assert.ok(riyaEntry);
+            assert.equal(riyaEntry.template.slug, "electronics-store");
+            assert.equal(riyaEntry.entitlements.allowCustomDomain, true);
+            assert.equal(riyaEntry.entitlements.allowSubdomain, true);
+            assert.equal(riyaEntry.activeDomain, "shop.riyatech.in");
+            assert.equal(riyaEntry.domains.length, 1);
+            assert.equal(jsonB.data.summary.activeDomains, 1);
+
+            // User A isolation: must not include User B's domains or stores
+            assert.equal(resA.status, 200);
+            const jsonA = await resA.json();
+            assert.equal(
+                jsonA.data.items.some((it) => it.activeDomain === "shop.riyatech.in"),
+                false
+            );
+        } finally {
             await new Promise((resolve) => server.close(resolve));
             if (prevSecret === undefined) delete process.env.JWT_SECRET;
             else process.env.JWT_SECRET = prevSecret;

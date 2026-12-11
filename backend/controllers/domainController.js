@@ -113,6 +113,25 @@ const getStoreDomains = async (req, res) => {
     }
 };
 
+// 5B. GET ALL PURCHASED TEMPLATES & DOMAINS OVERVIEW FOR USER
+const getDomainOverview = async (req, res) => {
+    try {
+        const data = await domainService.getUserDomainOverview(req.user.id);
+
+        return res.status(200).json({
+            success: true,
+            data,
+        });
+    } catch (error) {
+        return handleServiceError(
+            res,
+            error,
+            "Get domain overview error:",
+            "Unable to retrieve template domain overview."
+        );
+    }
+};
+
 // 6. SET PRIMARY DOMAIN
 const setPrimaryDomain = async (req, res) => {
     try {
@@ -166,6 +185,7 @@ module.exports = {
     getDomainVerificationInstructions,
     verifyCustomDomain,
     getStoreDomains,
+    getDomainOverview,
     setPrimaryDomain,
     removeDomain,
 };

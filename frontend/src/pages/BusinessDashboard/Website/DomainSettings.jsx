@@ -1,6 +1,7 @@
 // pages/BusinessDashboard/Website/DomainSettings.jsx
 
 import { useEffect, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { apiFetch } from "../../../utils/api";
 
 const PLAN_LABELS = {
@@ -10,6 +11,11 @@ const PLAN_LABELS = {
 };
 
 export default function DomainSettings() {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const requestedStoreId = searchParams.get("storeId") || "";
+
+  const [stores, setStores] = useState([]);
   const [store, setStore] = useState(null);
   const [entitlements, setEntitlements] = useState(null);
   const [domains, setDomains] = useState([]);
@@ -46,13 +52,27 @@ export default function DomainSettings() {
   // LOAD STORE AND DOMAINS
   // --------------------------------------------------
 
-  const loadDomains = async () => {
+  const loadDomains = async (overrideStoreId) => {
+    const resolvedStoreId =
+      typeof overrideStoreId === "string" ? overrideStoreId : requestedStoreId;
     try {
       setLoading(true);
       setError("");
 
-      const storeRes = await apiFetch("/config");
+      const configPath = resolvedStoreId
+        ? `/config?storeId=${encodeURIComponent(resolvedStoreId)}`
+        : "/config";
+
+      const [storeRes, allStoresRes] = await Promise.all([
+        apiFetch(configPath),
+        apiFetch("/config/all").catch(() => ({ data: [] })),
+      ]);
+
       const currentStore = storeRes.data;
+      const storeList = Array.isArray(allStoresRes?.data)
+        ? allStoresRes.data
+        : [];
+      setStores(storeList);
 
       if (!currentStore?._id) {
         throw new Error("No active storefront found.");
@@ -100,10 +120,21 @@ export default function DomainSettings() {
   useEffect(() => {
     let active = true;
 
-    apiFetch("/config")
-      .then(async (storeRes) => {
+    const configPath = requestedStoreId
+      ? `/config?storeId=${encodeURIComponent(requestedStoreId)}`
+      : "/config";
+
+    Promise.all([
+      apiFetch(configPath),
+      apiFetch("/config/all").catch(() => ({ data: [] })),
+    ])
+      .then(async ([storeRes, allStoresRes]) => {
         if (!active) return;
         const currentStore = storeRes.data;
+        const storeList = Array.isArray(allStoresRes?.data)
+          ? allStoresRes.data
+          : [];
+        setStores(storeList);
 
         if (!currentStore?._id) {
           throw new Error("No active storefront found.");
@@ -155,7 +186,7 @@ export default function DomainSettings() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [requestedStoreId]);
 
   // --------------------------------------------------
   // HANDLE DOMAIN TYPE
@@ -435,14 +466,53 @@ export default function DomainSettings() {
 
       {/* PAGE HEADER */}
 
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900">
-          Domain Settings
-        </h1>
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+        <div>
+          <Link
+            to="/dashboard/website/domain"
+            className="inline-flex items-center text-xs font-semibold text-[#EA580C] hover:underline"
+          >
+            ← Back to Domains
+          </Link>
+          <h1 className="mt-1 text-2xl font-bold text-gray-900">
+            Domain Settings
+          </h1>
 
-        <p className="mt-1 text-sm text-gray-500">
-          Manage your storefront URL, connect domains and check their status.
-        </p>
+          <p className="mt-1 text-sm text-gray-500">
+            Manage your storefront URL, connect domains and check their status.
+          </p>
+        </div>
+
+        {stores.length > 1 && (
+          <div className="min-w-[240px]">
+            <label
+              htmlFor="domain-store-selector"
+              className="block text-xs font-semibold text-gray-600"
+            >
+              Template Storefront
+            </label>
+            <select
+              id="domain-store-selector"
+              value={store._id}
+              onChange={(e) => {
+                setLoading(true);
+                navigate(
+                  `/dashboard/website/domain/settings?storeId=${encodeURIComponent(
+                    e.target.value
+                  )}`,
+                  { replace: true }
+                );
+              }}
+              className="mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-800 outline-none focus:border-orange-500"
+            >
+              {stores.map((s) => (
+                <option key={s._id} value={s._id}>
+                  {s.storeName} ({PLAN_LABELS[s.plan] || s.plan || "starter"})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
       {/* STORE AND PLAN INFORMATION */}

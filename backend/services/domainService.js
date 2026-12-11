@@ -4,6 +4,7 @@ const mongoose = require("mongoose");
 const crypto = require("crypto");
 const StoreConfig = require("../models/StoreConfig");
 const StoreDomain = require("../models/StoreDomain");
+const TemplatePurchase = require("../models/TemplatePurchase");
 const { validateDomain } = require("../utils/domainUtils");
 const { getVerificationRecord } = require("../utils/dnsVerification");
 const { getStoreEntitlements } = require("./entitlementService");
@@ -488,6 +489,173 @@ const getStoreDomains = async (userId, storeId) => {
 };
 
 /**
+ * Retrieve all purchased-template storefronts, plan entitlements, and registered domains
+ * for the authenticated business user.
+ */
+const getUserDomainOverview = async (userId) => {
+    const [purchases, stores, domains] = await Promise.all([
+        TemplatePurchase.find({ userId, status: "completed" })
+            .populate("templateId", "name slug category thumbnail isFree price version")
+            .populate("subscriptionId", "plan billingCycle status startDate expiryDate cancelAtPeriodEnd")
+            .sort({ purchasedAt: -1, createdAt: -1 })
+            .lean(),
+        StoreConfig.find({ userId })
+            .select("_id storeName slug templateId plan published status isPrimary createdAt")
+            .sort({ isPrimary: -1, createdAt: 1 })
+            .lean(),
+        StoreDomain.find({ userId })
+            .select(
+                "_id storeId domain domainType plan isVerified isRoutingReady isPrimary status verifiedAt lastCheckedAt createdAt"
+            )
+            .sort({ isPrimary: -1, createdAt: -1 })
+            .lean(),
+    ]);
+
+    const storeById = new Map();
+    for (const st of stores) {
+        storeById.set(String(st._id), st);
+    }
+
+    const domainsByStore = new Map();
+    for (const dom of domains) {
+        const key = String(dom.storeId);
+        if (!domainsByStore.has(key)) domainsByStore.set(key, []);
+        domainsByStore.get(key).push(dom);
+    }
+
+    const entitlementsByStore = new Map();
+    await Promise.all(
+        stores.map(async (st) => {
+            try {
+                const ent = await getStoreEntitlements(st._id, st);
+                entitlementsByStore.set(String(st._id), ent);
+            } catch {
+                entitlementsByStore.set(String(st._id), getPlanEntitlements(st.plan || "starter"));
+            }
+        })
+    );
+
+    const buildEntry = (purchase, st) => {
+        const storeKey = st ? String(st._id) : null;
+        const storeDomains = storeKey ? domainsByStore.get(storeKey) || [] : [];
+        const ents =
+            (storeKey && entitlementsByStore.get(storeKey)) ||
+            getPlanEntitlements(purchase?.plan || st?.plan || "starter");
+
+        const activeDomain =
+            storeDomains.find(
+                (d) => d.isPrimary && d.status === "active" && d.isRoutingReady
+            ) ||
+            storeDomains.find((d) => d.status === "active" && d.isRoutingReady) ||
+            null;
+
+        const tplDoc =
+            purchase?.templateId && typeof purchase.templateId === "object"
+                ? purchase.templateId
+                : null;
+        const subDoc =
+            purchase?.subscriptionId && typeof purchase.subscriptionId === "object"
+                ? purchase.subscriptionId
+                : null;
+
+        const slug = st?.slug ? String(st.slug).trim() : "";
+
+        return {
+            id: purchase ? `purchase:${purchase._id}` : `store:${storeKey}`,
+            purchaseId: purchase?._id ? String(purchase._id) : null,
+            purchasedAt: purchase?.purchasedAt || purchase?.activatedAt || purchase?.createdAt || st?.createdAt || null,
+            purchaseAmount: Number(purchase?.totalAmount || 0),
+            billingCycle: purchase?.billingCycle || subDoc?.billingCycle || "monthly",
+            template: {
+                id: tplDoc?._id ? String(tplDoc._id) : null,
+                name: tplDoc?.name || purchase?.templateSlug || st?.templateId || "Storefront Template",
+                slug: tplDoc?.slug || purchase?.templateSlug || st?.templateId || "",
+                category: tplDoc?.category || "Template",
+                thumbnail: tplDoc?.thumbnail || "",
+                isFree: tplDoc ? Boolean(tplDoc.isFree) : Number(purchase?.totalAmount || 0) === 0,
+                price: Number(tplDoc?.price ?? purchase?.amount ?? 0),
+            },
+            store: st
+                ? {
+                      id: String(st._id),
+                      storeName: st.storeName,
+                      slug,
+                      templateId: st.templateId,
+                      plan: st.plan || "starter",
+                      published: Boolean(st.published),
+                      status: st.status || "active",
+                      isPrimary: Boolean(st.isPrimary),
+                      pathUrl: slug ? `/s/${slug}` : null,
+                      suggestedSubdomain:
+                          ents.allowSubdomain && slug ? `${slug}.tandavv.in` : null,
+                  }
+                : null,
+            entitlements: {
+                effectivePlan: ents.effectivePlan || ents.planId || "starter",
+                planName: ents.planName || "Starter",
+                allowSubdomain: Boolean(ents.allowSubdomain),
+                allowCustomDomain: Boolean(ents.allowCustomDomain),
+                subscriptionStatus: ents.subscriptionStatus || subDoc?.status || "active",
+                isInGracePeriod: Boolean(ents.isInGracePeriod),
+                graceDaysRemaining: Number(ents.graceDaysRemaining || 0),
+                isDowngraded: Boolean(ents.isDowngraded),
+            },
+            subscription: subDoc
+                ? {
+                      id: String(subDoc._id),
+                      plan: subDoc.plan,
+                      billingCycle: subDoc.billingCycle,
+                      status: subDoc.status,
+                      startDate: subDoc.startDate || null,
+                      expiryDate: subDoc.expiryDate || null,
+                      isLifetime: !subDoc.expiryDate,
+                      cancelAtPeriodEnd: Boolean(subDoc.cancelAtPeriodEnd),
+                  }
+                : null,
+            domains: storeDomains,
+            activeDomain: activeDomain ? activeDomain.domain : null,
+        };
+    };
+
+    const items = [];
+    const seenStoreIds = new Set();
+
+    for (const p of purchases) {
+        const sid = p.storeId ? String(p.storeId) : null;
+        const st = sid ? storeById.get(sid) || null : null;
+        if (sid) seenStoreIds.add(sid);
+        items.push(buildEntry(p, st));
+    }
+
+    for (const st of stores) {
+        const sid = String(st._id);
+        if (!seenStoreIds.has(sid)) {
+            items.push(buildEntry(null, st));
+        }
+    }
+
+    const activeDomainsCount = domains.filter(
+        (d) => d.status === "active" && d.isRoutingReady
+    ).length;
+    const pendingDomainsCount = domains.filter(
+        (d) => d.status === "pending" || (d.status === "active" && !d.isRoutingReady)
+    ).length;
+
+    return {
+        items,
+        summary: {
+            totalPurchases: purchases.length,
+            totalStores: stores.length,
+            totalRegisteredDomains: domains.length,
+            activeDomains: activeDomainsCount,
+            pendingDomains: pendingDomainsCount,
+            subdomainEnabledCount: items.filter((i) => i.entitlements.allowSubdomain).length,
+            customDomainEnabledCount: items.filter((i) => i.entitlements.allowCustomDomain).length,
+        },
+    };
+};
+
+/**
  * Promote an active, routing-ready domain to primary for its storefront.
  */
 const setPrimaryDomain = async (userId, domainId) => {
@@ -603,6 +771,7 @@ module.exports = {
     getDomainVerificationInstructions,
     verifyCustomDomain,
     getStoreDomains,
+    getUserDomainOverview,
     setPrimaryDomain,
     removeDomain,
 };

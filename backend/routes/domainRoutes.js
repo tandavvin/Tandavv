@@ -8,6 +8,7 @@ const {
   getDomainVerificationInstructions,
   verifyCustomDomain,
   getStoreDomains,
+  getDomainOverview,
   setPrimaryDomain,
   removeDomain,
 } = require("../controllers/domainController");
@@ -45,6 +46,7 @@ router.delete(
   removeDomain
 );
 
+router.get("/overview", getDomainOverview);
 router.get("/", getStoreDomains);
 
 router.get(
