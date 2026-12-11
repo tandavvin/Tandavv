@@ -61,6 +61,137 @@ const formatDomainSummary = (plan) => {
     return "/s/:slug Only";
 };
 
+const PLAN_IDS = ["starter", "pro", "business_growth"];
+
+const PLAN_LABELS = {
+    starter: "Starter",
+    pro: "Pro Storefront",
+    business_growth: "Business Growth",
+};
+
+const planToFormEntry = (plan = {}) => ({
+    name: plan.name || PLAN_LABELS[plan.id] || "",
+    monthlyPriceRupees: String(Math.round(Number(plan.monthlyPricePaise || 0) / 100)),
+    yearlyPriceRupees: String(Math.round(Number(plan.yearlyPricePaise || 0) / 100)),
+    monthlyDurationDays: String(Number(plan.monthlyDurationDays ?? 0)),
+    yearlyDurationDays: String(Number(plan.yearlyDurationDays ?? 0)),
+    allowPaidTemplates: Boolean(plan.allowPaidTemplates),
+    templateLicenseType: plan.templateLicenseType || "free_only",
+    maxFreeTemplates:
+        plan.maxFreeTemplates === null || plan.maxFreeTemplates === undefined
+            ? ""
+            : String(plan.maxFreeTemplates),
+    maxStores: String(Number(plan.maxStores || 1)),
+    maxProducts:
+        plan.maxProducts === null || plan.maxProducts === undefined
+            ? ""
+            : String(plan.maxProducts),
+    gstRatePercent: String(Number(plan.gstRatePercent ?? 0)),
+    gstMode: plan.gstMode === "exclusive" ? "exclusive" : "inclusive",
+    allowSeo: plan.allowSeo !== false,
+    seoLevel: plan.seoLevel || (plan.allowSeo === false ? "none" : "basic"),
+    allowSubdomain: Boolean(plan.allowSubdomain),
+    allowCustomDomain: Boolean(plan.allowCustomDomain),
+});
+
+const buildTemplatePlansForm = (plansList = [], fallbackList = []) => {
+    const map = {};
+    for (const pid of PLAN_IDS) {
+        const match =
+            plansList.find((p) => p.id === pid) ||
+            fallbackList.find((p) => p.id === pid) || { id: pid };
+        map[pid] = planToFormEntry({ ...match, id: pid });
+    }
+    return map;
+};
+
+const serializePlanFormEntry = (entry = {}, planId) => {
+    const label = entry.name?.trim() || PLAN_LABELS[planId] || planId;
+    const monthlyPriceRupees = Number(entry.monthlyPriceRupees);
+    const yearlyPriceRupees = Number(entry.yearlyPriceRupees);
+    const monthlyDurationDays = Number.parseInt(entry.monthlyDurationDays, 10);
+    const yearlyDurationDays = Number.parseInt(entry.yearlyDurationDays, 10);
+    const maxStores = Number.parseInt(entry.maxStores, 10);
+    const maxProducts =
+        String(entry.maxProducts).trim() === ""
+            ? null
+            : Number.parseInt(entry.maxProducts, 10);
+    const maxFreeTemplates =
+        String(entry.maxFreeTemplates).trim() === ""
+            ? null
+            : Number.parseInt(entry.maxFreeTemplates, 10);
+    const gstRatePercent = Number(entry.gstRatePercent);
+
+    if (
+        !Number.isFinite(monthlyPriceRupees) ||
+        monthlyPriceRupees < 0 ||
+        !Number.isFinite(yearlyPriceRupees) ||
+        yearlyPriceRupees < 0
+    ) {
+        throw new Error(`${label}: plan prices must be zero or positive INR amounts.`);
+    }
+
+    if (
+        !Number.isInteger(monthlyDurationDays) ||
+        monthlyDurationDays < 0 ||
+        monthlyDurationDays > 3650 ||
+        !Number.isInteger(yearlyDurationDays) ||
+        yearlyDurationDays < 0 ||
+        yearlyDurationDays > 3650
+    ) {
+        throw new Error(
+            `${label}: expiry durations must be whole days between 0 (Lifetime) and 3650.`
+        );
+    }
+
+    if (!Number.isInteger(maxStores) || maxStores < 1 || maxStores > 100) {
+        throw new Error(`${label}: max storefronts must be a whole number between 1 and 100.`);
+    }
+
+    if (
+        maxProducts !== null &&
+        (!Number.isInteger(maxProducts) || maxProducts < 1 || maxProducts > 100000)
+    ) {
+        throw new Error(
+            `${label}: max products must be blank (Unlimited) or a whole number from 1 to 100000.`
+        );
+    }
+
+    if (
+        maxFreeTemplates !== null &&
+        (!Number.isInteger(maxFreeTemplates) || maxFreeTemplates < 0 || maxFreeTemplates > 100)
+    ) {
+        throw new Error(
+            `${label}: free templates limit must be blank (Unlimited) or a whole number from 0 to 100.`
+        );
+    }
+
+    if (!Number.isFinite(gstRatePercent) || gstRatePercent < 0 || gstRatePercent > 100) {
+        throw new Error(`${label}: GST rate must be between 0% and 100%.`);
+    }
+
+    const allowSeo = Boolean(entry.allowSeo) && entry.seoLevel !== "none";
+
+    return {
+        name: label,
+        monthlyPricePaise: Math.round(monthlyPriceRupees * 100),
+        yearlyPricePaise: Math.round(yearlyPriceRupees * 100),
+        monthlyDurationDays,
+        yearlyDurationDays,
+        allowPaidTemplates: Boolean(entry.allowPaidTemplates),
+        templateLicenseType: entry.templateLicenseType || "free_only",
+        maxFreeTemplates,
+        maxStores,
+        maxProducts,
+        gstRatePercent: Math.round(gstRatePercent * 100) / 100,
+        gstMode: entry.gstMode === "exclusive" ? "exclusive" : "inclusive",
+        allowSeo,
+        seoLevel: allowSeo ? entry.seoLevel || "basic" : "none",
+        allowSubdomain: Boolean(entry.allowSubdomain),
+        allowCustomDomain: Boolean(entry.allowCustomDomain),
+    };
+};
+
 const EMPTY_FORM = {
     name: "",
     slug: "",
@@ -143,32 +274,15 @@ export default function AdminTemplates() {
     const [selectedTemplate, setSelectedTemplate] = useState(null);
     const [deletingTemplate, setDeletingTemplate] = useState(null);
 
-    const [plans, setPlans] = useState([]);
-    const [plansLoading, setPlansLoading] = useState(true);
-    const [editingPlan, setEditingPlan] = useState(null);
-    const [planForm, setPlanForm] = useState({
-        name: "",
-        monthlyPriceRupees: "0",
-        yearlyPriceRupees: "0",
-        monthlyDurationDays: "0",
-        yearlyDurationDays: "0",
-        allowPaidTemplates: false,
-        templateLicenseType: "free_only",
-        maxFreeTemplates: "1",
-        maxStores: "1",
-        maxProducts: "",
-        gstRatePercent: "0",
-        gstMode: "inclusive",
-        allowSeo: true,
-        seoLevel: "basic",
-        allowSubdomain: false,
-        allowCustomDomain: false,
-    });
-    const [savingPlan, setSavingPlan] = useState(false);
+    const [defaultPlans, setDefaultPlans] = useState([]);
+    const [modalTab, setModalTab] = useState("details");
+    const [activePlanId, setActivePlanId] = useState("starter");
+    const [templatePlansForm, setTemplatePlansForm] = useState(() =>
+        buildTemplatePlansForm([])
+    );
 
     const triggerReload = () => {
         setLoading(true);
-        setPlansLoading(true);
         setError("");
         setRefreshKey((k) => k + 1);
     };
@@ -190,6 +304,9 @@ export default function AdminTemplates() {
             .then((res) => {
                 setError("");
                 setTemplates(Array.isArray(res?.data) ? res.data : []);
+                if (Array.isArray(res?.defaultPlans)) {
+                    setDefaultPlans(res.defaultPlans);
+                }
                 setCategories(Array.isArray(res?.categories) ? res.categories : []);
                 if (res?.statistics) setStatistics(res.statistics);
                 if (res?.pagination) setPagination(res.pagination);
@@ -208,38 +325,18 @@ export default function AdminTemplates() {
         return () => controller.abort();
     }, [page, search, categoryFilter, pricingFilter, statusFilter, refreshKey]);
 
-    useEffect(() => {
-        const controller = new AbortController();
-
-        apiFetch("/admin/templates/plans", {
-            signal: controller.signal,
-        })
-            .then((res) => {
-                setPlans(Array.isArray(res?.data) ? res.data : []);
-            })
-            .catch((err) => {
-                if (err.name === "AbortError") return;
-                console.error("Failed to fetch admin plan settings:", err);
-                setError((prev) => prev || err.message || "Failed to load subscription plans.");
-            })
-            .finally(() => {
-                if (!controller.signal.aborted) {
-                    setPlansLoading(false);
-                }
-            });
-
-        return () => controller.abort();
-    }, [refreshKey]);
-
     const openCreateModal = () => {
         if (!canCreateTemplates) return;
         setEditingTemplate(null);
         setFormData(EMPTY_FORM);
+        setTemplatePlansForm(buildTemplatePlansForm([], defaultPlans));
+        setActivePlanId("starter");
+        setModalTab("details");
         setShowForm(true);
     };
 
     const openEditModal = (tpl) => {
-        if (!canEditTemplates) return;
+        if (!canEditTemplates && !canManagePlans) return;
         setEditingTemplate(tpl);
         setFormData({
             name: tpl.name || "",
@@ -255,7 +352,29 @@ export default function AdminTemplates() {
                 ? tpl.features.join(", ")
                 : "",
         });
+        setTemplatePlansForm(
+            buildTemplatePlansForm(
+                Array.isArray(tpl.plans) ? tpl.plans : [],
+                defaultPlans
+            )
+        );
+        setActivePlanId("starter");
+        setModalTab(canEditTemplates ? "details" : "plans");
         setShowForm(true);
+    };
+
+    const handleResetTemplatePlansToDefaults = () => {
+        setTemplatePlansForm(buildTemplatePlansForm([], defaultPlans));
+    };
+
+    const updateActivePlanField = (patch) => {
+        setTemplatePlansForm((prev) => ({
+            ...prev,
+            [activePlanId]: {
+                ...(prev[activePlanId] || {}),
+                ...patch,
+            },
+        }));
     };
 
     const handleSaveTemplate = async (e) => {
@@ -265,6 +384,23 @@ export default function AdminTemplates() {
         setSaving(true);
         setError("");
         setActionMessage("");
+
+        let serializedPlanOverrides = null;
+        if (canManagePlans) {
+            try {
+                serializedPlanOverrides = {};
+                for (const pid of PLAN_IDS) {
+                    serializedPlanOverrides[pid] = serializePlanFormEntry(
+                        templatePlansForm[pid],
+                        pid
+                    );
+                }
+            } catch (validationErr) {
+                setError(validationErr.message || "Invalid plan configuration.");
+                setSaving(false);
+                return;
+            }
+        }
 
         const rupees = Math.max(0, Number(formData.priceRupees || 0));
         const pricePaise = formData.isFree ? 0 : Math.round(rupees * 100);
@@ -285,14 +421,24 @@ export default function AdminTemplates() {
             isActive: Boolean(formData.isPublished),
             version: formData.version.trim() || "1.0.0",
             features,
+            ...(canManagePlans && serializedPlanOverrides
+                ? { planOverrides: serializedPlanOverrides }
+                : {}),
         };
 
         try {
             if (editingTemplate) {
-                await apiFetch(`/admin/templates/${editingTemplate._id}`, {
-                    method: "PUT",
-                    body: payload,
-                });
+                if (canEditTemplates) {
+                    await apiFetch(`/admin/templates/${editingTemplate._id}`, {
+                        method: "PUT",
+                        body: payload,
+                    });
+                } else if (canManagePlans && serializedPlanOverrides) {
+                    await apiFetch(`/admin/templates/${editingTemplate._id}/plans`, {
+                        method: "PUT",
+                        body: { planOverrides: serializedPlanOverrides },
+                    });
+                }
                 setActionMessage("Template updated successfully.");
             } else {
                 await apiFetch("/admin/templates", {
@@ -364,154 +510,8 @@ export default function AdminTemplates() {
         }
     };
 
-    const openEditPlanModal = (plan) => {
-        if (!canManagePlans || !plan) return;
-        setError("");
-        setActionMessage("");
-        setEditingPlan(plan);
-        setPlanForm({
-            name: plan.name || "",
-            monthlyPriceRupees: String(
-                Math.round(Number(plan.monthlyPricePaise || 0) / 100)
-            ),
-            yearlyPriceRupees: String(
-                Math.round(Number(plan.yearlyPricePaise || 0) / 100)
-            ),
-            monthlyDurationDays: String(Number(plan.monthlyDurationDays ?? 0)),
-            yearlyDurationDays: String(Number(plan.yearlyDurationDays ?? 0)),
-            allowPaidTemplates: Boolean(plan.allowPaidTemplates),
-            templateLicenseType: plan.templateLicenseType || "free_only",
-            maxFreeTemplates:
-                plan.maxFreeTemplates === null || plan.maxFreeTemplates === undefined
-                    ? ""
-                    : String(plan.maxFreeTemplates),
-            maxStores: String(Number(plan.maxStores || 1)),
-            maxProducts:
-                plan.maxProducts === null || plan.maxProducts === undefined
-                    ? ""
-                    : String(plan.maxProducts),
-            gstRatePercent: String(Number(plan.gstRatePercent ?? 0)),
-            gstMode: plan.gstMode === "exclusive" ? "exclusive" : "inclusive",
-            allowSeo: plan.allowSeo !== false,
-            seoLevel: plan.seoLevel || (plan.allowSeo === false ? "none" : "basic"),
-            allowSubdomain: Boolean(plan.allowSubdomain),
-            allowCustomDomain: Boolean(plan.allowCustomDomain),
-        });
-    };
-
-    const handleSavePlan = async (e) => {
-        e.preventDefault();
-        if (!canManagePlans || !editingPlan || savingPlan) return;
-
-        const monthlyPriceRupees = Number(planForm.monthlyPriceRupees);
-        const yearlyPriceRupees = Number(planForm.yearlyPriceRupees);
-        const monthlyDurationDays = Number.parseInt(planForm.monthlyDurationDays, 10);
-        const yearlyDurationDays = Number.parseInt(planForm.yearlyDurationDays, 10);
-        const maxStores = Number.parseInt(planForm.maxStores, 10);
-        const maxProducts =
-            String(planForm.maxProducts).trim() === ""
-                ? null
-                : Number.parseInt(planForm.maxProducts, 10);
-        const maxFreeTemplates =
-            String(planForm.maxFreeTemplates).trim() === ""
-                ? null
-                : Number.parseInt(planForm.maxFreeTemplates, 10);
-        const gstRatePercent = Number(planForm.gstRatePercent);
-
-        if (
-            !Number.isFinite(monthlyPriceRupees) ||
-            monthlyPriceRupees < 0 ||
-            !Number.isFinite(yearlyPriceRupees) ||
-            yearlyPriceRupees < 0
-        ) {
-            setError("Plan prices must be zero or positive INR amounts.");
-            return;
-        }
-
-        if (
-            !Number.isInteger(monthlyDurationDays) ||
-            monthlyDurationDays < 0 ||
-            monthlyDurationDays > 3650 ||
-            !Number.isInteger(yearlyDurationDays) ||
-            yearlyDurationDays < 0 ||
-            yearlyDurationDays > 3650
-        ) {
-            setError("Expiry durations must be whole days between 0 (Lifetime) and 3650.");
-            return;
-        }
-
-        if (!Number.isInteger(maxStores) || maxStores < 1 || maxStores > 100) {
-            setError("Storefronts limit must be a whole number between 1 and 100.");
-            return;
-        }
-
-        if (
-            maxProducts !== null &&
-            (!Number.isInteger(maxProducts) || maxProducts < 1 || maxProducts > 100000)
-        ) {
-            setError("Max products must be blank (Unlimited) or a whole number from 1 to 100000.");
-            return;
-        }
-
-        if (
-            maxFreeTemplates !== null &&
-            (!Number.isInteger(maxFreeTemplates) || maxFreeTemplates < 0 || maxFreeTemplates > 100)
-        ) {
-            setError("Free templates allowance must be blank (Unlimited) or a whole number from 0 to 100.");
-            return;
-        }
-
-        if (!Number.isFinite(gstRatePercent) || gstRatePercent < 0 || gstRatePercent > 100) {
-            setError("GST rate must be between 0% and 100%.");
-            return;
-        }
-
-        try {
-            setSavingPlan(true);
-            setError("");
-            setActionMessage("");
-
-            const res = await apiFetch(`/admin/templates/plans/${editingPlan.id}`, {
-                method: "PUT",
-                body: {
-                    name: planForm.name.trim() || editingPlan.name,
-                    monthlyPricePaise: Math.round(monthlyPriceRupees * 100),
-                    yearlyPricePaise: Math.round(yearlyPriceRupees * 100),
-                    monthlyDurationDays,
-                    yearlyDurationDays,
-                    allowPaidTemplates: Boolean(planForm.allowPaidTemplates),
-                    templateLicenseType: planForm.templateLicenseType,
-                    maxFreeTemplates,
-                    maxStores,
-                    maxProducts,
-                    gstRatePercent: Math.round(gstRatePercent * 100) / 100,
-                    gstMode: planForm.gstMode,
-                    allowSeo: Boolean(planForm.allowSeo) && planForm.seoLevel !== "none",
-                    seoLevel: planForm.allowSeo ? planForm.seoLevel : "none",
-                    allowSubdomain: Boolean(planForm.allowSubdomain),
-                    allowCustomDomain: Boolean(planForm.allowCustomDomain),
-                },
-            });
-
-            if (res?.data) {
-                setPlans((prev) =>
-                    prev.map((item) =>
-                        item.id === editingPlan.id ? res.data : item
-                    )
-                );
-            }
-
-            setActionMessage(
-                `Updated ${planForm.name.trim() || editingPlan.name} plan configuration.`
-            );
-            setEditingPlan(null);
-            triggerReload();
-        } catch (err) {
-            setError(err.message || "Failed to update subscription plan.");
-        } finally {
-            setSavingPlan(false);
-        }
-    };
+    const currentPlanForm =
+        templatePlansForm[activePlanId] || planToFormEntry({ id: activePlanId });
 
     return (
         <div className="space-y-6">
@@ -597,137 +597,6 @@ export default function AdminTemplates() {
                     icon={Tag}
                     description="Premium licensed templates"
                 />
-            </div>
-
-            {/* Subscription Plans Pricing & Expiry */}
-            <div className="rounded-2xl border border-gray-200 bg-white p-5 sm:p-6">
-                <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-                    <div>
-                        <h2 className="flex items-center gap-2 text-lg font-bold text-gray-900">
-                            <CreditCard size={18} className="text-orange-600" />
-                            Template Plans, License, StoreFront, GST, SEO &amp; Domains
-                        </h2>
-                        <p className="mt-1 text-xs text-gray-500">
-                            Configure INR pricing, validity days (0 = Lifetime), template license, storefront quotas, GST, SEO access, and domain rules.
-                        </p>
-                    </div>
-                    {!canManagePlans && (
-                        <span className="inline-flex items-center rounded-full border border-gray-200 bg-gray-50 px-3 py-1 text-xs font-medium text-gray-600">
-                            Read-only (Manage Template Plans required)
-                        </span>
-                    )}
-                </div>
-
-                {plansLoading && plans.length === 0 ? (
-                    <div className="mt-4 flex items-center gap-2 text-sm text-gray-500">
-                        <Loader2 size={16} className="animate-spin text-orange-600" />
-                        Loading subscription plans...
-                    </div>
-                ) : (
-                    <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
-                        {plans.map((plan) => (
-                            <div
-                                key={plan.id}
-                                className="flex flex-col justify-between rounded-xl border border-gray-200 bg-gray-50/60 p-4"
-                            >
-                                <div>
-                                    <div className="flex items-center justify-between gap-2">
-                                        <h3 className="text-base font-bold text-gray-900">
-                                            {plan.name}
-                                        </h3>
-                                        <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-500 ring-1 ring-gray-200">
-                                            {plan.id}
-                                        </span>
-                                    </div>
-
-                                    <div className="mt-3 grid grid-cols-2 gap-2.5">
-                                        <div className="rounded-lg border border-gray-200 bg-white p-2.5">
-                                            <p className="text-[11px] font-medium text-gray-500">
-                                                Monthly Plan
-                                            </p>
-                                            <p className="mt-0.5 text-sm font-bold text-gray-900">
-                                                {formatPaiseToINR(plan.monthlyPricePaise, {
-                                                    isFree: Number(plan.monthlyPricePaise || 0) === 0,
-                                                })}
-                                            </p>
-                                            <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-gray-600">
-                                                <Clock size={11} className="text-orange-600" />
-                                                {formatPlanExpiryLabel(plan.monthlyDurationDays)}
-                                            </p>
-                                        </div>
-
-                                        <div className="rounded-lg border border-gray-200 bg-white p-2.5">
-                                            <p className="text-[11px] font-medium text-gray-500">
-                                                Yearly Plan
-                                            </p>
-                                            <p className="mt-0.5 text-sm font-bold text-gray-900">
-                                                {formatPaiseToINR(plan.yearlyPricePaise, {
-                                                    isFree: Number(plan.yearlyPricePaise || 0) === 0,
-                                                })}
-                                            </p>
-                                            <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-gray-600">
-                                                <Clock size={11} className="text-orange-600" />
-                                                {formatPlanExpiryLabel(plan.yearlyDurationDays)}
-                                            </p>
-                                        </div>
-                                    </div>
-
-                                    <dl className="mt-3 space-y-1.5 rounded-lg border border-gray-200 bg-white p-3 text-xs">
-                                        <div className="flex items-center justify-between gap-2">
-                                            <dt className="text-gray-500">Template License</dt>
-                                            <dd className="text-right font-semibold text-gray-900">
-                                                {plan.allowPaidTemplates
-                                                    ? `Paid + Free (${LICENSE_TYPE_LABELS[plan.templateLicenseType] || "Standard"})`
-                                                    : `Free Only${plan.maxFreeTemplates !== null && plan.maxFreeTemplates !== undefined ? ` (${plan.maxFreeTemplates} max)` : " (Unlimited)"}`}
-                                            </dd>
-                                        </div>
-                                        <div className="flex items-center justify-between gap-2">
-                                            <dt className="text-gray-500">StoreFront</dt>
-                                            <dd className="text-right font-semibold text-gray-900">
-                                                {plan.maxStores || 1} store{Number(plan.maxStores || 1) === 1 ? "" : "s"} •{" "}
-                                                {plan.maxProducts === null || plan.maxProducts === undefined
-                                                    ? "Unlimited products"
-                                                    : `${plan.maxProducts} products`}
-                                            </dd>
-                                        </div>
-                                        <div className="flex items-center justify-between gap-2">
-                                            <dt className="text-gray-500">GST</dt>
-                                            <dd className="text-right font-semibold text-gray-900">
-                                                {Number(plan.gstRatePercent || 0)}% (
-                                                {plan.gstMode === "exclusive" ? "Exclusive" : "Inclusive"})
-                                            </dd>
-                                        </div>
-                                        <div className="flex items-center justify-between gap-2">
-                                            <dt className="text-gray-500">SEO</dt>
-                                            <dd className="text-right font-semibold text-gray-900">
-                                                {plan.allowSeo === false
-                                                    ? "Disabled"
-                                                    : SEO_LEVEL_LABELS[plan.seoLevel] || "Basic Meta SEO"}
-                                            </dd>
-                                        </div>
-                                        <div className="flex items-center justify-between gap-2">
-                                            <dt className="text-gray-500">Domain</dt>
-                                            <dd className="text-right font-semibold text-gray-900">
-                                                {formatDomainSummary(plan)}
-                                            </dd>
-                                        </div>
-                                    </dl>
-                                </div>
-
-                                {canManagePlans && (
-                                    <button
-                                        type="button"
-                                        onClick={() => openEditPlanModal(plan)}
-                                        className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-orange-200 bg-white px-3 py-2 text-xs font-semibold text-orange-700 transition hover:bg-orange-50"
-                                    >
-                                        <Pencil size={13} />
-                                        Edit Plan Settings
-                                    </button>
-                                )}
-                            </div>
-                        ))}
-                    </div>
-                )}
             </div>
 
             {/* Filters & Table */}
@@ -871,28 +740,35 @@ export default function AdminTemplates() {
                                                         <Eye size={16} />
                                                     </button>
 
+                                                    {(canEditTemplates || canManagePlans) && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => openEditModal(tpl)}
+                                                            title={
+                                                                canEditTemplates && canManagePlans
+                                                                    ? "Edit template & plans"
+                                                                    : canManagePlans
+                                                                    ? "Configure template plans"
+                                                                    : "Edit template"
+                                                            }
+                                                            className="rounded-lg p-2 text-gray-500 hover:bg-orange-50 hover:text-orange-600"
+                                                        >
+                                                            <Pencil size={16} />
+                                                        </button>
+                                                    )}
+
                                                     {canEditTemplates && (
-                                                        <>
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => openEditModal(tpl)}
-                                                                title="Edit template"
-                                                                className="rounded-lg p-2 text-gray-500 hover:bg-orange-50 hover:text-orange-600"
-                                                            >
-                                                                <Pencil size={16} />
-                                                            </button>
-                                                            <button
-                                                                type="button"
-                                                                disabled={processingId === tpl._id}
-                                                                onClick={() => handleTogglePublish(tpl)}
-                                                                title={
-                                                                    isPub ? "Unpublish" : "Publish"
-                                                                }
-                                                                className="rounded-lg p-2 text-gray-500 hover:bg-blue-50 hover:text-blue-600 disabled:opacity-50"
-                                                            >
-                                                                <Power size={16} />
-                                                            </button>
-                                                        </>
+                                                        <button
+                                                            type="button"
+                                                            disabled={processingId === tpl._id}
+                                                            onClick={() => handleTogglePublish(tpl)}
+                                                            title={
+                                                                isPub ? "Unpublish" : "Publish"
+                                                            }
+                                                            className="rounded-lg p-2 text-gray-500 hover:bg-blue-50 hover:text-blue-600 disabled:opacity-50"
+                                                        >
+                                                            <Power size={16} />
+                                                        </button>
                                                     )}
 
                                                     {canDeleteTemplates && (
@@ -951,11 +827,18 @@ export default function AdminTemplates() {
             {/* Create / Edit Modal */}
             {showForm && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-                    <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
+                    <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
                         <div className="flex items-center justify-between border-b border-gray-100 pb-4">
-                            <h2 className="text-lg font-bold text-gray-900">
-                                {editingTemplate ? "Edit Template" : "Create Template"}
-                            </h2>
+                            <div>
+                                <h2 className="text-lg font-bold text-gray-900">
+                                    {editingTemplate
+                                        ? `Edit Template: ${editingTemplate.name}`
+                                        : "Create Template"}
+                                </h2>
+                                <p className="mt-0.5 text-xs text-gray-500">
+                                    Manage template catalog info and plan pricing, validity, license, storefront, GST, SEO &amp; domain settings.
+                                </p>
+                            </div>
                             <button
                                 type="button"
                                 onClick={() => setShowForm(false)}
@@ -965,162 +848,610 @@ export default function AdminTemplates() {
                             </button>
                         </div>
 
-                        <form onSubmit={handleSaveTemplate} className="mt-4 space-y-4">
-                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                                <div>
-                                    <label className="mb-1 block text-xs font-semibold text-gray-700">
-                                        Template Name *
-                                    </label>
-                                    <input
-                                        required
-                                        value={formData.name}
-                                        onChange={(e) =>
-                                            setFormData((p) => ({ ...p, name: e.target.value }))
-                                        }
-                                        className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-500"
-                                    />
-                                </div>
-
-                                <div>
-                                    <label className="mb-1 block text-xs font-semibold text-gray-700">
-                                        Category *
-                                    </label>
-                                    <input
-                                        required
-                                        value={formData.category}
-                                        onChange={(e) =>
-                                            setFormData((p) => ({
-                                                ...p,
-                                                category: e.target.value,
-                                            }))
-                                        }
-                                        placeholder="e.g. E-commerce"
-                                        className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-500"
-                                    />
-                                </div>
+                        {canManagePlans && (
+                            <div className="mt-4 flex flex-wrap gap-2 border-b border-gray-100 pb-3">
+                                {(!editingTemplate || canEditTemplates) && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setModalTab("details")}
+                                        className={`rounded-xl px-4 py-2 text-xs font-semibold transition ${
+                                            modalTab === "details"
+                                                ? "bg-orange-600 text-white"
+                                                : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                                        }`}
+                                    >
+                                        Template Details
+                                    </button>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={() => setModalTab("plans")}
+                                    className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition ${
+                                        modalTab === "plans"
+                                            ? "bg-orange-600 text-white"
+                                            : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                                    }`}
+                                >
+                                    <CreditCard size={14} />
+                                    Plans, License, StoreFront, GST, SEO &amp; Domains
+                                </button>
                             </div>
+                        )}
 
-                            {!editingTemplate && (
-                                <div>
-                                    <label className="mb-1 block text-xs font-semibold text-gray-700">
-                                        Slug (optional)
-                                    </label>
-                                    <input
-                                        value={formData.slug}
-                                        onChange={(e) =>
-                                            setFormData((p) => ({ ...p, slug: e.target.value }))
-                                        }
-                                        placeholder="auto-generated from name"
-                                        className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-500"
-                                    />
+                        <form onSubmit={handleSaveTemplate} className="mt-4 space-y-4">
+                            {modalTab === "details" && (!editingTemplate || canEditTemplates) && (
+                                <div className="space-y-4">
+                                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                        <div>
+                                            <label className="mb-1 block text-xs font-semibold text-gray-700">
+                                                Template Name *
+                                            </label>
+                                            <input
+                                                required
+                                                value={formData.name}
+                                                onChange={(e) =>
+                                                    setFormData((p) => ({ ...p, name: e.target.value }))
+                                                }
+                                                className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-500"
+                                            />
+                                        </div>
+
+                                        <div>
+                                            <label className="mb-1 block text-xs font-semibold text-gray-700">
+                                                Category *
+                                            </label>
+                                            <input
+                                                required
+                                                value={formData.category}
+                                                onChange={(e) =>
+                                                    setFormData((p) => ({
+                                                        ...p,
+                                                        category: e.target.value,
+                                                    }))
+                                                }
+                                                placeholder="e.g. E-commerce"
+                                                className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-500"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    {!editingTemplate && (
+                                        <div>
+                                            <label className="mb-1 block text-xs font-semibold text-gray-700">
+                                                Slug (optional)
+                                            </label>
+                                            <input
+                                                value={formData.slug}
+                                                onChange={(e) =>
+                                                    setFormData((p) => ({ ...p, slug: e.target.value }))
+                                                }
+                                                placeholder="auto-generated from name"
+                                                className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-500"
+                                            />
+                                        </div>
+                                    )}
+
+                                    <div>
+                                        <label className="mb-1 block text-xs font-semibold text-gray-700">
+                                            Description
+                                        </label>
+                                        <textarea
+                                            rows={2}
+                                            value={formData.description}
+                                            onChange={(e) =>
+                                                setFormData((p) => ({
+                                                    ...p,
+                                                    description: e.target.value,
+                                                }))
+                                            }
+                                            className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-500"
+                                        />
+                                    </div>
+
+                                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                        <div>
+                                            <label className="mb-1 block text-xs font-semibold text-gray-700">
+                                                Price (INR ₹)
+                                            </label>
+                                            <input
+                                                type="number"
+                                                min="0"
+                                                disabled={formData.isFree}
+                                                value={formData.isFree ? "0" : formData.priceRupees}
+                                                onChange={(e) =>
+                                                    setFormData((p) => ({
+                                                        ...p,
+                                                        priceRupees: e.target.value,
+                                                    }))
+                                                }
+                                                className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-500 disabled:bg-gray-100"
+                                            />
+                                        </div>
+
+                                        <div>
+                                            <label className="mb-1 block text-xs font-semibold text-gray-700">
+                                                Version
+                                            </label>
+                                            <input
+                                                value={formData.version}
+                                                onChange={(e) =>
+                                                    setFormData((p) => ({
+                                                        ...p,
+                                                        version: e.target.value,
+                                                    }))
+                                                }
+                                                className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-500"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div>
+                                        <label className="mb-1 block text-xs font-semibold text-gray-700">
+                                            Features (comma-separated)
+                                        </label>
+                                        <input
+                                            value={formData.featuresText}
+                                            onChange={(e) =>
+                                                setFormData((p) => ({
+                                                    ...p,
+                                                    featuresText: e.target.value,
+                                                }))
+                                            }
+                                            placeholder="Responsive layout, Product grid, Custom SEO"
+                                            className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-500"
+                                        />
+                                    </div>
+
+                                    <div className="flex flex-wrap gap-5 pt-1 text-sm">
+                                        <label className="flex items-center gap-2">
+                                            <input
+                                                type="checkbox"
+                                                checked={formData.isFree}
+                                                onChange={(e) =>
+                                                    setFormData((p) => ({
+                                                        ...p,
+                                                        isFree: e.target.checked,
+                                                        priceRupees: e.target.checked ? "0" : p.priceRupees,
+                                                    }))
+                                                }
+                                                className="accent-orange-600"
+                                            />
+                                            Free Template
+                                        </label>
+
+                                        <label className="flex items-center gap-2">
+                                            <input
+                                                type="checkbox"
+                                                checked={formData.isPublished}
+                                                onChange={(e) =>
+                                                    setFormData((p) => ({
+                                                        ...p,
+                                                        isPublished: e.target.checked,
+                                                    }))
+                                                }
+                                                className="accent-orange-600"
+                                            />
+                                            Published in Marketplace
+                                        </label>
+                                    </div>
                                 </div>
                             )}
 
-                            <div>
-                                <label className="mb-1 block text-xs font-semibold text-gray-700">
-                                    Description
-                                </label>
-                                <textarea
-                                    rows={2}
-                                    value={formData.description}
-                                    onChange={(e) =>
-                                        setFormData((p) => ({
-                                            ...p,
-                                            description: e.target.value,
-                                        }))
-                                    }
-                                    className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-500"
-                                />
-                            </div>
+                            {modalTab === "plans" && canManagePlans && (
+                                <div className="space-y-4">
+                                    <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                                        <div className="flex flex-wrap gap-2">
+                                            {PLAN_IDS.map((pid) => {
+                                                const pEntry = templatePlansForm[pid];
+                                                const isActiveTab = activePlanId === pid;
+                                                return (
+                                                    <button
+                                                        key={pid}
+                                                        type="button"
+                                                        onClick={() => setActivePlanId(pid)}
+                                                        className={`rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
+                                                            isActiveTab
+                                                                ? "border-orange-600 bg-orange-50 text-orange-700"
+                                                                : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"
+                                                        }`}
+                                                    >
+                                                        {pEntry?.name || PLAN_LABELS[pid]}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
 
-                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                                <div>
-                                    <label className="mb-1 block text-xs font-semibold text-gray-700">
-                                        Price (INR ₹)
-                                    </label>
-                                    <input
-                                        type="number"
-                                        min="0"
-                                        disabled={formData.isFree}
-                                        value={formData.isFree ? "0" : formData.priceRupees}
-                                        onChange={(e) =>
-                                            setFormData((p) => ({
-                                                ...p,
-                                                priceRupees: e.target.value,
-                                            }))
-                                        }
-                                        className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-500 disabled:bg-gray-100"
-                                    />
+                                        <button
+                                            type="button"
+                                            onClick={handleResetTemplatePlansToDefaults}
+                                            className="rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-50"
+                                        >
+                                            Reset All Plans to Defaults
+                                        </button>
+                                    </div>
+
+                                    {/* Live Summary Strip for selected plan */}
+                                    <div className="grid grid-cols-2 gap-2 rounded-xl border border-orange-100 bg-orange-50/50 p-3 text-xs sm:grid-cols-5">
+                                        <div>
+                                            <p className="text-[10px] font-medium text-gray-500">
+                                                Validity (Mo / Yr)
+                                            </p>
+                                            <p className="mt-0.5 inline-flex items-center gap-1 font-semibold text-gray-900">
+                                                <Clock size={11} className="text-orange-600" />
+                                                {formatPlanExpiryLabel(currentPlanForm.monthlyDurationDays)} /{" "}
+                                                {formatPlanExpiryLabel(currentPlanForm.yearlyDurationDays)}
+                                            </p>
+                                        </div>
+                                        <div>
+                                            <p className="text-[10px] font-medium text-gray-500">
+                                                Template License
+                                            </p>
+                                            <p className="mt-0.5 font-semibold text-gray-900">
+                                                {LICENSE_TYPE_LABELS[currentPlanForm.templateLicenseType] ||
+                                                    "Standard"}
+                                            </p>
+                                        </div>
+                                        <div>
+                                            <p className="text-[10px] font-medium text-gray-500">
+                                                StoreFront
+                                            </p>
+                                            <p className="mt-0.5 font-semibold text-gray-900">
+                                                {currentPlanForm.maxStores || 1} stores •{" "}
+                                                {currentPlanForm.maxProducts === ""
+                                                    ? "Unlimited"
+                                                    : `${currentPlanForm.maxProducts} prod`}
+                                            </p>
+                                        </div>
+                                        <div>
+                                            <p className="text-[10px] font-medium text-gray-500">
+                                                GST &amp; SEO
+                                            </p>
+                                            <p className="mt-0.5 font-semibold text-gray-900">
+                                                {currentPlanForm.gstRatePercent || 0}% •{" "}
+                                                {currentPlanForm.allowSeo
+                                                    ? SEO_LEVEL_LABELS[currentPlanForm.seoLevel] || "Basic"
+                                                    : "Disabled"}
+                                            </p>
+                                        </div>
+                                        <div>
+                                            <p className="text-[10px] font-medium text-gray-500">
+                                                Domains
+                                            </p>
+                                            <p className="mt-0.5 font-semibold text-gray-900">
+                                                {formatDomainSummary(currentPlanForm)}
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    <div>
+                                        <label className="block text-xs font-semibold text-gray-700">
+                                            Plan Display Name
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={currentPlanForm.name}
+                                            onChange={(e) =>
+                                                updateActivePlanField({ name: e.target.value })
+                                            }
+                                            required
+                                            className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-500"
+                                        />
+                                    </div>
+
+                                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                        <div>
+                                            <label className="block text-xs font-semibold text-gray-700">
+                                                Monthly Price (INR ₹)
+                                            </label>
+                                            <input
+                                                type="number"
+                                                min="0"
+                                                step="1"
+                                                value={currentPlanForm.monthlyPriceRupees}
+                                                onChange={(e) =>
+                                                    updateActivePlanField({
+                                                        monthlyPriceRupees: e.target.value,
+                                                    })
+                                                }
+                                                required
+                                                className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-500"
+                                            />
+                                        </div>
+
+                                        <div>
+                                            <label className="block text-xs font-semibold text-gray-700">
+                                                Yearly Price (INR ₹)
+                                            </label>
+                                            <input
+                                                type="number"
+                                                min="0"
+                                                step="1"
+                                                value={currentPlanForm.yearlyPriceRupees}
+                                                onChange={(e) =>
+                                                    updateActivePlanField({
+                                                        yearlyPriceRupees: e.target.value,
+                                                    })
+                                                }
+                                                required
+                                                className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-500"
+                                            />
+                                        </div>
+
+                                        <div>
+                                            <label className="block text-xs font-semibold text-gray-700">
+                                                Monthly Validity (Days, 0 = Lifetime)
+                                            </label>
+                                            <input
+                                                type="number"
+                                                min="0"
+                                                max="3650"
+                                                step="1"
+                                                value={currentPlanForm.monthlyDurationDays}
+                                                onChange={(e) =>
+                                                    updateActivePlanField({
+                                                        monthlyDurationDays: e.target.value,
+                                                    })
+                                                }
+                                                required
+                                                className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-500"
+                                            />
+                                        </div>
+
+                                        <div>
+                                            <label className="block text-xs font-semibold text-gray-700">
+                                                Yearly Validity (Days, 0 = Lifetime)
+                                            </label>
+                                            <input
+                                                type="number"
+                                                min="0"
+                                                max="3650"
+                                                step="1"
+                                                value={currentPlanForm.yearlyDurationDays}
+                                                onChange={(e) =>
+                                                    updateActivePlanField({
+                                                        yearlyDurationDays: e.target.value,
+                                                    })
+                                                }
+                                                required
+                                                className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-500"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    {/* Template License */}
+                                    <div className="space-y-3 rounded-xl border border-gray-200 bg-gray-50/70 p-4">
+                                        <h4 className="text-xs font-bold uppercase tracking-wide text-gray-700">
+                                            Template License
+                                        </h4>
+                                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                            <div>
+                                                <label className="block text-xs font-semibold text-gray-700">
+                                                    License Scope
+                                                </label>
+                                                <select
+                                                    value={currentPlanForm.templateLicenseType}
+                                                    onChange={(e) =>
+                                                        updateActivePlanField({
+                                                            templateLicenseType: e.target.value,
+                                                        })
+                                                    }
+                                                    className="mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-orange-500"
+                                                >
+                                                    <option value="free_only">Free Templates Only</option>
+                                                    <option value="single_site">Single Storefront License</option>
+                                                    <option value="multi_site">Multi-Storefront License</option>
+                                                </select>
+                                            </div>
+                                            <div>
+                                                <label className="block text-xs font-semibold text-gray-700">
+                                                    Free Template Limit (blank = Unlimited)
+                                                </label>
+                                                <input
+                                                    type="number"
+                                                    min="0"
+                                                    max="100"
+                                                    step="1"
+                                                    placeholder="Unlimited"
+                                                    value={currentPlanForm.maxFreeTemplates}
+                                                    onChange={(e) =>
+                                                        updateActivePlanField({
+                                                            maxFreeTemplates: e.target.value,
+                                                        })
+                                                    }
+                                                    className="mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-orange-500"
+                                                />
+                                            </div>
+                                        </div>
+                                        <label className="inline-flex items-center gap-2 text-xs font-medium text-gray-700">
+                                            <input
+                                                type="checkbox"
+                                                checked={Boolean(currentPlanForm.allowPaidTemplates)}
+                                                onChange={(e) =>
+                                                    updateActivePlanField({
+                                                        allowPaidTemplates: e.target.checked,
+                                                    })
+                                                }
+                                                className="rounded border-gray-300 text-orange-600 focus:ring-orange-500"
+                                            />
+                                            Allow licensing Paid / Premium Templates on this plan
+                                        </label>
+                                    </div>
+
+                                    {/* StoreFront & GST */}
+                                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                        <div className="space-y-3 rounded-xl border border-gray-200 bg-gray-50/70 p-4">
+                                            <h4 className="text-xs font-bold uppercase tracking-wide text-gray-700">
+                                                StoreFront Limits
+                                            </h4>
+                                            <div>
+                                                <label className="block text-xs font-semibold text-gray-700">
+                                                    Max Storefronts
+                                                </label>
+                                                <input
+                                                    type="number"
+                                                    min="1"
+                                                    max="100"
+                                                    step="1"
+                                                    required
+                                                    value={currentPlanForm.maxStores}
+                                                    onChange={(e) =>
+                                                        updateActivePlanField({
+                                                            maxStores: e.target.value,
+                                                        })
+                                                    }
+                                                    className="mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-orange-500"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="block text-xs font-semibold text-gray-700">
+                                                    Max Products (blank = Unlimited)
+                                                </label>
+                                                <input
+                                                    type="number"
+                                                    min="1"
+                                                    max="100000"
+                                                    step="1"
+                                                    placeholder="Unlimited"
+                                                    value={currentPlanForm.maxProducts}
+                                                    onChange={(e) =>
+                                                        updateActivePlanField({
+                                                            maxProducts: e.target.value,
+                                                        })
+                                                    }
+                                                    className="mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-orange-500"
+                                                />
+                                            </div>
+                                        </div>
+
+                                        <div className="space-y-3 rounded-xl border border-gray-200 bg-gray-50/70 p-4">
+                                            <h4 className="text-xs font-bold uppercase tracking-wide text-gray-700">
+                                                GST Settings
+                                            </h4>
+                                            <div>
+                                                <label className="block text-xs font-semibold text-gray-700">
+                                                    GST Rate (%)
+                                                </label>
+                                                <input
+                                                    type="number"
+                                                    min="0"
+                                                    max="100"
+                                                    step="0.01"
+                                                    required
+                                                    value={currentPlanForm.gstRatePercent}
+                                                    onChange={(e) =>
+                                                        updateActivePlanField({
+                                                            gstRatePercent: e.target.value,
+                                                        })
+                                                    }
+                                                    className="mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-orange-500"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="block text-xs font-semibold text-gray-700">
+                                                    GST Calculation Mode
+                                                </label>
+                                                <select
+                                                    value={currentPlanForm.gstMode}
+                                                    onChange={(e) =>
+                                                        updateActivePlanField({
+                                                            gstMode: e.target.value,
+                                                        })
+                                                    }
+                                                    className="mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-orange-500"
+                                                >
+                                                    <option value="inclusive">Inclusive in plan price</option>
+                                                    <option value="exclusive">Exclusive (added at checkout)</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* SEO & Domain */}
+                                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                        <div className="space-y-3 rounded-xl border border-gray-200 bg-gray-50/70 p-4">
+                                            <h4 className="text-xs font-bold uppercase tracking-wide text-gray-700">
+                                                SEO Access
+                                            </h4>
+                                            <label className="inline-flex items-center gap-2 text-xs font-medium text-gray-700">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={Boolean(currentPlanForm.allowSeo)}
+                                                    onChange={(e) => {
+                                                        const checked = e.target.checked;
+                                                        updateActivePlanField({
+                                                            allowSeo: checked,
+                                                            seoLevel: !checked
+                                                                ? "none"
+                                                                : currentPlanForm.seoLevel === "none"
+                                                                ? "basic"
+                                                                : currentPlanForm.seoLevel,
+                                                        });
+                                                    }}
+                                                    className="rounded border-gray-300 text-orange-600 focus:ring-orange-500"
+                                                />
+                                                Enable Storefront SEO Customization
+                                            </label>
+                                            <div>
+                                                <label className="block text-xs font-semibold text-gray-700">
+                                                    SEO Feature Level
+                                                </label>
+                                                <select
+                                                    disabled={!currentPlanForm.allowSeo}
+                                                    value={currentPlanForm.seoLevel}
+                                                    onChange={(e) =>
+                                                        updateActivePlanField({
+                                                            seoLevel: e.target.value,
+                                                            allowSeo: e.target.value !== "none",
+                                                        })
+                                                    }
+                                                    className="mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-orange-500 disabled:bg-gray-100"
+                                                >
+                                                    <option value="none">Disabled</option>
+                                                    <option value="basic">Basic Meta SEO</option>
+                                                    <option value="advanced">Advanced SEO &amp; Meta</option>
+                                                </select>
+                                            </div>
+                                        </div>
+
+                                        <div className="space-y-3 rounded-xl border border-gray-200 bg-gray-50/70 p-4">
+                                            <h4 className="text-xs font-bold uppercase tracking-wide text-gray-700">
+                                                Domain Changes
+                                            </h4>
+                                            <label className="flex items-center gap-2 text-xs font-medium text-gray-700">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={Boolean(currentPlanForm.allowSubdomain)}
+                                                    onChange={(e) =>
+                                                        updateActivePlanField({
+                                                            allowSubdomain: e.target.checked,
+                                                        })
+                                                    }
+                                                    className="rounded border-gray-300 text-orange-600 focus:ring-orange-500"
+                                                />
+                                                Allow TANDAVV Subdomain (*.tandavv.in)
+                                            </label>
+                                            <label className="flex items-center gap-2 text-xs font-medium text-gray-700">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={Boolean(currentPlanForm.allowCustomDomain)}
+                                                    onChange={(e) =>
+                                                        updateActivePlanField({
+                                                            allowCustomDomain: e.target.checked,
+                                                        })
+                                                    }
+                                                    className="rounded border-gray-300 text-orange-600 focus:ring-orange-500"
+                                                />
+                                                Allow Custom Domain (www.example.com)
+                                            </label>
+                                            <p className="text-[11px] text-gray-500">
+                                                Path URLs (/s/:slug) remain available on all plans.
+                                            </p>
+                                        </div>
+                                    </div>
                                 </div>
+                            )}
 
-                                <div>
-                                    <label className="mb-1 block text-xs font-semibold text-gray-700">
-                                        Version
-                                    </label>
-                                    <input
-                                        value={formData.version}
-                                        onChange={(e) =>
-                                            setFormData((p) => ({
-                                                ...p,
-                                                version: e.target.value,
-                                            }))
-                                        }
-                                        className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-500"
-                                    />
-                                </div>
-                            </div>
-
-                            <div>
-                                <label className="mb-1 block text-xs font-semibold text-gray-700">
-                                    Features (comma-separated)
-                                </label>
-                                <input
-                                    value={formData.featuresText}
-                                    onChange={(e) =>
-                                        setFormData((p) => ({
-                                            ...p,
-                                            featuresText: e.target.value,
-                                        }))
-                                    }
-                                    placeholder="Responsive layout, Product grid, Custom SEO"
-                                    className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-500"
-                                />
-                            </div>
-
-                            <div className="flex flex-wrap gap-5 pt-1 text-sm">
-                                <label className="flex items-center gap-2">
-                                    <input
-                                        type="checkbox"
-                                        checked={formData.isFree}
-                                        onChange={(e) =>
-                                            setFormData((p) => ({
-                                                ...p,
-                                                isFree: e.target.checked,
-                                                priceRupees: e.target.checked ? "0" : p.priceRupees,
-                                            }))
-                                        }
-                                        className="accent-orange-600"
-                                    />
-                                    Free Template
-                                </label>
-
-                                <label className="flex items-center gap-2">
-                                    <input
-                                        type="checkbox"
-                                        checked={formData.isPublished}
-                                        onChange={(e) =>
-                                            setFormData((p) => ({
-                                                ...p,
-                                                isPublished: e.target.checked,
-                                            }))
-                                        }
-                                        className="accent-orange-600"
-                                    />
-                                    Published in Marketplace
-                                </label>
-                            </div>
-
-                            <div className="flex justify-end gap-2 pt-3">
+                            <div className="flex justify-end gap-2 border-t border-gray-100 pt-3">
                                 <button
                                     type="button"
                                     onClick={() => setShowForm(false)}
@@ -1229,399 +1560,6 @@ export default function AdminTemplates() {
                                 Delete
                             </button>
                         </div>
-                    </div>
-                </div>
-            )}
-
-            {/* Edit Plan Modal (Super Admin & Permitted Sub-Admin) */}
-            {editingPlan && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-                    <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
-                        <div className="flex items-start justify-between gap-3">
-                            <div>
-                                <h3 className="text-lg font-bold text-gray-900">
-                                    Edit {editingPlan.name} Plan
-                                </h3>
-                                <p className="mt-0.5 text-xs text-gray-500">
-                                    Changes apply immediately to template pricing, checkout GST, storefront/SEO limits, and domain rules.
-                                </p>
-                            </div>
-                            <button
-                                type="button"
-                                onClick={() => setEditingPlan(null)}
-                                className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
-                            >
-                                <X size={18} />
-                            </button>
-                        </div>
-
-                        <form onSubmit={handleSavePlan} className="mt-5 space-y-5">
-                            <div>
-                                <label className="block text-xs font-semibold text-gray-700">
-                                    Plan Display Name
-                                </label>
-                                <input
-                                    type="text"
-                                    value={planForm.name}
-                                    onChange={(e) =>
-                                        setPlanForm((prev) => ({
-                                            ...prev,
-                                            name: e.target.value,
-                                        }))
-                                    }
-                                    required
-                                    className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-500"
-                                />
-                            </div>
-
-                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                                <div>
-                                    <label className="block text-xs font-semibold text-gray-700">
-                                        Monthly Price (INR ₹)
-                                    </label>
-                                    <input
-                                        type="number"
-                                        min="0"
-                                        step="1"
-                                        value={planForm.monthlyPriceRupees}
-                                        onChange={(e) =>
-                                            setPlanForm((prev) => ({
-                                                ...prev,
-                                                monthlyPriceRupees: e.target.value,
-                                            }))
-                                        }
-                                        required
-                                        className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-500"
-                                    />
-                                </div>
-
-                                <div>
-                                    <label className="block text-xs font-semibold text-gray-700">
-                                        Yearly Price (INR ₹)
-                                    </label>
-                                    <input
-                                        type="number"
-                                        min="0"
-                                        step="1"
-                                        value={planForm.yearlyPriceRupees}
-                                        onChange={(e) =>
-                                            setPlanForm((prev) => ({
-                                                ...prev,
-                                                yearlyPriceRupees: e.target.value,
-                                            }))
-                                        }
-                                        required
-                                        className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-500"
-                                    />
-                                </div>
-
-                                <div>
-                                    <label className="block text-xs font-semibold text-gray-700">
-                                        Monthly Expiry (Days)
-                                    </label>
-                                    <input
-                                        type="number"
-                                        min="0"
-                                        max="3650"
-                                        step="1"
-                                        value={planForm.monthlyDurationDays}
-                                        onChange={(e) =>
-                                            setPlanForm((prev) => ({
-                                                ...prev,
-                                                monthlyDurationDays: e.target.value,
-                                            }))
-                                        }
-                                        required
-                                        className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-500"
-                                    />
-                                </div>
-
-                                <div>
-                                    <label className="block text-xs font-semibold text-gray-700">
-                                        Yearly Expiry (Days)
-                                    </label>
-                                    <input
-                                        type="number"
-                                        min="0"
-                                        max="3650"
-                                        step="1"
-                                        value={planForm.yearlyDurationDays}
-                                        onChange={(e) =>
-                                            setPlanForm((prev) => ({
-                                                ...prev,
-                                                yearlyDurationDays: e.target.value,
-                                            }))
-                                        }
-                                        required
-                                        className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-500"
-                                    />
-                                </div>
-                            </div>
-
-                            {/* Template License */}
-                            <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-4 space-y-3">
-                                <h4 className="text-xs font-bold uppercase tracking-wide text-gray-700">
-                                    Template License
-                                </h4>
-                                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                                    <div>
-                                        <label className="block text-xs font-semibold text-gray-700">
-                                            License Scope
-                                        </label>
-                                        <select
-                                            value={planForm.templateLicenseType}
-                                            onChange={(e) =>
-                                                setPlanForm((prev) => ({
-                                                    ...prev,
-                                                    templateLicenseType: e.target.value,
-                                                }))
-                                            }
-                                            className="mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-orange-500"
-                                        >
-                                            <option value="free_only">Free Templates Only</option>
-                                            <option value="single_site">Single Storefront License</option>
-                                            <option value="multi_site">Multi-Storefront License</option>
-                                        </select>
-                                    </div>
-                                    <div>
-                                        <label className="block text-xs font-semibold text-gray-700">
-                                            Free Template Limit (blank = Unlimited)
-                                        </label>
-                                        <input
-                                            type="number"
-                                            min="0"
-                                            max="100"
-                                            step="1"
-                                            placeholder="Unlimited"
-                                            value={planForm.maxFreeTemplates}
-                                            onChange={(e) =>
-                                                setPlanForm((prev) => ({
-                                                    ...prev,
-                                                    maxFreeTemplates: e.target.value,
-                                                }))
-                                            }
-                                            className="mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-orange-500"
-                                        />
-                                    </div>
-                                </div>
-                                <label className="inline-flex items-center gap-2 text-xs font-medium text-gray-700">
-                                    <input
-                                        type="checkbox"
-                                        checked={Boolean(planForm.allowPaidTemplates)}
-                                        onChange={(e) =>
-                                            setPlanForm((prev) => ({
-                                                ...prev,
-                                                allowPaidTemplates: e.target.checked,
-                                            }))
-                                        }
-                                        className="rounded border-gray-300 text-orange-600 focus:ring-orange-500"
-                                    />
-                                    Allow licensing Paid / Premium Templates on this plan
-                                </label>
-                            </div>
-
-                            {/* StoreFront & GST */}
-                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                                <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-4 space-y-3">
-                                    <h4 className="text-xs font-bold uppercase tracking-wide text-gray-700">
-                                        StoreFront Limits
-                                    </h4>
-                                    <div>
-                                        <label className="block text-xs font-semibold text-gray-700">
-                                            Max Storefronts
-                                        </label>
-                                        <input
-                                            type="number"
-                                            min="1"
-                                            max="100"
-                                            step="1"
-                                            required
-                                            value={planForm.maxStores}
-                                            onChange={(e) =>
-                                                setPlanForm((prev) => ({
-                                                    ...prev,
-                                                    maxStores: e.target.value,
-                                                }))
-                                            }
-                                            className="mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-orange-500"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className="block text-xs font-semibold text-gray-700">
-                                            Max Products (blank = Unlimited)
-                                        </label>
-                                        <input
-                                            type="number"
-                                            min="1"
-                                            max="100000"
-                                            step="1"
-                                            placeholder="Unlimited"
-                                            value={planForm.maxProducts}
-                                            onChange={(e) =>
-                                                setPlanForm((prev) => ({
-                                                    ...prev,
-                                                    maxProducts: e.target.value,
-                                                }))
-                                            }
-                                            className="mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-orange-500"
-                                        />
-                                    </div>
-                                </div>
-
-                                <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-4 space-y-3">
-                                    <h4 className="text-xs font-bold uppercase tracking-wide text-gray-700">
-                                        GST Settings
-                                    </h4>
-                                    <div>
-                                        <label className="block text-xs font-semibold text-gray-700">
-                                            GST Rate (%)
-                                        </label>
-                                        <input
-                                            type="number"
-                                            min="0"
-                                            max="100"
-                                            step="0.01"
-                                            required
-                                            value={planForm.gstRatePercent}
-                                            onChange={(e) =>
-                                                setPlanForm((prev) => ({
-                                                    ...prev,
-                                                    gstRatePercent: e.target.value,
-                                                }))
-                                            }
-                                            className="mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-orange-500"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className="block text-xs font-semibold text-gray-700">
-                                            GST Calculation Mode
-                                        </label>
-                                        <select
-                                            value={planForm.gstMode}
-                                            onChange={(e) =>
-                                                setPlanForm((prev) => ({
-                                                    ...prev,
-                                                    gstMode: e.target.value,
-                                                }))
-                                            }
-                                            className="mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-orange-500"
-                                        >
-                                            <option value="inclusive">Inclusive in plan price</option>
-                                            <option value="exclusive">Exclusive (added at checkout)</option>
-                                        </select>
-                                    </div>
-                                </div>
-                            </div>
-
-                            {/* SEO & Domain */}
-                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                                <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-4 space-y-3">
-                                    <h4 className="text-xs font-bold uppercase tracking-wide text-gray-700">
-                                        SEO Access
-                                    </h4>
-                                    <label className="inline-flex items-center gap-2 text-xs font-medium text-gray-700">
-                                        <input
-                                            type="checkbox"
-                                            checked={Boolean(planForm.allowSeo)}
-                                            onChange={(e) => {
-                                                const checked = e.target.checked;
-                                                setPlanForm((prev) => ({
-                                                    ...prev,
-                                                    allowSeo: checked,
-                                                    seoLevel: !checked
-                                                        ? "none"
-                                                        : prev.seoLevel === "none"
-                                                        ? "basic"
-                                                        : prev.seoLevel,
-                                                }));
-                                            }}
-                                            className="rounded border-gray-300 text-orange-600 focus:ring-orange-500"
-                                        />
-                                        Enable Storefront SEO Customization
-                                    </label>
-                                    <div>
-                                        <label className="block text-xs font-semibold text-gray-700">
-                                            SEO Feature Level
-                                        </label>
-                                        <select
-                                            disabled={!planForm.allowSeo}
-                                            value={planForm.seoLevel}
-                                            onChange={(e) =>
-                                                setPlanForm((prev) => ({
-                                                    ...prev,
-                                                    seoLevel: e.target.value,
-                                                    allowSeo: e.target.value !== "none",
-                                                }))
-                                            }
-                                            className="mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-orange-500 disabled:bg-gray-100"
-                                        >
-                                            <option value="none">Disabled</option>
-                                            <option value="basic">Basic Meta SEO</option>
-                                            <option value="advanced">Advanced SEO &amp; Meta</option>
-                                        </select>
-                                    </div>
-                                </div>
-
-                                <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-4 space-y-3">
-                                    <h4 className="text-xs font-bold uppercase tracking-wide text-gray-700">
-                                        Domain Changes
-                                    </h4>
-                                    <label className="flex items-center gap-2 text-xs font-medium text-gray-700">
-                                        <input
-                                            type="checkbox"
-                                            checked={Boolean(planForm.allowSubdomain)}
-                                            onChange={(e) =>
-                                                setPlanForm((prev) => ({
-                                                    ...prev,
-                                                    allowSubdomain: e.target.checked,
-                                                }))
-                                            }
-                                            className="rounded border-gray-300 text-orange-600 focus:ring-orange-500"
-                                        />
-                                        Allow TANDAVV Subdomain (*.tandavv.in)
-                                    </label>
-                                    <label className="flex items-center gap-2 text-xs font-medium text-gray-700">
-                                        <input
-                                            type="checkbox"
-                                            checked={Boolean(planForm.allowCustomDomain)}
-                                            onChange={(e) =>
-                                                setPlanForm((prev) => ({
-                                                    ...prev,
-                                                    allowCustomDomain: e.target.checked,
-                                                }))
-                                            }
-                                            className="rounded border-gray-300 text-orange-600 focus:ring-orange-500"
-                                        />
-                                        Allow Custom Domain (www.example.com)
-                                    </label>
-                                    <p className="text-[11px] text-gray-500">
-                                        Path URLs (/s/:slug) remain available on all plans.
-                                    </p>
-                                </div>
-                            </div>
-
-                            <p className="rounded-xl bg-orange-50 px-3 py-2 text-xs text-orange-800">
-                                Expiry tip: enter <strong>0</strong> days for Lifetime / No Expiry, or e.g. <strong>30</strong> / <strong>365</strong> days.
-                            </p>
-
-                            <div className="flex justify-end gap-2 pt-2">
-                                <button
-                                    type="button"
-                                    onClick={() => setEditingPlan(null)}
-                                    className="rounded-xl border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    disabled={savingPlan}
-                                    className="inline-flex items-center gap-2 rounded-xl bg-orange-600 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-700 disabled:opacity-60"
-                                >
-                                    {savingPlan && <Loader2 size={15} className="animate-spin" />}
-                                    Save Plan
-                                </button>
-                            </div>
-                        </form>
                     </div>
                 </div>
             )}

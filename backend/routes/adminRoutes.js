@@ -42,6 +42,7 @@ const {
     getTemplateDetails,
     createTemplate,
     updateTemplate,
+    updateTemplatePlans,
     updateTemplateStatus,
     deleteTemplate,
     getPlans,
@@ -168,6 +169,7 @@ router.put("/templates/plans/:planId", requirePermission("Manage Template Plans"
 router.get("/templates", requirePermission("View Templates"), getAllTemplates);
 router.get("/templates/:templateId", requirePermission("View Templates"), getTemplateDetails);
 router.post("/templates", requirePermission("Create Templates"), createTemplate);
+router.put("/templates/:templateId/plans", requirePermission("Manage Template Plans"), updateTemplatePlans);
 router.put("/templates/:templateId", requirePermission("Edit Templates"), updateTemplate);
 router.patch("/templates/:templateId/status", requirePermission("Edit Templates"), updateTemplateStatus);
 router.delete("/templates/:templateId", requirePermission("Delete Templates"), deleteTemplate);

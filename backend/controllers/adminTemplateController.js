@@ -39,8 +39,20 @@ const getTemplateDetails = async (req, res) => {
     }
 };
 
+const hasPlanManagePermission = (user) => {
+    if (!user) return false;
+    if (user.role === "superadmin") return true;
+    return Array.isArray(user.permissions) && user.permissions.includes("Manage Template Plans");
+};
+
 const createTemplate = async (req, res) => {
     try {
+        if (req.body?.planOverrides !== undefined && !hasPlanManagePermission(req.user)) {
+            return res.status(403).json({
+                success: false,
+                message: "Access denied. Required permission: Manage Template Plans",
+            });
+        }
         const data = await adminTemplateService.createTemplate(req.body || {});
         return res.status(201).json({
             success: true,
@@ -59,6 +71,12 @@ const createTemplate = async (req, res) => {
 
 const updateTemplate = async (req, res) => {
     try {
+        if (req.body?.planOverrides !== undefined && !hasPlanManagePermission(req.user)) {
+            return res.status(403).json({
+                success: false,
+                message: "Access denied. Required permission: Manage Template Plans",
+            });
+        }
         const data = await adminTemplateService.updateTemplate(
             req.params.templateId,
             req.body || {}
@@ -74,6 +92,27 @@ const updateTemplate = async (req, res) => {
             error,
             "Admin update template error:",
             "Failed to update template."
+        );
+    }
+};
+
+const updateTemplatePlans = async (req, res) => {
+    try {
+        const data = await adminTemplateService.updateTemplatePlans(
+            req.params.templateId,
+            req.body || {}
+        );
+        return res.status(200).json({
+            success: true,
+            message: "Template plans updated successfully.",
+            data,
+        });
+    } catch (error) {
+        return handleServiceError(
+            res,
+            error,
+            "Admin update template plans error:",
+            "Failed to update template plans."
         );
     }
 };
@@ -160,6 +199,7 @@ module.exports = {
     getTemplateDetails,
     createTemplate,
     updateTemplate,
+    updateTemplatePlans,
     updateTemplateStatus,
     deleteTemplate,
     getPlans,

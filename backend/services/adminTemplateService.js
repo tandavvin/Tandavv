@@ -9,6 +9,8 @@ const {
     getPlansCatalog,
     loadPlanOverrides,
     setPlanOverrides,
+    sanitizePlanPatch,
+    sanitizeTemplatePlanOverrides,
 } = require("../config/plans");
 const { buildStoreUpdate, slugify } = require("../utils/sanitize");
 const { AppError } = require("../utils/AppError");
@@ -98,8 +100,14 @@ const getAllTemplates = async ({
         Template.countDocuments({ isFree: false }),
     ]);
 
+    const enrichedTemplates = templates.map((tpl) => ({
+        ...tpl,
+        plans: Object.values(getPlansCatalog(tpl.planOverrides)),
+    }));
+
     return {
-        data: templates,
+        data: enrichedTemplates,
+        defaultPlans: Object.values(getPlansCatalog()),
         categories: allCategories.filter(Boolean).sort(),
         statistics: {
             total: totalCount,
@@ -199,6 +207,10 @@ const createTemplate = async (payload = {}) => {
             payload.templateConfig && typeof payload.templateConfig === "object"
                 ? buildStoreUpdate(payload.templateConfig)
                 : {},
+        planOverrides:
+            payload.planOverrides && typeof payload.planOverrides === "object"
+                ? sanitizeTemplatePlanOverrides(payload.planOverrides, {})
+                : {},
     });
 
     return created;
@@ -279,8 +291,55 @@ const updateTemplate = async (templateId, payload = {}) => {
         template.markModified("templateConfig");
     }
 
+    if (payload.planOverrides && typeof payload.planOverrides === "object") {
+        template.planOverrides = sanitizeTemplatePlanOverrides(
+            payload.planOverrides,
+            template.planOverrides || {}
+        );
+        template.markModified("planOverrides");
+    }
+
     await template.save();
-    return template;
+    return {
+        ...(template.toObject ? template.toObject() : template),
+        plans: Object.values(getPlansCatalog(template.planOverrides)),
+    };
+};
+
+/**
+ * Update per-template plan configurations (pricing, expiry, license, storefront, GST, SEO, domain).
+ */
+const updateTemplatePlans = async (templateId, payload = {}) => {
+    if (!isValidId(templateId)) {
+        throw new AppError(400, "Invalid template ID.");
+    }
+
+    const template = await Template.findById(templateId);
+    if (!template) {
+        throw new AppError(404, "Template not found.");
+    }
+
+    if (payload.reset === true) {
+        template.planOverrides = {};
+    } else {
+        const rawOverrides =
+            payload.planOverrides && typeof payload.planOverrides === "object"
+                ? payload.planOverrides
+                : payload;
+
+        template.planOverrides = sanitizeTemplatePlanOverrides(
+            rawOverrides,
+            template.planOverrides || {}
+        );
+    }
+
+    template.markModified("planOverrides");
+    await template.save();
+
+    return {
+        ...(template.toObject ? template.toObject() : template),
+        plans: Object.values(getPlansCatalog(template.planOverrides)),
+    };
 };
 
 /**
@@ -355,177 +414,14 @@ const updatePlanConfig = async (planId, payload = {}, adminUserId = null) => {
         throw new AppError(400, "Invalid plan ID. Must be starter, pro, or business_growth.");
     }
 
-    const monthlyPricePaise =
-        payload.monthlyPricePaise !== undefined
-            ? Number(payload.monthlyPricePaise)
-            : currentPlan.monthlyPricePaise;
-    const yearlyPricePaise =
-        payload.yearlyPricePaise !== undefined
-            ? Number(payload.yearlyPricePaise)
-            : currentPlan.yearlyPricePaise;
-
-    if (
-        !Number.isInteger(monthlyPricePaise) ||
-        monthlyPricePaise < 0 ||
-        !Number.isInteger(yearlyPricePaise) ||
-        yearlyPricePaise < 0
-    ) {
-        throw new AppError(400, "Plan prices must be non-negative integers in paise.");
-    }
-
-    const monthlyDurationDays =
-        payload.monthlyDurationDays !== undefined
-            ? Number(payload.monthlyDurationDays)
-            : currentPlan.monthlyDurationDays;
-    const yearlyDurationDays =
-        payload.yearlyDurationDays !== undefined
-            ? Number(payload.yearlyDurationDays)
-            : currentPlan.yearlyDurationDays;
-
-    if (
-        !Number.isInteger(monthlyDurationDays) ||
-        monthlyDurationDays < 0 ||
-        monthlyDurationDays > 3650 ||
-        !Number.isInteger(yearlyDurationDays) ||
-        yearlyDurationDays < 0 ||
-        yearlyDurationDays > 3650
-    ) {
-        throw new AppError(
-            400,
-            "Plan expiry duration must be an integer between 0 (Lifetime) and 3650 days."
-        );
-    }
-
-    const cleanName =
-        typeof payload.name === "string" && payload.name.trim()
-            ? payload.name.trim().slice(0, 80)
-            : currentPlan.name;
-
-    const allowPaidTemplates =
-        payload.allowPaidTemplates !== undefined
-            ? Boolean(payload.allowPaidTemplates)
-            : Boolean(currentPlan.allowPaidTemplates);
-
-    const VALID_LICENSE_TYPES = ["free_only", "single_site", "multi_site"];
-    const templateLicenseType =
-        payload.templateLicenseType !== undefined
-            ? String(payload.templateLicenseType).trim().toLowerCase()
-            : currentPlan.templateLicenseType || "free_only";
-
-    if (!VALID_LICENSE_TYPES.includes(templateLicenseType)) {
-        throw new AppError(
-            400,
-            "templateLicenseType must be free_only, single_site, or multi_site."
-        );
-    }
-
-    let maxFreeTemplates = currentPlan.maxFreeTemplates ?? null;
-    if (payload.maxFreeTemplates !== undefined) {
-        if (payload.maxFreeTemplates === null || payload.maxFreeTemplates === "") {
-            maxFreeTemplates = null;
-        } else {
-            const parsedMaxFree = Number(payload.maxFreeTemplates);
-            if (!Number.isInteger(parsedMaxFree) || parsedMaxFree < 0 || parsedMaxFree > 100) {
-                throw new AppError(
-                    400,
-                    "maxFreeTemplates must be null (Unlimited) or an integer between 0 and 100."
-                );
-            }
-            maxFreeTemplates = parsedMaxFree;
-        }
-    }
-
-    const maxStores =
-        payload.maxStores !== undefined ? Number(payload.maxStores) : Number(currentPlan.maxStores || 1);
-    if (!Number.isInteger(maxStores) || maxStores < 1 || maxStores > 100) {
-        throw new AppError(400, "maxStores must be an integer between 1 and 100.");
-    }
-
-    let maxProducts = currentPlan.maxProducts ?? null;
-    if (payload.maxProducts !== undefined) {
-        if (payload.maxProducts === null || payload.maxProducts === "") {
-            maxProducts = null;
-        } else {
-            const parsedProducts = Number(payload.maxProducts);
-            if (!Number.isInteger(parsedProducts) || parsedProducts < 1 || parsedProducts > 100000) {
-                throw new AppError(
-                    400,
-                    "maxProducts must be null (Unlimited) or an integer between 1 and 100000."
-                );
-            }
-            maxProducts = parsedProducts;
-        }
-    }
-
-    const gstRatePercent =
-        payload.gstRatePercent !== undefined
-            ? Math.round(Number(payload.gstRatePercent) * 100) / 100
-            : Number(currentPlan.gstRatePercent || 0);
-    if (!Number.isFinite(gstRatePercent) || gstRatePercent < 0 || gstRatePercent > 100) {
-        throw new AppError(400, "gstRatePercent must be a number between 0 and 100.");
-    }
-
-    const gstMode =
-        payload.gstMode !== undefined
-            ? String(payload.gstMode).trim().toLowerCase()
-            : currentPlan.gstMode || "inclusive";
-    if (!["inclusive", "exclusive"].includes(gstMode)) {
-        throw new AppError(400, "gstMode must be inclusive or exclusive.");
-    }
-
-    const VALID_SEO_LEVELS = ["none", "basic", "advanced"];
-    let seoLevel =
-        payload.seoLevel !== undefined
-            ? String(payload.seoLevel).trim().toLowerCase()
-            : currentPlan.seoLevel || "basic";
-    if (!VALID_SEO_LEVELS.includes(seoLevel)) {
-        throw new AppError(400, "seoLevel must be none, basic, or advanced.");
-    }
-
-    let allowSeo =
-        payload.allowSeo !== undefined
-            ? Boolean(payload.allowSeo)
-            : currentPlan.allowSeo !== false;
-
-    if (payload.allowSeo === false) {
-        seoLevel = "none";
-    } else if (payload.seoLevel === "none") {
-        allowSeo = false;
-    } else if (payload.allowSeo === true && seoLevel === "none") {
-        seoLevel = "basic";
-    }
-
-    const allowSubdomain =
-        payload.allowSubdomain !== undefined
-            ? Boolean(payload.allowSubdomain)
-            : Boolean(currentPlan.allowSubdomain);
-
-    const allowCustomDomain =
-        payload.allowCustomDomain !== undefined
-            ? Boolean(payload.allowCustomDomain)
-            : Boolean(currentPlan.allowCustomDomain);
+    const sanitized = sanitizePlanPatch(payload, currentPlan);
 
     await PlanConfig.findOneAndUpdate(
         { planId: normalizedPlanId },
         {
             $set: {
                 planId: normalizedPlanId,
-                name: cleanName,
-                monthlyPricePaise,
-                yearlyPricePaise,
-                monthlyDurationDays,
-                yearlyDurationDays,
-                allowPaidTemplates,
-                templateLicenseType,
-                maxFreeTemplates,
-                maxStores,
-                maxProducts,
-                gstRatePercent,
-                gstMode,
-                allowSeo,
-                seoLevel,
-                allowSubdomain,
-                allowCustomDomain,
+                ...sanitized,
                 ...(adminUserId ? { updatedBy: adminUserId } : {}),
             },
         },
@@ -543,6 +439,7 @@ module.exports = {
     getTemplateDetails,
     createTemplate,
     updateTemplate,
+    updateTemplatePlans,
     updateTemplateStatus,
     deleteTemplate,
     getAllPlans,

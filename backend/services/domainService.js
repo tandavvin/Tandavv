@@ -10,9 +10,15 @@ const { getStoreEntitlements } = require("./entitlementService");
 const { getPlanEntitlements } = require("../config/plans");
 const { AppError } = require("../utils/AppError");
 
-const validatePlanDomain = (store, domainType, normalizedDomain, overridePlan = null) => {
+const validatePlanDomain = (
+    store,
+    domainType,
+    normalizedDomain,
+    overridePlan = null,
+    overrideEntitlements = null
+) => {
     const plan = String(overridePlan || store.plan || "starter").toLowerCase();
-    const capabilities = getPlanEntitlements(plan);
+    const capabilities = overrideEntitlements || getPlanEntitlements(plan);
 
     if (domainType === "subdomain" && !capabilities.allowSubdomain) {
         return {
@@ -105,7 +111,8 @@ const validateStoreAndDomainInput = async (userId, { domain, domainType, storeId
         store,
         domainType,
         normalizedDomain,
-        entitlements.effectivePlan
+        entitlements.effectivePlan,
+        entitlements
     );
     if (planError) {
         throw new AppError(planError.status, planError.message, {

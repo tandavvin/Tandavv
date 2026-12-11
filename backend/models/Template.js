@@ -84,6 +84,11 @@ const templateSchema = new Schema(
             default: "1.0.0",
             trim: true,
         },
+        // Optional per-template subscription plan overrides (keyed by starter, pro, business_growth)
+        planOverrides: {
+            type: Schema.Types.Mixed,
+            default: () => ({}),
+        },
     },
     { timestamps: true, minimize: false }
 );

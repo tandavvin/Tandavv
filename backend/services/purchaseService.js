@@ -63,7 +63,7 @@ const calculateCheckoutSummary = async (
     }
 
     const template = await templateService.findActiveTemplate(templateId);
-    const planInfo = getPlanPricing(plan, billingCycle);
+    const planInfo = getPlanPricing(plan, billingCycle, template);
 
     let targetStore = null;
     if (storeId !== undefined && storeId !== null && storeId !== "") {
@@ -241,8 +241,8 @@ const getFreeTemplateUsage = async (userId) => {
 /**
  * Enforce that each account respects the Starter plan's configurable free template limit.
  */
-const assertFreeTemplateAllowance = async (userId) => {
-    const starterCaps = getPlanEntitlements("starter");
+const assertFreeTemplateAllowance = async (userId, template = null) => {
+    const starterCaps = getPlanEntitlements("starter", template);
     const limit = starterCaps.maxFreeTemplates;
 
     // null means unlimited free templates configured by admin
@@ -300,7 +300,11 @@ const activateOrderPurchase = async ({ payment }) => {
         throw new AppError(404, "Purchased template no longer exists.");
     }
 
-    const planInfo = getPlanPricing(meta.plan || "starter", meta.billingCycle || "monthly");
+    const planInfo = getPlanPricing(
+        meta.plan || "starter",
+        meta.billingCycle || "monthly",
+        template
+    );
 
     return runWithOptionalTransaction(async (session) => {
         const opts = sessionOpt(session);
@@ -352,6 +356,7 @@ const activateOrderPurchase = async ({ payment }) => {
             billingCycle: planInfo.billingCycle,
             amountPaise: payment.planAmount,
             currency: payment.currency || "INR",
+            durationDays: planInfo.durationDays,
             paymentId: payment._id,
             session,
         });
@@ -434,7 +439,7 @@ const initiateCheckout = async (userId, payload = {}) => {
     }
 
     if (pricing.totalAmountPaise === 0) {
-        await assertFreeTemplateAllowance(userId);
+        await assertFreeTemplateAllowance(userId, template);
 
         return {
             requiresPayment: false,
@@ -532,7 +537,7 @@ const activateFreeTemplate = async (userId, payload = {}) => {
         );
     }
 
-    await assertFreeTemplateAllowance(userId);
+    await assertFreeTemplateAllowance(userId, template);
 
     return runWithOptionalTransaction(async (session) => {
         const opts = sessionOpt(session);
@@ -553,6 +558,7 @@ const activateFreeTemplate = async (userId, payload = {}) => {
             billingCycle: planInfo.billingCycle,
             amountPaise: 0,
             currency: "INR",
+            durationDays: planInfo.durationDays,
             paymentId: null,
             session,
         });

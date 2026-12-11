@@ -43,6 +43,7 @@ const subscriptionService = require("../services/subscriptionService");
 const purchaseService = require("../services/purchaseService");
 const domainService = require("../services/domainService");
 const configService = require("../services/configService");
+const entitlementService = require("../services/entitlementService");
 const authController = require("../controllers/authController");
 const configController = require("../controllers/configController");
 const templateController = require("../controllers/templateController");
@@ -1412,6 +1413,152 @@ async function test(name, fn) {
                 45
             );
         } finally {
+            resetPlanOverrides();
+            await new Promise((resolve) => server.close(resolve));
+            if (prevSecret === undefined) delete process.env.JWT_SECRET;
+            else process.env.JWT_SECRET = prevSecret;
+        }
+    });
+
+    await test("14. Per-template plans (price, validity, license, storefront, GST, SEO, domain) apply only to edited template", async () => {
+        resetPlanOverrides();
+
+        const jwt = require("jsonwebtoken");
+        const prevSecret = process.env.JWT_SECRET;
+        process.env.JWT_SECRET = "phase1-test-secret-phase1-test-secret";
+
+        const superAdmin = await User.findOne({ username: "plan_super_admin" });
+        const unpermittedSub = await User.findOne({ username: "plan_view_sub" });
+        const permittedSub = await User.findOne({ username: "plan_mgr_sub" });
+        const modernTpl = db.templates.find((t) => t.slug === "modern-store");
+        assert.ok(superAdmin && unpermittedSub && permittedSub && modernTpl);
+
+        const superToken = jwt.sign({ id: String(superAdmin._id) }, process.env.JWT_SECRET);
+        const unpermittedToken = jwt.sign({ id: String(unpermittedSub._id) }, process.env.JWT_SECRET);
+        const permittedToken = jwt.sign({ id: String(permittedSub._id) }, process.env.JWT_SECRET);
+
+        const server = app.listen(0);
+        const { port } = server.address();
+        const adminBase = `http://127.0.0.1:${port}/api/admin`;
+        const publicBase = `http://127.0.0.1:${port}/api/templates`;
+
+        try {
+            // Unpermitted Sub-Admin ("Edit Templates" only) blocked from modifying per-template plans
+            const blockedPlansPut = await fetch(`${adminBase}/templates/${modernTpl._id}/plans`, {
+                method: "PUT",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `token=${unpermittedToken}`,
+                },
+                body: JSON.stringify({
+                    planOverrides: {
+                        pro: { monthlyPricePaise: 79900 },
+                    },
+                }),
+            });
+            assert.equal(blockedPlansPut.status, 403);
+
+            const blockedInlinePut = await fetch(`${adminBase}/templates/${modernTpl._id}`, {
+                method: "PUT",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `token=${unpermittedToken}`,
+                },
+                body: JSON.stringify({
+                    name: modernTpl.name,
+                    planOverrides: { pro: { monthlyPricePaise: 79900 } },
+                }),
+            });
+            assert.equal(blockedInlinePut.status, 403);
+
+            // Permitted Sub-Admin ("Manage Template Plans") customizes Pro plan specifically for modern-store
+            const permittedUpdate = await fetch(`${adminBase}/templates/${modernTpl._id}/plans`, {
+                method: "PUT",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `token=${permittedToken}`,
+                },
+                body: JSON.stringify({
+                    planOverrides: {
+                        pro: {
+                            monthlyPricePaise: 89900,
+                            yearlyPricePaise: 899900,
+                            monthlyDurationDays: 60,
+                            yearlyDurationDays: 400,
+                            allowPaidTemplates: true,
+                            templateLicenseType: "multi_site",
+                            maxFreeTemplates: null,
+                            maxStores: 5,
+                            maxProducts: null,
+                            gstRatePercent: 18,
+                            gstMode: "exclusive",
+                            allowSeo: true,
+                            seoLevel: "advanced",
+                            allowSubdomain: true,
+                            allowCustomDomain: true,
+                        },
+                    },
+                }),
+            });
+            assert.equal(permittedUpdate.status, 200);
+
+            // Public template details for modern-store reflect custom Pro plan, while fashion-store stays default
+            const [modernDetailsRes, fashionDetailsRes] = await Promise.all([
+                fetch(`${publicBase}/modern-store`),
+                fetch(`${publicBase}/fashion-store`),
+            ]);
+            assert.equal(modernDetailsRes.status, 200);
+            assert.equal(fashionDetailsRes.status, 200);
+
+            const modernPro = (await modernDetailsRes.json()).data.plans.find((p) => p.id === "pro");
+            const fashionPro = (await fashionDetailsRes.json()).data.plans.find((p) => p.id === "pro");
+
+            assert.equal(modernPro.monthlyPricePaise, 89900);
+            assert.equal(modernPro.monthlyDurationDays, 60);
+            assert.equal(modernPro.maxStores, 5);
+            assert.equal(modernPro.gstRatePercent, 18);
+            assert.equal(modernPro.gstMode, "exclusive");
+            assert.equal(modernPro.allowCustomDomain, true);
+
+            assert.equal(fashionPro.monthlyPricePaise, 49900);
+            assert.equal(fashionPro.allowCustomDomain, false);
+
+            // Checkout for modern-store uses per-template custom price & 18% exclusive GST
+            const modernCheckout = await purchaseService.calculateCheckoutSummary(userAId, {
+                templateId: "modern-store",
+                plan: "pro",
+                billingCycle: "monthly",
+            });
+            assert.equal(modernCheckout.pricing.planAmountPaise, 89900);
+            assert.equal(modernCheckout.pricing.gstRatePercent, 18);
+            assert.equal(modernCheckout.pricing.gstAmountPaise, Math.round(89900 * 0.18));
+            assert.equal(modernCheckout.pricing.durationDays, 60);
+
+            // Store built from modern-store on Pro inherits custom domain & 5-store limits via entitlementService
+            const customProStore = await StoreConfig.create({
+                userId: userAId,
+                storeName: "Modern Custom Pro Store",
+                templateId: "modern-store",
+                plan: "pro",
+                slug: "modern-custom-pro",
+            });
+            const ents = await entitlementService.getStoreEntitlements(customProStore._id, customProStore);
+            assert.equal(ents.allowCustomDomain, true);
+            assert.equal(ents.maxStores, 5);
+            assert.equal(ents.gstRatePercent, 18);
+
+            // Super Admin can reset modern-store plan overrides back to defaults
+            const resetRes = await fetch(`${adminBase}/templates/${modernTpl._id}/plans`, {
+                method: "PUT",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `token=${superToken}`,
+                },
+                body: JSON.stringify({ reset: true }),
+            });
+            assert.equal(resetRes.status, 200);
+        } finally {
+            modernTpl.planOverrides = {};
             resetPlanOverrides();
             await new Promise((resolve) => server.close(resolve));
             if (prevSecret === undefined) delete process.env.JWT_SECRET;

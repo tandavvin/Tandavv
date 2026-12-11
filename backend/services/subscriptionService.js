@@ -225,11 +225,16 @@ const activateStoreSubscription = async ({
     billingCycle = "monthly",
     amountPaise,
     currency = "INR",
+    durationDays,
     paymentId = null,
     startDate = new Date(),
     session = null,
 }) => {
     const planInfo = getPlanPricing(planId, billingCycle);
+    const resolvedDurationDays =
+        durationDays !== undefined && durationDays !== null
+            ? Number(durationDays)
+            : planInfo.durationDays;
     const opts = sessionOpt(session);
 
     await Subscription.updateMany(
@@ -252,7 +257,7 @@ const activateStoreSubscription = async ({
         planId: planInfo.planId,
         billingCycle: planInfo.billingCycle,
         startDate,
-        durationDays: planInfo.durationDays,
+        durationDays: resolvedDurationDays,
     });
 
     const resolvedAmount =

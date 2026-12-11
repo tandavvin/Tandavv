@@ -132,7 +132,7 @@ const getTemplateDetails = async (identifier) => {
             ...details,
             sections,
         },
-        plans: Object.values(getPlansCatalog()),
+        plans: Object.values(getPlansCatalog(template.planOverrides)),
     };
 };
 

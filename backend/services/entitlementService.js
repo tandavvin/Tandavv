@@ -6,6 +6,7 @@
 const mongoose = require("mongoose");
 const StoreConfig = require("../models/StoreConfig");
 const Subscription = require("../models/Subscription");
+const Template = require("../models/Template");
 const { getPlanEntitlements } = require("../config/plans");
 const subscriptionService = require("./subscriptionService");
 const { AppError } = require("../utils/AppError");
@@ -21,7 +22,7 @@ const getStoreEntitlements = async (storeId, existingStore = null, now = new Dat
 
     const store =
         existingStore ||
-        (await StoreConfig.findById(storeId).select("_id userId storeName plan status slug").lean());
+        (await StoreConfig.findById(storeId).select("_id userId storeName plan status slug templateId").lean());
 
     if (!store) {
         throw new AppError(404, "Storefront not found.");
@@ -57,7 +58,19 @@ const getStoreEntitlements = async (storeId, existingStore = null, now = new Dat
         }
     }
 
-    const planCapabilities = getPlanEntitlements(effectivePlan);
+    const canQueryTemplate =
+        Boolean(store.templateId) &&
+        store.templateId !== "default" &&
+        (mongoose.connection?.readyState === 1 ||
+            Object.prototype.hasOwnProperty.call(Template, "findOne"));
+
+    const templateDoc = canQueryTemplate
+        ? await Template.findOne({ slug: store.templateId })
+              .select("planOverrides")
+              .lean()
+        : null;
+
+    const planCapabilities = getPlanEntitlements(effectivePlan, templateDoc);
 
     return {
         storeId: String(store._id),
@@ -97,7 +110,7 @@ const getStoreEntitlementsForOwner = async (userId, storeId, now = new Date()) =
     }
 
     const store = await StoreConfig.findOne({ _id: storeId, userId })
-        .select("_id userId storeName plan status slug")
+        .select("_id userId storeName plan status slug templateId")
         .lean();
 
     if (!store) {
