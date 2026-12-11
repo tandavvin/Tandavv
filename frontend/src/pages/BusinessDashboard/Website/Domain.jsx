@@ -201,15 +201,6 @@ export default function Domain() {
               Export
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={() => navigate("/dashboard/website/domain/settings")}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#EA580C] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-orange-700"
-          >
-            <Settings size={15} />
-            Connect / Manage Domain
-          </button>
         </div>
       </div>
 
