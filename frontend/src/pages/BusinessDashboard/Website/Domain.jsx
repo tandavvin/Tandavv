@@ -479,7 +479,7 @@ export default function Domain() {
                         <Globe size={14} />
                         {ent.allowSubdomain || ent.allowCustomDomain
                           ? "Manage Domains"
-                          : "Domain Details"}
+                          : "Domain"}
                       </button>
                     )}
 
