@@ -46,10 +46,9 @@ function StatusBadge({ status }) {
 
     return (
         <span
-            className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium ${
-                statusStyles[normalizedStatus] ||
+            className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium ${statusStyles[normalizedStatus] ||
                 "bg-gray-50 text-gray-600 border-gray-200"
-            }`}
+                }`}
         >
             {normalizedStatus.charAt(0).toUpperCase() +
                 normalizedStatus.slice(1)}
@@ -260,19 +259,18 @@ export default function DomainManagement() {
             setActionLoading(true);
             setActionMessage("");
 
+
             const response = await apiFetch(
                 `/admin/domains/${activationDomain._id}/activate`,
                 {
                     method: "PATCH",
-                    headers: {
-                        "Content-Type": "application/json",
-                    },
-                    body: JSON.stringify({
+                    body: {
                         confirmDns: true,
                         confirmSsl: true,
-                    }),
+                    },
                 }
             );
+
 
             if (!response?.success) {
                 throw new Error(
@@ -771,9 +769,9 @@ export default function DomainManagement() {
                         {pagination.total === 0
                             ? "No domains"
                             : `Page ${pagination.page} of ${Math.max(
-                                  1,
-                                  pagination.totalPages
-                              )} · ${pagination.total} total domains`}
+                                1,
+                                pagination.totalPages
+                            )} · ${pagination.total} total domains`}
                     </p>
 
                     <div className="flex items-center gap-2">
@@ -912,8 +910,8 @@ export default function DomainManagement() {
                                             value={
                                                 selectedDomain.createdAt
                                                     ? new Date(
-                                                          selectedDomain.createdAt
-                                                      ).toLocaleString()
+                                                        selectedDomain.createdAt
+                                                    ).toLocaleString()
                                                     : "—"
                                             }
                                         />
@@ -923,8 +921,8 @@ export default function DomainManagement() {
                                             value={
                                                 selectedDomain.lastCheckedAt
                                                     ? new Date(
-                                                          selectedDomain.lastCheckedAt
-                                                      ).toLocaleString()
+                                                        selectedDomain.lastCheckedAt
+                                                    ).toLocaleString()
                                                     : "Not checked yet"
                                             }
                                         />
@@ -954,8 +952,8 @@ export default function DomainManagement() {
                                             value={
                                                 selectedDomain.verifiedAt
                                                     ? new Date(
-                                                          selectedDomain.verifiedAt
-                                                      ).toLocaleString()
+                                                        selectedDomain.verifiedAt
+                                                    ).toLocaleString()
                                                     : "—"
                                             }
                                         />
