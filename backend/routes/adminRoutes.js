@@ -62,6 +62,14 @@ const {
 } = require("../controllers/adminPaymentController");
 
 const {
+    getAdminNotifications,
+    markAdminNotificationRead,
+    markAllAdminNotificationsRead,
+    getTargetUsers,
+    sendNotificationToUser,
+} = require("../controllers/adminNotificationController");
+
+const {
     verifyToken,
     requireSuperAdmin,
     requirePermission,
@@ -214,6 +222,18 @@ router.patch("/domains/:domainId/activate", activateDomain);
 // Disable domain
 router.patch("/domains/:domainId/disable", disableDomain);
 
+
+
+// ==========================================
+// NOTIFICATION MANAGEMENT
+// SUPER ADMIN + PERMISSION-BASED SUB ADMINS
+// ==========================================
+
+router.get("/notifications/users", requirePermission("Manage Notifications"), getTargetUsers);
+router.get("/notifications", requirePermission("View Notifications"), getAdminNotifications);
+router.post("/notifications/send", requirePermission("Manage Notifications"), sendNotificationToUser);
+router.patch("/notifications/read-all", requirePermission("View Notifications"), markAllAdminNotificationsRead);
+router.patch("/notifications/:notificationId/read", requirePermission("View Notifications"), markAdminNotificationRead);
 
 
 // ==========================================

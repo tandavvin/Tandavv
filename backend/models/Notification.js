@@ -11,11 +11,18 @@ const notificationSchema = new mongoose.Schema(
             index: true,
         },
 
-        // Store related to this notification
+        // Optional store related to this notification
         storeId: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "StoreConfig",
-            required: true,
+            default: null,
+        },
+
+        // Optional admin/requester who triggered this notification
+        senderId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "User",
+            default: null,
         },
 
         // Notification category
@@ -24,6 +31,10 @@ const notificationSchema = new mongoose.Schema(
             enum: [
                 "store_suspended",
                 "store_reactivated",
+                "subdomain_requested",
+                "custom_admin_notification",
+                "system_alert",
+                "domain_update",
             ],
             required: true,
         },

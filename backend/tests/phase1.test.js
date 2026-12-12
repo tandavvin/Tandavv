@@ -38,6 +38,7 @@ const Invoice = require("../models/Invoice");
 const Counter = require("../models/Counter");
 const PlanConfig = require("../models/PlanConfig");
 const StoreDomain = require("../models/StoreDomain");
+const Notification = require("../models/Notification");
 
 const { seedDefaultTemplates, DEFAULT_TEMPLATES } = require("../utils/seedTemplates");
 const subscriptionService = require("../services/subscriptionService");
@@ -93,6 +94,7 @@ function installPhase1InMemoryDb() {
         counters: [],
         planConfigs: [],
         domains: [],
+        notifications: [],
     };
 
     const matches = (doc, filter = {}) => {
@@ -105,7 +107,13 @@ function installPhase1InMemoryDb() {
             if (cond instanceof RegExp) {
                 if (!cond.test(String(val || ""))) return false;
             } else if (cond && typeof cond === "object" && !mongoose.isValidObjectId(cond) && !(cond instanceof Date)) {
-                if ("$in" in cond && !cond.$in.map(String).includes(String(val))) return false;
+                if ("$in" in cond) {
+                    const allowed = cond.$in.map(String);
+                    const matchedIn = Array.isArray(val)
+                        ? val.some((item) => allowed.includes(String(item)))
+                        : allowed.includes(String(val));
+                    if (!matchedIn) return false;
+                }
                 if ("$ne" in cond && String(val) === String(cond.$ne)) return false;
                 if ("$nin" in cond && cond.$nin.map(String).includes(String(val))) return false;
             } else if (String(val) !== String(cond)) {
@@ -195,6 +203,8 @@ function installPhase1InMemoryDb() {
                 storeId: store.stores,
                 paymentId: store.payments,
                 subscriptionId: store.subscriptions,
+                userId: store.users,
+                senderId: store.users,
             };
             const target = mapByField[field];
             if (!target || !doc[field]) return doc;
@@ -267,6 +277,10 @@ function installPhase1InMemoryDb() {
         Model.findOne = (f = {}) => makeQuery(Promise.resolve(col.find((d) => matches(d, f)) || null), true);
         Model.findById = (id) => makeQuery(Promise.resolve(col.find((d) => String(d._id) === String(id)) || null), true);
         Model.countDocuments = async (f = {}) => col.filter((d) => matches(d, f)).length;
+        Model.exists = async (f = {}) => {
+            const found = col.find((d) => matches(d, f));
+            return found ? { _id: found._id } : null;
+        };
         Model.distinct = async (field, f = {}) => [
             ...new Set(col.filter((d) => matches(d, f)).map((d) => d[field]).filter(Boolean)),
         ];
@@ -372,6 +386,10 @@ function installPhase1InMemoryDb() {
         isVerified: false,
         isRoutingReady: false,
         isPrimary: false,
+    }));
+    bindModel(Notification, store.notifications, () => ({
+        readAt: null,
+        metadata: {},
     }));
     Counter.findOneAndUpdate = async (f, upd, opts = {}) => {
         let c = store.counters.find((x) => String(x._id) === String(f._id));
@@ -1718,6 +1736,162 @@ async function test(name, fn) {
         );
         assert.equal(matchingOverviewEntries.length, 1);
         assert.equal(matchingOverviewEntries[0].entitlements.effectivePlan, "business_growth");
+    });
+
+    await test("17. Subdomain requests notify Super Admin & authorized Sub-Admins, and admins can send notifications to specific users", async () => {
+        const jwt = require("jsonwebtoken");
+        const prevSecret = process.env.JWT_SECRET;
+        process.env.JWT_SECRET = "phase1-test-secret-phase1-test-secret";
+
+        const superAdmin = await User.findOne({ username: "plan_super_admin" });
+        const unauthSub = await User.findOne({ username: "noperm_sub_1" });
+        const viewOnlyNotifySub = await User.create({
+            name: "Notify Viewer Sub",
+            username: "notify_view_sub",
+            email: "notifyview@example.com",
+            role: "subadmin",
+            status: "active",
+            permissions: ["View Notifications"],
+        });
+        const manageNotifySub = await User.create({
+            name: "Notify Manager Sub",
+            username: "notify_mgr_sub",
+            email: "notifymgr@example.com",
+            role: "subadmin",
+            status: "active",
+            permissions: ["View Notifications", "Manage Notifications"],
+        });
+
+        const userA = await User.findById(userAId);
+        const userAStore = db.stores.find(
+            (s) => String(s.userId) === userAId && s.slug === "bikas-upgraded-shop"
+        );
+        assert.ok(superAdmin && unauthSub && userA && userAStore);
+
+        const superToken = jwt.sign({ id: String(superAdmin._id) }, process.env.JWT_SECRET);
+        const unauthSubToken = jwt.sign({ id: String(unauthSub._id) }, process.env.JWT_SECRET);
+        const viewSubToken = jwt.sign({ id: String(viewOnlyNotifySub._id) }, process.env.JWT_SECRET);
+        const manageSubToken = jwt.sign({ id: String(manageNotifySub._id) }, process.env.JWT_SECRET);
+        const userAToken = jwt.sign({ id: String(userA._id) }, process.env.JWT_SECRET);
+
+        const server = app.listen(0);
+        const { port } = server.address();
+        const base = `http://127.0.0.1:${port}/api`;
+
+        try {
+            // 1. Business owner requests a TANDAVV subdomain
+            const regRes = await fetch(`${base}/domains/register`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `token=${userAToken}`,
+                },
+                body: JSON.stringify({
+                    domain: `${userAStore.slug}.tandavv.in`,
+                    domainType: "subdomain",
+                    storeId: String(userAStore._id),
+                }),
+            });
+            assert.equal(regRes.status, 201);
+
+            // Super Admin and both authorized Notification Sub-Admins received the subdomain_requested notification
+            for (const recipient of [superAdmin, viewOnlyNotifySub, manageNotifySub]) {
+                const inboxNote = db.notifications.find(
+                    (n) =>
+                        String(n.userId) === String(recipient._id) &&
+                        n.type === "subdomain_requested"
+                );
+                assert.ok(inboxNote, `Expected subdomain_requested alert for ${recipient.username}`);
+                assert.equal(inboxNote.metadata.domain, `${userAStore.slug}.tandavv.in`);
+            }
+
+            // Unauthorized Sub-Admin did NOT receive it and gets 403 on admin notification routes
+            const unauthNote = db.notifications.find(
+                (n) =>
+                    String(n.userId) === String(unauthSub._id) &&
+                    n.type === "subdomain_requested"
+            );
+            assert.equal(unauthNote, undefined);
+
+            const blockedGet = await fetch(`${base}/admin/notifications`, {
+                headers: { Cookie: `token=${unauthSubToken}` },
+            });
+            assert.equal(blockedGet.status, 403);
+
+            // 2. View-only Notification Sub-Admin can view inbox and mark read, but cannot send notifications
+            const viewInboxRes = await fetch(`${base}/admin/notifications?box=inbox`, {
+                headers: { Cookie: `token=${viewSubToken}` },
+            });
+            assert.equal(viewInboxRes.status, 200);
+            const viewInboxJson = await viewInboxRes.json();
+            assert.ok(viewInboxJson.data.some((n) => n.type === "subdomain_requested"));
+
+            const viewOnlySendBlocked = await fetch(`${base}/admin/notifications/send`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `token=${viewSubToken}`,
+                },
+                body: JSON.stringify({
+                    targetUserId: String(userA._id),
+                    title: "Blocked Notice",
+                    message: "Should be forbidden without Manage Notifications",
+                }),
+            });
+            assert.equal(viewOnlySendBlocked.status, 403);
+
+            // 3. Super Admin and Manage-Notifications Sub-Admin can list users and send notifications to specific users
+            const usersLookup = await fetch(`${base}/admin/notifications/users?search=${encodeURIComponent(userA.email)}`, {
+                headers: { Cookie: `token=${manageSubToken}` },
+            });
+            assert.equal(usersLookup.status, 200);
+            const usersLookupJson = await usersLookup.json();
+            assert.ok(usersLookupJson.data.some((u) => String(u._id) === String(userA._id)));
+
+            const sendBySub = await fetch(`${base}/admin/notifications/send`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `token=${manageSubToken}`,
+                },
+                body: JSON.stringify({
+                    targetUserId: String(userA._id),
+                    storeId: String(userAStore._id),
+                    type: "domain_update",
+                    title: "Subdomain Request Under Review",
+                    message: "Your subdomain request is being processed.",
+                }),
+            });
+            assert.equal(sendBySub.status, 201);
+
+            const sendBySuper = await fetch(`${base}/admin/notifications/send`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `token=${superToken}`,
+                },
+                body: JSON.stringify({
+                    targetUserId: String(userA._id),
+                    type: "custom_admin_notification",
+                    title: "Account Update",
+                    message: "Welcome to Business Growth!",
+                }),
+            });
+            assert.equal(sendBySuper.status, 201);
+
+            // 4. Target business user sees both notifications via GET /api/notifications
+            const userNotifsRes = await fetch(`${base}/notifications`, {
+                headers: { Cookie: `token=${userAToken}` },
+            });
+            assert.equal(userNotifsRes.status, 200);
+            const userNotifsJson = await userNotifsRes.json();
+            assert.ok(userNotifsJson.data.some((n) => n.title === "Subdomain Request Under Review"));
+            assert.ok(userNotifsJson.data.some((n) => n.title === "Account Update"));
+        } finally {
+            await new Promise((resolve) => server.close(resolve));
+            if (prevSecret === undefined) delete process.env.JWT_SECRET;
+            else process.env.JWT_SECRET = prevSecret;
+        }
     });
 
     console.log(results.join("\n"));

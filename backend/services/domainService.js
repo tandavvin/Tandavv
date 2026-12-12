@@ -5,6 +5,8 @@ const crypto = require("crypto");
 const StoreConfig = require("../models/StoreConfig");
 const StoreDomain = require("../models/StoreDomain");
 const TemplatePurchase = require("../models/TemplatePurchase");
+const User = require("../models/User");
+const Notification = require("../models/Notification");
 const { validateDomain } = require("../utils/domainUtils");
 const { getVerificationRecord } = require("../utils/dnsVerification");
 const { getStoreEntitlements } = require("./entitlementService");
@@ -269,6 +271,64 @@ const registerDomain = async (userId, { domain, domainType, storeId } = {}) => {
             });
         }
         throw error;
+    }
+
+    if (domainType === "subdomain") {
+        try {
+            const [requester, adminRecipients] = await Promise.all([
+                User.findById(userId).select("name email username").lean(),
+                User.find({
+                    status: "active",
+                    $or: [
+                        { role: "superadmin" },
+                        {
+                            role: "subadmin",
+                            permissions: {
+                                $in: ["View Notifications", "Manage Notifications"],
+                            },
+                        },
+                    ],
+                })
+                    .select("_id")
+                    .lean(),
+            ]);
+
+            const requesterLabel =
+                requester?.name ||
+                requester?.email ||
+                requester?.username ||
+                "A merchant";
+
+            const uniqueAdminIds = [
+                ...new Set(adminRecipients.map((a) => String(a._id)).filter(Boolean)),
+            ];
+
+            await Promise.all(
+                uniqueAdminIds.map((adminId) =>
+                    Notification.create({
+                        userId: adminId,
+                        storeId: store._id,
+                        senderId: userId,
+                        type: "subdomain_requested",
+                        title: "New Subdomain Request",
+                        message: `${requesterLabel} requested TANDAVV subdomain ${normalizedDomain} for store "${store.storeName}".`,
+                        metadata: {
+                            domainId: domainRecord._id,
+                            domain: normalizedDomain,
+                            domainType: "subdomain",
+                            storeId: store._id,
+                            storeName: store.storeName,
+                            slug: store.slug,
+                            requestedBy: userId,
+                            requestedByName: requester?.name || "",
+                            requestedByEmail: requester?.email || "",
+                        },
+                    })
+                )
+            );
+        } catch (notifyErr) {
+            console.error("Subdomain request admin notification error:", notifyErr);
+        }
     }
 
     return {

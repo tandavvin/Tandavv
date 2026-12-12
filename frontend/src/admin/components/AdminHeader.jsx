@@ -1,6 +1,6 @@
 // /src/admin/components/AdminHeader.jsx
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import {
@@ -20,17 +20,47 @@ import {
     getStoredUser,
 } from "../../utils/api";
 
-const AdminHeader = ({ onToggleSidebar }) => {
+const AdminHeader = ({ onToggleSidebar, currentUser: propUser }) => {
     const navigate = useNavigate();
 
     const [showProfile, setShowProfile] = useState(false);
     const [loggingOut, setLoggingOut] = useState(false);
     const [logoutError, setLogoutError] = useState("");
+    const [unreadCount, setUnreadCount] = useState(0);
 
     // Get logged-in user
-    const currentUser = getStoredUser();
+    const currentUser = propUser || getStoredUser();
 
     const isSuperAdmin = currentUser?.role === "superadmin";
+    const permissions = Array.isArray(currentUser?.permissions)
+        ? currentUser.permissions
+        : [];
+    const canViewNotifications =
+        isSuperAdmin || permissions.includes("View Notifications");
+
+    useEffect(() => {
+        if (!canViewNotifications) return undefined;
+
+        let active = true;
+        const loadUnread = () => {
+            apiFetch("/admin/notifications?box=inbox&limit=1")
+                .then((res) => {
+                    if (active) {
+                        setUnreadCount(Number(res?.unreadCount || 0));
+                    }
+                })
+                .catch(() => {
+                    // Header indicator ignores transient polling failures
+                });
+        };
+
+        loadUnread();
+        const timer = setInterval(loadUnread, 30000);
+        return () => {
+            active = false;
+            clearInterval(timer);
+        };
+    }, [canViewNotifications]);
 
     const fullName = currentUser?.name || currentUser?.username || "Admin";
 
@@ -109,14 +139,23 @@ const AdminHeader = ({ onToggleSidebar }) => {
             <div className="flex items-center gap-2 sm:gap-5 shrink-0">
 
                 {/* Notifications */}
-                <button
-                    className="relative p-2.5 rounded-xl text-gray-500 hover:bg-gray-100 transition"
-                    aria-label="Notifications"
-                >
-                    <Bell size={21} />
+                {canViewNotifications && (
+                    <button
+                        type="button"
+                        onClick={() => navigate("/admin/notifications")}
+                        className="relative p-2.5 rounded-xl text-gray-500 hover:bg-gray-100 transition"
+                        aria-label="Notifications"
+                        title="Notification Center"
+                    >
+                        <Bell size={21} />
 
-                    <span className="absolute top-2 right-2 w-2 h-2 bg-orange-600 rounded-full border-2 border-white" />
-                </button>
+                        {unreadCount > 0 && (
+                            <span className="absolute -top-0.5 -right-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-orange-600 px-1 text-[10px] font-bold text-white border-2 border-white">
+                                {unreadCount > 99 ? "99+" : unreadCount}
+                            </span>
+                        )}
+                    </button>
+                )}
 
                 <div className="hidden sm:block h-9 w-px bg-gray-200" />
 

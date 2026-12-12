@@ -83,6 +83,7 @@ import DomainManagement from "./admin/pages/DomainManagement";
 import AdminTemplates from "./admin/pages/Templates";
 import AdminSubscriptions from "./admin/pages/Subscriptions";
 import AdminPayments from "./admin/pages/Payments";
+import AdminNotifications from "./admin/pages/Notifications";
 
 
 
@@ -307,6 +308,15 @@ export default function App() {
                     element={
                         <RequireAdminPermission permission="View Payments">
                             <AdminPayments />
+                        </RequireAdminPermission>
+                    }
+                />
+
+                <Route
+                    path="notifications"
+                    element={
+                        <RequireAdminPermission permission="View Notifications">
+                            <AdminNotifications />
                         </RequireAdminPermission>
                     }
                 />

@@ -25,7 +25,13 @@ export default function Header({ onMenu }) {
     const navigate = useNavigate();
 
     // User profile
-    const [user, setUser] = useState({});
+    const [user, setUser] = useState(() => {
+        try {
+            return JSON.parse(localStorage.getItem("user") || "{}");
+        } catch {
+            return {};
+        }
+    });
     const [isProfileOpen, setIsProfileOpen] = useState(false);
     const [logoutLoading, setLogoutLoading] = useState(false);
     const [logoutError, setLogoutError] = useState("");
@@ -52,15 +58,6 @@ export default function Header({ onMenu }) {
 
     const suspendedCount = suspendedStores.length;
     const totalStores = storeStatus.stores.length;
-
-    // Load cached user information.
-    useEffect(() => {
-        try {
-            setUser(JSON.parse(localStorage.getItem("user") || "{}"));
-        } catch {
-            setUser({});
-        }
-    }, []);
 
     const name = user.name || "Business Owner";
     const email = user.email || "";
@@ -149,13 +146,32 @@ export default function Header({ onMenu }) {
 
     // Initial notification fetch and automatic refresh.
     useEffect(() => {
-        fetchNotifications();
+        let active = true;
+        const pollNotifications = () => {
+            Promise.all([
+                apiFetch("/notifications"),
+                apiFetch("/notifications/unread-count"),
+            ])
+                .then(([notificationRes, countRes]) => {
+                    if (!active) return;
+                    setNotifications(notificationRes.data || []);
+                    setUnreadCount(countRes.unreadCount || 0);
+                    setError("");
+                })
+                .catch((err) => {
+                    if (!active) return;
+                    console.error("Notification fetch error:", err);
+                });
+        };
 
-        const interval = setInterval(() => {
-            fetchNotifications();
-        }, 30000);
+        pollNotifications();
 
-        return () => clearInterval(interval);
+        const interval = setInterval(pollNotifications, 30000);
+
+        return () => {
+            active = false;
+            clearInterval(interval);
+        };
     }, []);
 
     // Close notification dropdown when clicking outside.
@@ -504,7 +520,9 @@ export default function Header({ onMenu }) {
                                                     className={`mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
                                                         notification.type === "store_suspended"
                                                             ? "bg-red-50 text-red-500"
-                                                            : "bg-green-50 text-green-600"
+                                                            : notification.type === "store_reactivated"
+                                                            ? "bg-green-50 text-green-600"
+                                                            : "bg-orange-50 text-[#FF7200]"
                                                     }`}
                                                 >
                                                     <Bell size={17} />

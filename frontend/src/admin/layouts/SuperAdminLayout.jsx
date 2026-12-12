@@ -85,6 +85,7 @@ const SuperAdminLayout = () => {
                     }`}
             >
                 <AdminHeader
+                    currentUser={currentUser}
                     onToggleSidebar={() => setSidebarOpen((prev) => !prev)}
                 />
 
