@@ -15,12 +15,16 @@ import {
     Loader2,
     Mail,
     MailOpen,
+    Maximize2,
+    Minimize2,
+    Minus,
     PenSquare,
     RefreshCw,
     Reply,
     Search,
     Send,
     ShieldCheck,
+    Trash2,
     X,
 } from "lucide-react";
 
@@ -215,6 +219,9 @@ export default function InternalInbox({
 
     // New Message / Pop-out Compose Modal
     const [showCompose, setShowCompose] = useState(false);
+    const [composeMinimized, setComposeMinimized] = useState(false);
+    const [composeMaximized, setComposeMaximized] = useState(false);
+    const [recipientFocused, setRecipientFocused] = useState(false);
     const [recipientSearch, setRecipientSearch] = useState("");
     const [recipientRoleFilter, setRecipientRoleFilter] = useState("all");
     const [recipients, setRecipients] = useState([]);
@@ -449,7 +456,27 @@ export default function InternalInbox({
         }
     };
 
+    const closeCompose = () => {
+        setShowCompose(false);
+        setComposeMinimized(false);
+        setComposeMaximized(false);
+        setRecipientFocused(false);
+    };
+
+    const clearRecipient = () => {
+        setSelectedRecipient(null);
+        setRecipientSearch("");
+        setComposeForm((prev) => ({
+            ...prev,
+            recipientId: "",
+            recipientIdentifier: "",
+        }));
+    };
+
     const openComposeModal = (replyItem = null) => {
+        setComposeMinimized(false);
+        setComposeMaximized(false);
+        setRecipientFocused(false);
         setComposeError("");
         setActionMessage("");
         setRecipientSearch("");
@@ -555,7 +582,7 @@ export default function InternalInbox({
                 });
             }
 
-            setShowCompose(false);
+            closeCompose();
             setActionMessage("Internal TANDAVV mail sent successfully.");
             setActiveFolder("sent");
             setPage(1);
@@ -1424,169 +1451,229 @@ export default function InternalInbox({
                 </div>
             </div>
 
-            {/* COMPOSE MESSAGE MODAL */}
+            {/* COMPOSE WINDOW (Gmail style) */}
             {showCompose && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/40 p-3 sm:p-6">
-                    <div className="flex max-h-[94vh] w-full max-w-2xl flex-col overflow-hidden rounded-lg border border-gray-200 bg-white shadow-2xl">
-                        {/* MODAL HEADER */}
-                        <div className="flex items-center justify-between bg-[#EA580C] px-4 py-2.5 text-white">
-                            <div className="flex items-center gap-2">
-                                <PenSquare size={15} />
-                                <h2 className="text-sm font-semibold">
-                                    {composeForm.replyToNotificationId
+                <>
+                    {composeMaximized && !composeMinimized && (
+                        <div
+                            className="fixed inset-0 z-40 bg-gray-950/40"
+                            onClick={() => setComposeMaximized(false)}
+                        />
+                    )}
+
+                    <div
+                        className={`fixed z-50 flex flex-col overflow-hidden border border-gray-300 bg-white shadow-[0_8px_30px_rgba(0,0,0,0.28)] sm:rounded-t-lg ${composeMaximized && !composeMinimized
+                            ? "inset-0 sm:inset-x-[8%] sm:bottom-[6%] sm:top-[6%] sm:rounded-lg"
+                            : composeMinimized
+                                ? "bottom-0 right-0 w-full sm:right-6 sm:w-[300px]"
+                                : "inset-0 sm:inset-auto sm:bottom-0 sm:right-6 sm:h-[560px] sm:max-h-[88vh] sm:w-[560px]"
+                            }`}
+                    >
+                        {/* TITLE BAR */}
+                        <div
+                            className="flex shrink-0 cursor-pointer items-center justify-between bg-[#404040] px-3 py-2 text-white"
+                            onClick={() => composeMinimized && setComposeMinimized(false)}
+                        >
+                            <h2 className="min-w-0 truncate text-sm font-medium">
+                                {composeMinimized && composeForm.subject.trim()
+                                    ? composeForm.subject.trim()
+                                    : composeForm.replyToNotificationId
                                         ? "Reply"
-                                        : "New message"}
-                                </h2>
+                                        : "New Message"}
+                            </h2>
+
+                            <div className="flex shrink-0 items-center gap-0.5">
+                                <button
+                                    type="button"
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        setComposeMinimized((v) => !v);
+                                    }}
+                                    className="rounded p-1.5 transition hover:bg-white/20"
+                                    title="Minimize"
+                                    aria-label="Minimize"
+                                >
+                                    <Minus size={15} />
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        setComposeMinimized(false);
+                                        setComposeMaximized((v) => !v);
+                                    }}
+                                    className="hidden rounded p-1.5 transition hover:bg-white/20 sm:block"
+                                    title={composeMaximized ? "Exit full screen" : "Full screen"}
+                                    aria-label="Toggle full screen"
+                                >
+                                    {composeMaximized ? (
+                                        <Minimize2 size={14} />
+                                    ) : (
+                                        <Maximize2 size={14} />
+                                    )}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        closeCompose();
+                                    }}
+                                    className="rounded p-1.5 transition hover:bg-white/20"
+                                    title="Close"
+                                    aria-label="Close"
+                                >
+                                    <X size={16} />
+                                </button>
                             </div>
-                            <button
-                                type="button"
-                                onClick={() => setShowCompose(false)}
-                                className="rounded p-1 transition hover:bg-white/20"
-                                aria-label="Close"
-                            >
-                                <X size={17} />
-                            </button>
                         </div>
 
-                        {/* COMPOSE FORM */}
+                        {/* FORM */}
                         <form
                             onSubmit={handleSendMail}
-                            className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-5"
+                            className={`min-h-0 flex-1 flex-col ${composeMinimized ? "hidden" : "flex"}`}
                         >
-                            {/* RECIPIENT */}
-                            <div>
-                                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                                    <label className="text-xs font-semibold text-gray-800">
+                            {/* TO */}
+                            <div className="relative border-b border-gray-200">
+                                <div className="flex items-center gap-2 px-4 py-1.5">
+                                    <span className="w-14 shrink-0 text-sm text-gray-500">
                                         To
-                                    </label>
-                                    {selectedRecipient && (
-                                        <span className="rounded bg-orange-50 px-2 py-1 text-[11px] font-semibold text-[#C2410C]">
-                                            {selectedRecipient.name ||
-                                                selectedRecipient.username ||
-                                                selectedRecipient.email}
-                                        </span>
-                                    )}
+                                    </span>
+
+                                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                                        {selectedRecipient ? (
+                                            <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-gray-300 bg-white py-0.5 pl-0.5 pr-2 text-xs text-gray-800">
+                                                <span
+                                                    className={`flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-semibold ${getAvatarTone(
+                                                        selectedRecipient.email ||
+                                                        selectedRecipient.name
+                                                    )}`}
+                                                >
+                                                    {getInitials(selectedRecipient, "TD")}
+                                                </span>
+                                                <span className="truncate font-medium">
+                                                    {selectedRecipient.name ||
+                                                        selectedRecipient.username ||
+                                                        selectedRecipient.email}
+                                                </span>
+                                                {!composeForm.replyToNotificationId && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={clearRecipient}
+                                                        className="rounded-full p-0.5 text-gray-500 hover:bg-gray-200"
+                                                        aria-label="Remove recipient"
+                                                    >
+                                                        <X size={12} />
+                                                    </button>
+                                                )}
+                                            </span>
+                                        ) : (
+                                            <input
+                                                type="text"
+                                                value={composeForm.recipientIdentifier}
+                                                onChange={(e) => {
+                                                    const v = e.target.value;
+                                                    setRecipientSearch(v);
+                                                    setComposeForm((prev) => ({
+                                                        ...prev,
+                                                        recipientId: "",
+                                                        recipientIdentifier: v,
+                                                    }));
+                                                }}
+                                                onFocus={() => setRecipientFocused(true)}
+                                                onBlur={() => setRecipientFocused(false)}
+                                                placeholder="Recipients"
+                                                autoComplete="off"
+                                                className="h-8 min-w-[120px] flex-1 border-0 bg-transparent text-sm text-gray-900 outline-none placeholder:text-gray-400 focus:ring-0"
+                                            />
+                                        )}
+                                    </div>
                                 </div>
 
-                                <div className="mb-2 flex flex-wrap gap-1.5">
-                                    {[
-                                        { key: "all", label: "All accounts" },
-                                        { key: "superadmin", label: "Super Admin" },
-                                        { key: "subadmin", label: "Sub Admins" },
-                                        { key: "user", label: "Merchants" },
-                                    ].map((tab) => (
-                                        <button
-                                            key={tab.key}
-                                            type="button"
-                                            onClick={() => setRecipientRoleFilter(tab.key)}
-                                            className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${recipientRoleFilter === tab.key
-                                                ? "bg-[#EA580C] text-white"
-                                                : "border border-gray-200 bg-white text-gray-600 hover:bg-gray-50"
-                                                }`}
-                                        >
-                                            {tab.label}
-                                        </button>
-                                    ))}
-                                </div>
-
-                                <div className="relative">
-                                    <Search
-                                        size={14}
-                                        className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500"
-                                    />
-                                    <input
-                                        type="text"
-                                        value={recipientSearch}
-                                        onChange={(e) => setRecipientSearch(e.target.value)}
-                                        placeholder="Search by name, username or email"
-                                        className="h-9 w-full rounded-md border border-gray-300 bg-white pl-9 pr-3 text-sm outline-none transition focus:border-[#EA580C] focus:ring-2 focus:ring-orange-100"
-                                    />
-                                </div>
-
-                                <div className="mt-2 max-h-40 overflow-y-auto rounded-md border border-gray-200">
-                                    {loadingRecipients ? (
-                                        <div className="flex items-center justify-center gap-2 py-6 text-xs text-gray-500">
-                                            <Loader2 size={14} className="animate-spin" />
-                                            Loading accounts...
-                                        </div>
-                                    ) : recipients.length === 0 ? (
-                                        <div className="px-4 py-6 text-center">
-                                            <Inbox size={20} className="mx-auto text-gray-300" />
-                                            <p className="mt-2 text-xs text-gray-500">
-                                                No registered accounts found.
-                                            </p>
-                                        </div>
-                                    ) : (
-                                        recipients.map((u) => {
-                                            const active =
-                                                String(composeForm.recipientId) === String(u._id);
-
-                                            return (
+                                {/* SUGGESTIONS */}
+                                {recipientFocused && !selectedRecipient && (
+                                    <div className="absolute inset-x-3 top-full z-20 mt-0.5 overflow-hidden rounded-lg border border-gray-200 bg-white shadow-xl">
+                                        <div className="flex flex-wrap gap-1 border-b border-gray-100 px-2 py-1.5">
+                                            {[
+                                                { key: "all", label: "All" },
+                                                { key: "superadmin", label: "Super Admin" },
+                                                { key: "subadmin", label: "Sub Admins" },
+                                                { key: "user", label: "Merchants" },
+                                            ].map((tab) => (
                                                 <button
-                                                    key={u._id}
+                                                    key={tab.key}
                                                     type="button"
-                                                    onClick={() => handleSelectRecipient(u)}
-                                                    className={`flex w-full items-center justify-between gap-3 border-b border-gray-100 px-3 py-2 text-left transition last:border-0 ${active
-                                                        ? "bg-orange-50"
-                                                        : "hover:bg-gray-50"
+                                                    onMouseDown={(e) => {
+                                                        e.preventDefault();
+                                                        setRecipientRoleFilter(tab.key);
+                                                    }}
+                                                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${recipientRoleFilter === tab.key
+                                                        ? "bg-[#EA580C] text-white"
+                                                        : "text-gray-600 hover:bg-gray-100"
                                                         }`}
                                                 >
-                                                    <div className="flex min-w-0 items-center gap-2.5">
-                                                        <div
-                                                            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold ${getAvatarTone(
-                                                                u.email || u.name
-                                                            )}`}
-                                                        >
-                                                            {getInitials(u, "TD")}
-                                                        </div>
-                                                        <div className="min-w-0">
-                                                            <p className="truncate text-xs font-semibold text-gray-800">
-                                                                {u.name || u.username}
-                                                            </p>
-                                                            <p className="truncate text-[11px] text-gray-500">
-                                                                {u.email}
-                                                            </p>
-                                                        </div>
-                                                    </div>
+                                                    {tab.label}
+                                                </button>
+                                            ))}
+                                        </div>
 
-                                                    <div className="flex shrink-0 items-center gap-2">
-                                                        <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-600">
+                                        <div className="max-h-52 overflow-y-auto">
+                                            {loadingRecipients ? (
+                                                <div className="flex items-center justify-center gap-2 py-5 text-xs text-gray-500">
+                                                    <Loader2 size={14} className="animate-spin" />
+                                                    Loading accounts...
+                                                </div>
+                                            ) : recipients.length === 0 ? (
+                                                <p className="px-4 py-5 text-center text-xs text-gray-500">
+                                                    No registered accounts found.
+                                                </p>
+                                            ) : (
+                                                recipients.map((u) => (
+                                                    <button
+                                                        key={u._id}
+                                                        type="button"
+                                                        onMouseDown={(e) => {
+                                                            e.preventDefault();
+                                                            handleSelectRecipient(u);
+                                                            setRecipientFocused(false);
+                                                        }}
+                                                        className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left transition hover:bg-gray-100"
+                                                    >
+                                                        <div className="flex min-w-0 items-center gap-2.5">
+                                                            <div
+                                                                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold ${getAvatarTone(
+                                                                    u.email || u.name
+                                                                )}`}
+                                                            >
+                                                                {getInitials(u, "TD")}
+                                                            </div>
+                                                            <div className="min-w-0">
+                                                                <p className="truncate text-xs font-semibold text-gray-800">
+                                                                    {u.name || u.username}
+                                                                </p>
+                                                                <p className="truncate text-[11px] text-gray-500">
+                                                                    {u.email}
+                                                                </p>
+                                                            </div>
+                                                        </div>
+                                                        <span className="shrink-0 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-600">
                                                             {formatRoleBadge(u)}
                                                         </span>
-                                                        {active && (
-                                                            <Check size={14} className="text-[#EA580C]" />
-                                                        )}
-                                                    </div>
-                                                </button>
-                                            );
-                                        })
-                                    )}
-                                </div>
-
-                                <input
-                                    type="text"
-                                    value={composeForm.recipientIdentifier}
-                                    onChange={(e) => {
-                                        setSelectedRecipient(null);
-                                        setComposeForm((prev) => ({
-                                            ...prev,
-                                            recipientId: "",
-                                            recipientIdentifier: e.target.value,
-                                        }));
-                                    }}
-                                    placeholder="Or enter exact registered TANDAVV email / username"
-                                    className="mt-2 h-9 w-full rounded-md border border-gray-300 px-3 text-sm outline-none transition focus:border-[#EA580C] focus:ring-2 focus:ring-orange-100"
-                                />
+                                                    </button>
+                                                ))
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
                             </div>
 
-                            {/* ADMIN MESSAGE TYPE */}
+                            {/* ADMIN CATEGORY */}
                             {mode === "admin" &&
                                 canManageAdminNotices &&
                                 !composeForm.replyToNotificationId && (
-                                    <div>
-                                        <label className="mb-1.5 block text-xs font-semibold text-gray-800">
-                                            Message category
-                                        </label>
+                                    <div className="flex items-center gap-2 border-b border-gray-200 px-4 py-1.5">
+                                        <span className="w-14 shrink-0 text-sm text-gray-500">
+                                            Type
+                                        </span>
                                         <select
                                             value={composeForm.type}
                                             onChange={(e) =>
@@ -1595,7 +1682,7 @@ export default function InternalInbox({
                                                     type: e.target.value,
                                                 }))
                                             }
-                                            className="h-9 w-full rounded-md border border-gray-300 bg-white px-3 text-sm outline-none focus:border-[#EA580C]"
+                                            className="h-8 flex-1 border-0 bg-transparent text-sm text-gray-900 outline-none focus:ring-0"
                                         >
                                             <option value="internal_mail">
                                                 TANDAVV Internal Mail
@@ -1610,10 +1697,7 @@ export default function InternalInbox({
                                 )}
 
                             {/* SUBJECT */}
-                            <div>
-                                <label className="mb-1.5 block text-xs font-semibold text-gray-800">
-                                    Subject
-                                </label>
+                            <div className="border-b border-gray-200 px-4 py-1.5">
                                 <input
                                     type="text"
                                     required
@@ -1625,76 +1709,73 @@ export default function InternalInbox({
                                             subject: e.target.value,
                                         }))
                                     }
-                                    placeholder="Add a subject"
-                                    className="h-10 w-full rounded-md border border-gray-300 px-3 text-sm font-semibold text-gray-900 outline-none transition placeholder:font-normal focus:border-[#EA580C] focus:ring-2 focus:ring-orange-100"
+                                    placeholder="Subject"
+                                    className="h-8 w-full border-0 bg-transparent text-sm text-gray-900 outline-none placeholder:text-gray-400 focus:ring-0"
                                 />
                             </div>
 
-                            {/* MESSAGE */}
-                            <div>
-                                <div className="mb-1.5 flex items-center justify-between">
-                                    <label className="text-xs font-semibold text-gray-800">
-                                        Message
-                                    </label>
-                                    <span className="text-[11px] text-gray-400">
-                                        {composeForm.message.length}/3000
-                                    </span>
-                                </div>
-                                <textarea
-                                    required
-                                    rows={7}
-                                    maxLength={3000}
-                                    value={composeForm.message}
-                                    onChange={(e) =>
-                                        setComposeForm((prev) => ({
-                                            ...prev,
-                                            message: e.target.value,
-                                        }))
-                                    }
-                                    placeholder="Write your message here..."
-                                    className="w-full resize-y rounded-md border border-gray-300 px-3 py-2.5 text-sm leading-relaxed text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-[#EA580C] focus:ring-2 focus:ring-orange-100"
-                                />
-                            </div>
+                            {/* BODY */}
+                            <textarea
+                                required
+                                maxLength={3000}
+                                value={composeForm.message}
+                                onChange={(e) =>
+                                    setComposeForm((prev) => ({
+                                        ...prev,
+                                        message: e.target.value,
+                                    }))
+                                }
+                                className="min-h-[160px] w-full flex-1 resize-none border-0 bg-transparent px-4 py-3 text-sm leading-relaxed text-gray-900 outline-none focus:ring-0"
+                                aria-label="Message body"
+                            />
 
                             {composeError && (
-                                <div className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-medium text-red-700">
+                                <div className="mx-4 mb-2 flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
                                     <AlertCircle size={14} className="mt-0.5 shrink-0" />
                                     {composeError}
                                 </div>
                             )}
 
-                            {/* FOOTER */}
-                            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 pt-3">
-                                <div className="flex items-center gap-2">
+                            {/* BOTTOM BAR */}
+                            <div className="flex shrink-0 items-center justify-between gap-3 px-3 py-2.5">
+                                <div className="flex items-center gap-3">
                                     <button
                                         type="submit"
                                         disabled={sending}
-                                        className="inline-flex items-center gap-2 rounded-md bg-[#EA580C] px-5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-orange-700 disabled:cursor-not-allowed disabled:opacity-60"
+                                        className="inline-flex h-9 items-center gap-2 rounded-full bg-[#EA580C] px-6 text-sm font-semibold text-white shadow-sm transition hover:bg-orange-700 hover:shadow disabled:cursor-not-allowed disabled:opacity-60"
                                     >
                                         {sending ? (
-                                            <Loader2 size={13} className="animate-spin" />
+                                            <Loader2 size={14} className="animate-spin" />
                                         ) : (
-                                            <Send size={13} />
+                                            <Send size={14} />
                                         )}
                                         Send
                                     </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => setShowCompose(false)}
-                                        className="rounded-md px-4 py-2 text-xs font-semibold text-gray-600 transition hover:bg-gray-100"
-                                    >
-                                        Discard
-                                    </button>
+
+                                    <span className="hidden items-center gap-1.5 text-[11px] text-gray-400 sm:inline-flex">
+                                        <ShieldCheck size={12} />
+                                        Internal delivery
+                                    </span>
                                 </div>
 
-                                <span className="inline-flex items-center gap-1.5 text-[11px] text-gray-400">
-                                    <ShieldCheck size={12} />
-                                    TANDAVV internal delivery
-                                </span>
+                                <div className="flex items-center gap-2">
+                                    <span className="text-[11px] text-gray-400">
+                                        {composeForm.message.length}/3000
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={closeCompose}
+                                        className="rounded-full p-2 text-gray-600 transition hover:bg-gray-100"
+                                        title="Discard draft"
+                                        aria-label="Discard draft"
+                                    >
+                                        <Trash2 size={16} />
+                                    </button>
+                                </div>
                             </div>
                         </form>
                     </div>
-                </div>
+                </>
             )}
         </div>
     );
