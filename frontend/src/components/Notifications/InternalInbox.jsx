@@ -169,8 +169,6 @@ export default function InternalInbox({
 }) {
     const currentUser = propUser || getStoredUser();
     const currentUserId = String(currentUser?._id || currentUser?.id || "");
-    const selfName = currentUser?.name || currentUser?.username || "TANDAVV User";
-    const selfEmail = currentUser?.email || "";
 
     const [activeFolder, setActiveFolder] = useState("inbox"); // inbox | unread | sent | domains
     const [typeFilter, setTypeFilter] = useState("all");
@@ -621,7 +619,7 @@ export default function InternalInbox({
                 : "min-h-[700px] rounded-2xl border border-gray-200 shadow-sm"
                 }`}
         >
-            {/* INBOX TOOLBAR */}
+            {/* INBOX TOOLBAR (only when standalone without portal header) */}
             {!hideHeader && (
                 <header className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 bg-white px-4 py-4 sm:px-6">
                     <div className="flex min-w-0 items-center gap-3">
@@ -684,38 +682,6 @@ export default function InternalInbox({
                 </header>
             )}
 
-            {/* COMPACT TOOLBAR WHEN PORTAL HEADER IS VISIBLE */}
-            {hideHeader && (
-                <div className="flex flex-wrap items-center justify-end gap-2 border-b border-gray-200 bg-white px-3 py-3 sm:px-5">
-                    <span className="mr-auto hidden items-center gap-2 text-[11px] font-medium text-gray-500 sm:inline-flex">
-                        <ShieldCheck size={14} className="text-[#EA580C]" />
-                        Internal workspace
-                    </span>
-
-                    <button
-                        type="button"
-                        onClick={triggerReload}
-                        disabled={loading}
-                        className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-600 transition hover:bg-gray-50 disabled:opacity-60"
-                    >
-                        <RefreshCw
-                            size={14}
-                            className={loading ? "animate-spin text-[#EA580C]" : ""}
-                        />
-                        Refresh
-                    </button>
-
-                    <button
-                        type="button"
-                        onClick={() => openComposeModal(null)}
-                        className="inline-flex items-center gap-2 rounded-lg bg-[#EA580C] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-orange-700"
-                    >
-                        <PenSquare size={14} />
-                        Compose
-                    </button>
-                </div>
-            )}
-
             {/* STATUS MESSAGES */}
             {actionMessage && (
                 <div className="flex items-center justify-between gap-3 border-b border-emerald-200 bg-emerald-50 px-5 py-3 text-xs font-medium text-emerald-800">
@@ -743,38 +709,41 @@ export default function InternalInbox({
             {/* MAIN WORKSPACE */}
             <div
                 className={`flex flex-1 flex-col overflow-hidden lg:flex-row ${fullViewport
-                    ? "min-h-[calc(100vh-120px)] lg:h-[calc(100vh-120px)]"
+                    ? "min-h-[calc(100vh-68px)] lg:h-[calc(100vh-68px)]"
                     : "min-h-[640px] lg:h-[calc(100vh-175px)]"
                     }`}
             >
                 {/* LEFT SIDEBAR */}
                 <aside
-                    className={`w-full shrink-0 flex-col border-b border-gray-200 bg-white p-3 sm:p-4 lg:flex lg:w-[220px] lg:border-b-0 lg:border-r xl:w-[240px] ${
+                    className={`w-full shrink-0 flex-col border-b border-gray-200 bg-[#F8FAFC] p-3 sm:p-4 lg:flex lg:w-[256px] lg:border-b-0 lg:border-r xl:w-[276px] ${
                         mobileShowReading ? "hidden" : "flex"
                     }`}
                 >
-                    {/* USER PROFILE */}
-                    <div className="mb-4 hidden rounded-2xl border border-gray-100 bg-gray-50 p-3 lg:mb-7 lg:block">
-                        <div className="flex items-center gap-3">
-                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EA580C] text-sm font-bold text-white">
-                                {getInitials(currentUser, "TD")}
-                            </div>
-                            <div className="min-w-0">
-                                <p className="truncate text-sm font-bold text-gray-900">
-                                    {selfName}
-                                </p>
-                                <p className="truncate text-[11px] text-gray-500">
-                                    {selfEmail || formatRoleBadge(currentUser)}
-                                </p>
-                            </div>
-                        </div>
+                    {/* COMPOSE & REFRESH ACTIONS */}
+                    <div className="mb-4 flex items-center gap-2 lg:mb-6">
+                        <button
+                            type="button"
+                            onClick={() => openComposeModal(null)}
+                            className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#EA580C] px-4 py-2.5 text-xs font-bold text-white shadow-sm shadow-orange-600/15 transition hover:bg-orange-700 active:scale-[0.99]"
+                        >
+                            <PenSquare size={15} />
+                            Compose
+                        </button>
 
-                        <div className="mt-3 flex items-center gap-2 border-t border-gray-200 pt-3">
-                            <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                            <span className="text-[11px] font-medium text-gray-500">
-                                Connected · {formatRoleBadge(currentUser)}
-                            </span>
-                        </div>
+                        <button
+                            type="button"
+                            onClick={triggerReload}
+                            disabled={loading}
+                            title="Refresh inbox"
+                            aria-label="Refresh inbox"
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-xs font-semibold text-gray-600 shadow-2xs transition hover:border-gray-300 hover:bg-gray-50 disabled:opacity-60"
+                        >
+                            <RefreshCw
+                                size={14}
+                                className={loading ? "animate-spin text-[#EA580C]" : ""}
+                            />
+                            <span className="sm:hidden">Refresh</span>
+                        </button>
                     </div>
 
                     {/* FOLDER NAVIGATION */}
@@ -797,10 +766,10 @@ export default function InternalInbox({
                                     key={folder.id}
                                     type="button"
                                     onClick={() => handleFolderChange(folder.id)}
-                                    className={`flex min-w-0 items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left transition ${
+                                    className={`flex min-w-0 items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-left transition ${
                                         active
-                                            ? "bg-orange-50 text-[#EA580C] ring-1 ring-orange-100"
-                                            : "text-gray-600 hover:bg-gray-50 hover:text-gray-950"
+                                            ? "bg-white text-[#EA580C] shadow-xs ring-1 ring-orange-200/80"
+                                            : "text-gray-600 hover:bg-white/80 hover:text-gray-950"
                                     }`}
                                 >
                                     <span className="flex min-w-0 items-center gap-2.5">
@@ -827,7 +796,7 @@ export default function InternalInbox({
                     </nav>
 
                     {/* MAILBOX SECURITY INFO */}
-                    <div className="mt-auto hidden rounded-2xl border border-orange-100 bg-orange-50/70 p-3.5 lg:block">
+                    <div className="mt-auto hidden rounded-2xl border border-gray-200/80 bg-white p-3.5 lg:block">
                         <div className="flex items-center gap-2 text-xs font-bold text-gray-800">
                             <ShieldCheck size={15} className="text-[#EA580C]" />
                             Private workspace
@@ -844,7 +813,7 @@ export default function InternalInbox({
 
                 {/* MIDDLE MESSAGE LIST */}
                 <section
-                    className={`flex w-full shrink-0 flex-col border-r border-gray-200 bg-white md:w-[340px] lg:w-[370px] xl:w-[410px] ${mobileShowReading ? "hidden md:flex" : "flex"
+                    className={`flex w-full shrink-0 flex-col border-r border-gray-200 bg-white md:w-[360px] lg:w-[390px] xl:w-[440px] ${mobileShowReading ? "hidden md:flex" : "flex"
                         }`}
                 >
                     {/* LIST HEADER */}
@@ -1221,7 +1190,7 @@ export default function InternalInbox({
                             </div>
 
                             {/* MESSAGE CONTENT */}
-                            <div className="mx-auto w-full max-w-5xl space-y-5 p-4 sm:p-7">
+                            <div className="w-full space-y-6 p-5 sm:p-8 lg:px-10">
                                 <div>
                                     <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.15em] text-gray-400">
                                         Subject
