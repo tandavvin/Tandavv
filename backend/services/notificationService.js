@@ -37,7 +37,9 @@ const getNotifications = async (
     }
 
     const cleanType = String(type || "all").trim();
-    if (cleanType && cleanType !== "all") {
+    if (cleanType === "domain_alerts") {
+        filter.type = { $in: ["subdomain_requested", "domain_requested"] };
+    } else if (cleanType && cleanType !== "all") {
         filter.type = cleanType;
     }
 

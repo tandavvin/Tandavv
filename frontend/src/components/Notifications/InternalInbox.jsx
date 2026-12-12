@@ -3,28 +3,32 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
+    AlertCircle,
+    ArrowLeft,
     Bell,
     Check,
     CheckCheck,
+    ChevronLeft,
+    ChevronRight,
+    FolderOpen,
     Globe,
     Inbox,
     Loader2,
     Mail,
-    Megaphone,
+    MailOpen,
+    Paperclip,
+    PenSquare,
     RefreshCw,
     Reply,
     Search,
     Send,
     ShieldCheck,
-    AlertCircle,
-    ChevronLeft,
-    ChevronRight,
     X,
 } from "lucide-react";
 
 import { apiFetch, getStoredUser } from "../../utils/api";
 
-const ITEMS_PER_PAGE = 12;
+const ITEMS_PER_PAGE = 20;
 
 const TYPE_META = {
     internal_mail: {
@@ -67,11 +71,34 @@ const ROLE_LABELS = {
     user: "Merchant",
 };
 
-const formatTimestamp = (value) => {
+const formatListTime = (value) => {
+    if (!value) return "";
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return "";
+    const now = new Date();
+    const isSameDay =
+        d.getFullYear() === now.getFullYear() &&
+        d.getMonth() === now.getMonth() &&
+        d.getDate() === now.getDate();
+
+    if (isSameDay) {
+        return d.toLocaleTimeString("en-IN", {
+            hour: "2-digit",
+            minute: "2-digit",
+        });
+    }
+    return d.toLocaleDateString("en-IN", {
+        day: "2-digit",
+        month: "short",
+    });
+};
+
+const formatFullTimestamp = (value) => {
     if (!value) return "—";
     const d = new Date(value);
     if (Number.isNaN(d.getTime())) return "—";
     return d.toLocaleString("en-IN", {
+        weekday: "short",
         day: "2-digit",
         month: "short",
         year: "numeric",
@@ -88,6 +115,18 @@ const formatRoleBadge = (person) => {
     return ROLE_LABELS[person.role] || "TANDAVV User";
 };
 
+const getInitials = (person, fallback = "TD") => {
+    const label = person?.name || person?.username || person?.email || fallback;
+    return (
+        label
+            .trim()
+            .split(/\s+/)
+            .slice(0, 2)
+            .map((w) => w.charAt(0).toUpperCase())
+            .join("") || fallback
+    );
+};
+
 export default function InternalInbox({
     mode = "business",
     currentUser: propUser = null,
@@ -96,14 +135,16 @@ export default function InternalInbox({
     const currentUser = propUser || getStoredUser();
     const currentUserId = String(currentUser?._id || currentUser?.id || "");
 
-    const [box, setBox] = useState("inbox");
-    const [statusFilter, setStatusFilter] = useState("all");
+    const [activeFolder, setActiveFolder] = useState("inbox"); // inbox | unread | sent | domains
     const [typeFilter, setTypeFilter] = useState("all");
     const [search, setSearch] = useState("");
     const [page, setPage] = useState(1);
     const [refreshKey, setRefreshKey] = useState(0);
 
     const [notifications, setNotifications] = useState([]);
+    const [selectedId, setSelectedId] = useState("");
+    const [mobileShowReading, setMobileShowReading] = useState(false);
+
     const [statistics, setStatistics] = useState({
         unread: 0,
         inboxTotal: 0,
@@ -123,7 +164,13 @@ export default function InternalInbox({
     const [processingId, setProcessingId] = useState("");
     const [markingAll, setMarkingAll] = useState(false);
 
-    // Compose TANDAVV Internal Mail Modal
+    // Inline quick-reply state (Outlook reading pane style)
+    const [inlineReplyOpen, setInlineReplyOpen] = useState(false);
+    const [inlineReplyMessage, setInlineReplyMessage] = useState("");
+    const [sendingInlineReply, setSendingInlineReply] = useState(false);
+    const [inlineReplyError, setInlineReplyError] = useState("");
+
+    // New Message / Compose Modal (Outlook Compose window)
     const [showCompose, setShowCompose] = useState(false);
     const [recipientSearch, setRecipientSearch] = useState("");
     const [recipientRoleFilter, setRecipientRoleFilter] = useState("all");
@@ -142,6 +189,11 @@ export default function InternalInbox({
     const [sending, setSending] = useState(false);
     const [composeError, setComposeError] = useState("");
 
+    const box = activeFolder === "sent" ? "sent" : "inbox";
+    const statusFilter = activeFolder === "unread" ? "unread" : "all";
+    const effectiveTypeFilter =
+        activeFolder === "domains" ? "domain_alerts" : typeFilter;
+
     const triggerReload = () => {
         setLoading(true);
         setError("");
@@ -155,7 +207,7 @@ export default function InternalInbox({
             page: String(page),
             limit: String(ITEMS_PER_PAGE),
             status: statusFilter,
-            type: typeFilter,
+            type: effectiveTypeFilter,
             search,
         });
 
@@ -164,7 +216,8 @@ export default function InternalInbox({
         })
             .then((res) => {
                 setError("");
-                setNotifications(Array.isArray(res?.data) ? res.data : []);
+                const rows = Array.isArray(res?.data) ? res.data : [];
+                setNotifications(rows);
                 if (res?.statistics) setStatistics(res.statistics);
                 if (res?.pagination) setPagination(res.pagination);
             })
@@ -180,7 +233,7 @@ export default function InternalInbox({
             });
 
         return () => controller.abort();
-    }, [box, page, statusFilter, typeFilter, search, refreshKey]);
+    }, [box, page, statusFilter, effectiveTypeFilter, search, refreshKey]);
 
     useEffect(() => {
         if (!showCompose) return undefined;
@@ -217,19 +270,59 @@ export default function InternalInbox({
         };
     }, [showCompose, recipientSearch, recipientRoleFilter]);
 
-    const handleMarkRead = async (notificationId) => {
-        if (processingId) return;
+    const selectedItem =
+        notifications.find((n) => n._id === selectedId) ||
+        notifications[0] ||
+        null;
+
+    const markSingleAsRead = async (item) => {
+        if (!item?._id || box !== "inbox" || item.readAt || processingId) return;
+        const targetId = item._id;
+
+        // Optimistic update for responsive Outlook-style reading
+        const nowIso = new Date().toISOString();
+        setNotifications((prev) =>
+            prev.map((row) =>
+                row._id === targetId ? { ...row, readAt: nowIso } : row
+            )
+        );
+        setStatistics((prev) => ({
+            ...prev,
+            unread: Math.max(0, Number(prev.unread || 0) - 1),
+        }));
+
         try {
-            setProcessingId(notificationId);
-            setError("");
-            await apiFetch(`/notifications/${notificationId}/read`, {
+            setProcessingId(targetId);
+            await apiFetch(`/notifications/${targetId}/read`, {
                 method: "PATCH",
             });
-            triggerReload();
         } catch (err) {
             setError(err.message || "Failed to mark message as read.");
+            triggerReload();
         } finally {
             setProcessingId("");
+        }
+    };
+
+    const handleSelectMessage = (item) => {
+        setSelectedId(item._id);
+        setMobileShowReading(true);
+        setInlineReplyOpen(false);
+        setInlineReplyError("");
+        setInlineReplyMessage("");
+        if (box === "inbox" && !item.readAt) {
+            markSingleAsRead(item);
+        }
+    };
+
+    const handleFolderChange = (nextFolder) => {
+        setActiveFolder(nextFolder);
+        setPage(1);
+        setSelectedId("");
+        setMobileShowReading(false);
+        setInlineReplyOpen(false);
+        if (nextFolder !== "domains") {
+            setTypeFilter("all");
         }
     };
 
@@ -248,6 +341,53 @@ export default function InternalInbox({
             setError(err.message || "Failed to mark all items as read.");
         } finally {
             setMarkingAll(false);
+        }
+    };
+
+    const handleSendInlineReply = async (e) => {
+        e.preventDefault();
+        if (sendingInlineReply || !selectedItem?.senderId) return;
+        const bodyText = inlineReplyMessage.trim();
+        if (!bodyText) {
+            setInlineReplyError("Reply message cannot be empty.");
+            return;
+        }
+
+        const baseTitle = String(selectedItem.title || "").trim();
+        const replySubject = baseTitle.toLowerCase().startsWith("re:")
+            ? baseTitle
+            : `Re: ${baseTitle || "TANDAVV Message"}`.slice(0, 160);
+
+        try {
+            setSendingInlineReply(true);
+            setInlineReplyError("");
+            await apiFetch("/notifications/send", {
+                method: "POST",
+                body: {
+                    recipientId: String(selectedItem.senderId._id),
+                    storeId: selectedItem.storeId?._id
+                        ? String(selectedItem.storeId._id)
+                        : undefined,
+                    subject: replySubject,
+                    message: bodyText,
+                    replyToNotificationId: String(selectedItem._id),
+                },
+            });
+
+            setInlineReplyOpen(false);
+            setInlineReplyMessage("");
+            setActionMessage(
+                `Reply sent via TANDAVV Mail to ${
+                    selectedItem.senderId.name ||
+                    selectedItem.senderId.email ||
+                    "recipient"
+                }.`
+            );
+            triggerReload();
+        } catch (err) {
+            setInlineReplyError(err.message || "Failed to send reply.");
+        } finally {
+            setSendingInlineReply(false);
         }
     };
 
@@ -324,7 +464,9 @@ export default function InternalInbox({
 
             if (useAdminBroadcastEndpoint) {
                 if (!composeForm.recipientId) {
-                    setComposeError("Please select a registered TANDAVV user for admin notices.");
+                    setComposeError(
+                        "Please select a registered TANDAVV user for admin notices."
+                    );
                     setSending(false);
                     return;
                 }
@@ -349,15 +491,17 @@ export default function InternalInbox({
                         storeId: composeForm.storeId || undefined,
                         subject: composeForm.subject.trim(),
                         message: composeForm.message.trim(),
-                        replyToNotificationId: composeForm.replyToNotificationId || undefined,
+                        replyToNotificationId:
+                            composeForm.replyToNotificationId || undefined,
                     },
                 });
             }
 
             setShowCompose(false);
-            setActionMessage("Internal TANDAVV message sent successfully.");
-            setBox("sent");
+            setActionMessage("Internal TANDAVV mail sent successfully.");
+            setActiveFolder("sent");
             setPage(1);
+            setSelectedId("");
             triggerReload();
         } catch (err) {
             setComposeError(
@@ -372,39 +516,73 @@ export default function InternalInbox({
     const domainTargetPath =
         mode === "admin" ? "/admin/websites" : "/dashboard/website/domain";
 
+    const folderItems = [
+        {
+            id: "inbox",
+            label: "Inbox",
+            icon: Inbox,
+            count: statistics.unread > 0 ? statistics.unread : statistics.inboxTotal,
+            highlightUnread: statistics.unread > 0,
+        },
+        {
+            id: "unread",
+            label: "Unread",
+            icon: Mail,
+            count: statistics.unread,
+            highlightUnread: statistics.unread > 0,
+        },
+        {
+            id: "sent",
+            label: "Sent Items",
+            icon: Send,
+            count: statistics.sentTotal,
+            highlightUnread: false,
+        },
+        ...(mode === "admin"
+            ? [
+                  {
+                      id: "domains",
+                      label: "Domain Requests",
+                      icon: Globe,
+                      count: statistics.domainAlerts || 0,
+                      highlightUnread: false,
+                  },
+              ]
+            : []),
+    ];
+
+    const selectedCanReply =
+        box === "inbox" &&
+        selectedItem?.senderId?._id &&
+        String(selectedItem.senderId._id) !== currentUserId;
+
     return (
-        <div className="space-y-6">
-            {/* Header */}
-            <div className="flex flex-col gap-4 rounded-2xl border border-gray-200 bg-white p-6 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                    <div className="inline-flex items-center gap-2 rounded-full bg-orange-50 px-3 py-1 text-xs font-semibold text-[#EA580C]">
-                        <ShieldCheck size={14} />
-                        TANDAVV System Mail & Alerts Only
-                    </div>
+        <div className="flex flex-col gap-3">
+            {/* Outlook-Style Top Ribbon Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white px-4 py-2.5 shadow-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                    <button
+                        type="button"
+                        onClick={() => openComposeModal(null)}
+                        className="inline-flex items-center gap-2 rounded-lg bg-[#EA580C] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-orange-700 sm:text-sm"
+                    >
+                        <PenSquare size={15} />
+                        New Mail
+                    </button>
 
-                    <h1 className="mt-2 text-2xl font-bold text-gray-900">
-                        Notification Inbox
-                    </h1>
+                    <div className="hidden h-5 w-px bg-gray-200 sm:block" />
 
-                    <p className="mt-1 text-sm text-gray-500">
-                        {mode === "admin"
-                            ? "Receive domain/subdomain registration alerts and send internal TANDAVV messages to users, sub-admins, or super admins."
-                            : "View your store updates, domain status notices, and send internal TANDAVV mail to TANDAVV team members or admins."}
-                    </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-3">
                     {statistics.unread > 0 && box === "inbox" && (
                         <button
                             type="button"
                             onClick={handleMarkAllRead}
                             disabled={markingAll}
-                            className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 transition hover:bg-gray-50 disabled:opacity-60"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
                         >
                             {markingAll ? (
-                                <Loader2 size={16} className="animate-spin" />
+                                <Loader2 size={14} className="animate-spin" />
                             ) : (
-                                <CheckCheck size={16} />
+                                <CheckCheck size={14} className="text-[#EA580C]" />
                             )}
                             Mark all read
                         </button>
@@ -412,161 +590,57 @@ export default function InternalInbox({
 
                     <button
                         type="button"
-                        onClick={() => openComposeModal(null)}
-                        className="inline-flex items-center gap-2 rounded-xl bg-[#EA580C] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-orange-700"
+                        onClick={triggerReload}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                        title="Sync / Refresh Inbox"
                     >
-                        <Send size={16} />
-                        Compose TANDAVV Mail
+                        <RefreshCw
+                            size={14}
+                            className={loading ? "animate-spin text-[#EA580C]" : "text-gray-500"}
+                        />
+                        Sync
                     </button>
-                </div>
-            </div>
 
-            {/* Stats */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-gray-400">
-                        Unread Inbox
-                    </p>
-                    <p className="mt-2 text-2xl font-bold text-[#EA580C]">
-                        {statistics.unread}
-                    </p>
+                    <span className="hidden items-center gap-1.5 rounded-full bg-orange-50 px-2.5 py-1 text-[11px] font-semibold text-[#EA580C] md:inline-flex">
+                        <ShieldCheck size={13} />
+                        TANDAVV System Mail Only
+                    </span>
                 </div>
 
-                <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-gray-400">
-                        Total Received
-                    </p>
-                    <p className="mt-2 text-2xl font-bold text-gray-900">
-                        {statistics.inboxTotal}
-                    </p>
-                </div>
-
-                <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-gray-400">
-                        Sent TANDAVV Mail
-                    </p>
-                    <p className="mt-2 text-2xl font-bold text-gray-900">
-                        {statistics.sentTotal}
-                    </p>
-                </div>
-
-                <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-gray-400">
-                        Domain Alerts
-                    </p>
-                    <p className="mt-2 text-2xl font-bold text-gray-900">
-                        {statistics.domainAlerts || 0}
-                    </p>
-                </div>
-            </div>
-
-            {actionMessage && (
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
-                    <span>{actionMessage}</span>
-                    <button
-                        type="button"
-                        onClick={() => setActionMessage("")}
-                        className="text-emerald-700 hover:text-emerald-900"
-                    >
-                        <X size={16} />
-                    </button>
-                </div>
-            )}
-
-            {error && (
-                <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
-                    <AlertCircle size={17} />
-                    <span>{error}</span>
-                </div>
-            )}
-
-            {/* Filter & Mailbox Bar */}
-            <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
-                <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                    <div className="inline-flex rounded-xl bg-gray-100 p-1">
-                        <button
-                            type="button"
-                            onClick={() => {
-                                setBox("inbox");
+                {/* Search & Category Filter */}
+                <div className="flex flex-1 flex-wrap items-center justify-end gap-2 sm:max-w-lg">
+                    <div className="relative min-w-[180px] flex-1">
+                        <Search
+                            size={14}
+                            className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+                        />
+                        <input
+                            type="text"
+                            value={search}
+                            onChange={(e) => {
+                                setSearch(e.target.value);
                                 setPage(1);
-                                setTypeFilter("all");
                             }}
-                            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition ${
-                                box === "inbox"
-                                    ? "bg-white text-gray-900 shadow-sm"
-                                    : "text-gray-500 hover:text-gray-800"
-                            }`}
-                        >
-                            <Inbox size={15} />
-                            Inbox ({statistics.inboxTotal})
-                        </button>
-
-                        <button
-                            type="button"
-                            onClick={() => {
-                                setBox("sent");
-                                setPage(1);
-                                setStatusFilter("all");
-                                setTypeFilter("all");
-                            }}
-                            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition ${
-                                box === "sent"
-                                    ? "bg-white text-gray-900 shadow-sm"
-                                    : "text-gray-500 hover:text-gray-800"
-                            }`}
-                        >
-                            <Mail size={15} />
-                            Sent ({statistics.sentTotal})
-                        </button>
+                            placeholder="Search TANDAVV mail..."
+                            className="w-full rounded-lg border border-gray-200 bg-gray-50 py-1.5 pl-8 pr-3 text-xs text-gray-800 outline-none focus:border-[#EA580C] focus:bg-white"
+                        />
                     </div>
 
-                    <div className="flex flex-1 flex-wrap items-center gap-3 lg:justify-end">
-                        <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
-                            <Search
-                                size={16}
-                                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400"
-                            />
-                            <input
-                                type="text"
-                                value={search}
-                                onChange={(e) => {
-                                    setSearch(e.target.value);
-                                    setPage(1);
-                                }}
-                                placeholder="Search subject or message..."
-                                className="w-full rounded-xl border border-gray-200 bg-gray-50 py-2 pl-10 pr-3 text-sm outline-none focus:border-[#EA580C] focus:bg-white"
-                            />
-                        </div>
-
-                        {box === "inbox" && (
-                            <select
-                                value={statusFilter}
-                                onChange={(e) => {
-                                    setStatusFilter(e.target.value);
-                                    setPage(1);
-                                }}
-                                className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 outline-none focus:border-[#EA580C]"
-                            >
-                                <option value="all">All Status</option>
-                                <option value="unread">Unread Only</option>
-                                <option value="read">Read Only</option>
-                            </select>
-                        )}
-
+                    {activeFolder !== "domains" && (
                         <select
                             value={typeFilter}
                             onChange={(e) => {
                                 setTypeFilter(e.target.value);
                                 setPage(1);
                             }}
-                            className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 outline-none focus:border-[#EA580C]"
+                            className="rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs text-gray-700 outline-none focus:border-[#EA580C]"
                         >
-                            <option value="all">All Categories</option>
+                            <option value="all">All Types</option>
                             <option value="internal_mail">TANDAVV Mail</option>
                             {mode === "admin" && (
                                 <>
                                     <option value="subdomain_requested">Subdomain Requests</option>
-                                    <option value="domain_requested">Custom Domain Registrations</option>
+                                    <option value="domain_requested">Custom Domains</option>
                                 </>
                             )}
                             <option value="custom_admin_notification">Admin Notice</option>
@@ -575,218 +649,541 @@ export default function InternalInbox({
                             <option value="store_suspended">Store Suspended</option>
                             <option value="store_reactivated">Store Reactivated</option>
                         </select>
-
-                        <button
-                            type="button"
-                            onClick={triggerReload}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50"
-                            title="Refresh"
-                        >
-                            <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
-                            Refresh
-                        </button>
-                    </div>
+                    )}
                 </div>
             </div>
 
-            {/* Notification / Mail List */}
-            <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
-                {loading ? (
-                    <div className="flex items-center justify-center gap-2 py-16 text-sm text-gray-500">
-                        <Loader2 size={18} className="animate-spin text-[#EA580C]" />
-                        Loading your TANDAVV inbox...
-                    </div>
-                ) : notifications.length === 0 ? (
-                    <div className="px-6 py-16 text-center">
-                        <Bell size={34} className="mx-auto text-gray-300" />
-                        <h3 className="mt-3 text-base font-semibold text-gray-800">
-                            {box === "sent"
-                                ? "No internal messages sent yet"
-                                : "Your TANDAVV inbox is empty"}
-                        </h3>
-                        <p className="mt-1 text-sm text-gray-500">
-                            {box === "sent"
-                                ? "Messages you send to registered TANDAVV accounts appear here."
-                                : "Internal TANDAVV messages and system updates will appear here."}
-                        </p>
-                    </div>
-                ) : (
-                    <div className="divide-y divide-gray-100">
-                        {notifications.map((item) => {
-                            const meta = TYPE_META[item.type] || {
-                                label: item.type || "Notification",
-                                badgeCls: "bg-gray-100 text-gray-700 border-gray-200",
-                            };
-                            const isUnread = box === "inbox" && !item.readAt;
-                            const domainName = item.metadata?.domain;
-                            const senderPerson = item.senderId;
-                            const recipientPerson = item.userId;
-                            const canReply =
-                                box === "inbox" &&
-                                senderPerson?._id &&
-                                String(senderPerson._id) !== currentUserId;
+            {actionMessage && (
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-medium text-emerald-800">
+                    <span>{actionMessage}</span>
+                    <button
+                        type="button"
+                        onClick={() => setActionMessage("")}
+                        className="text-emerald-700 hover:text-emerald-900"
+                    >
+                        <X size={14} />
+                    </button>
+                </div>
+            )}
 
-                            return (
-                                <div
-                                    key={item._id}
-                                    className={`p-5 transition hover:bg-gray-50/80 ${
-                                        isUnread ? "bg-orange-50/40" : ""
+            {error && (
+                <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-medium text-red-700">
+                    <AlertCircle size={15} />
+                    <span>{error}</span>
+                </div>
+            )}
+
+            {/* Mobile Folder Strip */}
+            <div className="flex gap-1.5 overflow-x-auto lg:hidden">
+                {folderItems.map((folder) => {
+                    const Icon = folder.icon;
+                    const active = activeFolder === folder.id;
+                    return (
+                        <button
+                            key={folder.id}
+                            type="button"
+                            onClick={() => handleFolderChange(folder.id)}
+                            className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                                active
+                                    ? "border-[#EA580C] bg-orange-50 text-[#EA580C]"
+                                    : "border-gray-200 bg-white text-gray-600"
+                            }`}
+                        >
+                            <Icon size={14} />
+                            <span>{folder.label}</span>
+                            {folder.count > 0 && (
+                                <span
+                                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                                        folder.highlightUnread
+                                            ? "bg-[#EA580C] text-white"
+                                            : "bg-gray-100 text-gray-600"
                                     }`}
                                 >
-                                    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                                        <div className="min-w-0 flex-1 space-y-2">
-                                            <div className="flex flex-wrap items-center gap-2">
-                                                {isUnread && (
-                                                    <span className="h-2.5 w-2.5 rounded-full bg-[#EA580C]" />
-                                                )}
+                                    {folder.count}
+                                </span>
+                            )}
+                        </button>
+                    );
+                })}
+            </div>
+
+            {/* Outlook 3-Pane Split Workspace */}
+            <div className="flex min-h-[620px] overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm lg:h-[calc(100vh-230px)]">
+                {/* Pane 1: Left Folders Sidebar (Desktop) */}
+                <aside className="hidden w-52 shrink-0 flex-col justify-between border-r border-gray-200 bg-[#F8FAFC] p-3 lg:flex">
+                    <div>
+                        <p className="px-2.5 pb-2 text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                            Mail Folders
+                        </p>
+
+                        <nav className="space-y-1">
+                            {folderItems.map((folder) => {
+                                const Icon = folder.icon;
+                                const active = activeFolder === folder.id;
+                                return (
+                                    <button
+                                        key={folder.id}
+                                        type="button"
+                                        onClick={() => handleFolderChange(folder.id)}
+                                        className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium transition ${
+                                            active
+                                                ? "bg-orange-50/90 font-semibold text-[#EA580C]"
+                                                : "text-gray-700 hover:bg-gray-100"
+                                        }`}
+                                    >
+                                        <span className="flex items-center gap-2.5">
+                                            <Icon size={15} />
+                                            {folder.label}
+                                        </span>
+
+                                        {folder.count > 0 && (
+                                            <span
+                                                className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                                                    folder.highlightUnread
+                                                        ? "bg-[#EA580C] text-white"
+                                                        : "text-gray-500"
+                                                }`}
+                                            >
+                                                {folder.count}
+                                            </span>
+                                        )}
+                                    </button>
+                                );
+                            })}
+                        </nav>
+                    </div>
+
+                    <div className="rounded-lg border border-orange-100 bg-white p-3 text-[11px] leading-relaxed text-gray-500">
+                        <div className="flex items-center gap-1.5 font-semibold text-gray-800">
+                            <FolderOpen size={13} className="text-[#EA580C]" />
+                            TANDAVV Network
+                        </div>
+                        <p className="mt-1">
+                            Internal mailbox between Super Admin, Sub-Admins & Merchants. External
+                            email addresses are disabled.
+                        </p>
+                    </div>
+                </aside>
+
+                {/* Pane 2: Middle Message List */}
+                <section
+                    className={`flex w-full flex-col border-r border-gray-200 bg-white md:w-[340px] md:shrink-0 xl:w-[370px] ${
+                        mobileShowReading ? "hidden md:flex" : "flex"
+                    }`}
+                >
+                    <div className="flex items-center justify-between border-b border-gray-100 px-4 py-2.5">
+                        <div className="flex items-center gap-2">
+                            <h2 className="text-sm font-bold text-gray-900">
+                                {folderItems.find((f) => f.id === activeFolder)?.label || "Inbox"}
+                            </h2>
+                            <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-600">
+                                {pagination.total}
+                            </span>
+                        </div>
+
+                        {pagination.totalPages > 1 && (
+                            <div className="flex items-center gap-1 text-xs text-gray-500">
+                                <button
+                                    type="button"
+                                    disabled={page <= 1}
+                                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                                    className="rounded p-1 hover:bg-gray-100 disabled:opacity-35"
+                                    title="Previous page"
+                                >
+                                    <ChevronLeft size={14} />
+                                </button>
+                                <span className="text-[11px] font-medium">
+                                    {pagination.page}/{pagination.totalPages}
+                                </span>
+                                <button
+                                    type="button"
+                                    disabled={page >= pagination.totalPages}
+                                    onClick={() => setPage((p) => p + 1)}
+                                    className="rounded p-1 hover:bg-gray-100 disabled:opacity-35"
+                                    title="Next page"
+                                >
+                                    <ChevronRight size={14} />
+                                </button>
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="flex-1 overflow-y-auto divide-y divide-gray-100">
+                        {loading ? (
+                            <div className="flex items-center justify-center gap-2 py-16 text-xs text-gray-500">
+                                <Loader2 size={16} className="animate-spin text-[#EA580C]" />
+                                Syncing messages...
+                            </div>
+                        ) : notifications.length === 0 ? (
+                            <div className="px-6 py-16 text-center">
+                                <MailOpen size={30} className="mx-auto text-gray-300" />
+                                <p className="mt-3 text-sm font-semibold text-gray-700">
+                                    Nothing in this folder
+                                </p>
+                                <p className="mt-1 text-xs text-gray-400">
+                                    {activeFolder === "sent"
+                                        ? "Sent internal TANDAVV mails appear here."
+                                        : "Try switching folders or clearing filters."}
+                                </p>
+                            </div>
+                        ) : (
+                            notifications.map((item) => {
+                                const isUnread = box === "inbox" && !item.readAt;
+                                const isSelected = selectedItem?._id === item._id;
+                                const peer =
+                                    box === "sent" ? item.userId : item.senderId;
+                                const peerName =
+                                    peer?.name ||
+                                    peer?.username ||
+                                    peer?.email ||
+                                    "TANDAVV System";
+                                const meta = TYPE_META[item.type] || {
+                                    label: item.type || "Alert",
+                                    badgeCls: "bg-gray-100 text-gray-700 border-gray-200",
+                                };
+
+                                return (
+                                    <button
+                                        key={item._id}
+                                        type="button"
+                                        onClick={() => handleSelectMessage(item)}
+                                        className={`flex w-full items-start gap-3 border-l-4 px-3.5 py-3 text-left transition ${
+                                            isSelected
+                                                ? "border-l-[#EA580C] bg-orange-50/70"
+                                                : isUnread
+                                                ? "border-l-[#EA580C] bg-white hover:bg-gray-50"
+                                                : "border-l-transparent bg-white hover:bg-gray-50"
+                                        }`}
+                                    >
+                                        <div
+                                            className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                                                isUnread
+                                                    ? "bg-[#EA580C] text-white"
+                                                    : "bg-gray-100 text-gray-600"
+                                            }`}
+                                        >
+                                            {getInitials(peer, "TD")}
+                                        </div>
+
+                                        <div className="min-w-0 flex-1">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span
+                                                    className={`truncate text-xs ${
+                                                        isUnread
+                                                            ? "font-bold text-gray-900"
+                                                            : "font-semibold text-gray-700"
+                                                    }`}
+                                                >
+                                                    {box === "sent" ? `To: ${peerName}` : peerName}
+                                                </span>
 
                                                 <span
-                                                    className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${meta.badgeCls}`}
+                                                    className={`shrink-0 text-[11px] ${
+                                                        isUnread
+                                                            ? "font-bold text-[#EA580C]"
+                                                            : "text-gray-400"
+                                                    }`}
+                                                >
+                                                    {formatListTime(item.createdAt)}
+                                                </span>
+                                            </div>
+
+                                            <p
+                                                className={`mt-0.5 truncate text-xs ${
+                                                    isUnread
+                                                        ? "font-bold text-gray-900"
+                                                        : "font-medium text-gray-800"
+                                                }`}
+                                            >
+                                                {item.title}
+                                            </p>
+
+                                            <p className="mt-0.5 line-clamp-1 text-[11px] text-gray-500">
+                                                {item.message}
+                                            </p>
+
+                                            <div className="mt-1.5 flex items-center gap-1.5">
+                                                <span
+                                                    className={`inline-flex rounded border px-1.5 py-0.2 text-[10px] font-semibold ${meta.badgeCls}`}
                                                 >
                                                     {meta.label}
                                                 </span>
 
-                                                {domainName && (
-                                                    <Link
-                                                        to={domainTargetPath}
-                                                        className="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-medium text-gray-700 hover:bg-orange-50 hover:text-[#EA580C]"
-                                                    >
-                                                        <Globe size={12} />
-                                                        {domainName}
-                                                    </Link>
-                                                )}
-
-                                                {item.storeId?.storeName && (
-                                                    <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-medium text-gray-600">
-                                                        Store: {item.storeId.storeName}
-                                                    </span>
-                                                )}
-
-                                                <span className="text-xs text-gray-400">
-                                                    {formatTimestamp(item.createdAt)}
-                                                </span>
-                                            </div>
-
-                                            <h3 className="text-base font-semibold text-gray-900">
-                                                {item.title}
-                                            </h3>
-
-                                            <p className="whitespace-pre-line text-sm leading-6 text-gray-600">
-                                                {item.message}
-                                            </p>
-
-                                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 text-xs text-gray-500">
-                                                {box === "sent" && recipientPerson && (
-                                                    <span>
-                                                        To:{" "}
-                                                        <strong className="text-gray-700">
-                                                            {recipientPerson.name ||
-                                                                recipientPerson.username ||
-                                                                recipientPerson.email}
-                                                        </strong>{" "}
-                                                        ({formatRoleBadge(recipientPerson)} •{" "}
-                                                        {recipientPerson.email})
-                                                    </span>
-                                                )}
-
-                                                {box === "inbox" && senderPerson && (
-                                                    <span>
-                                                        From:{" "}
-                                                        <strong className="text-gray-700">
-                                                            {senderPerson.name ||
-                                                                senderPerson.username ||
-                                                                senderPerson.email}
-                                                        </strong>{" "}
-                                                        ({formatRoleBadge(senderPerson)} •{" "}
-                                                        {senderPerson.email})
+                                                {item.metadata?.domain && (
+                                                    <span className="inline-flex items-center gap-1 truncate rounded bg-gray-100 px-1.5 py-0.2 text-[10px] text-gray-600">
+                                                        <Globe size={10} />
+                                                        {item.metadata.domain}
                                                     </span>
                                                 )}
                                             </div>
                                         </div>
+                                    </button>
+                                );
+                            })
+                        )}
+                    </div>
+                </section>
 
-                                        <div className="flex shrink-0 items-center gap-2">
-                                            {canReply && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => openComposeModal(item)}
-                                                    className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 transition hover:border-orange-200 hover:bg-orange-50 hover:text-[#EA580C]"
-                                                >
-                                                    <Reply size={14} />
-                                                    Reply
-                                                </button>
-                                            )}
+                {/* Pane 3: Right Reading Pane */}
+                <main
+                    className={`flex-1 flex-col bg-[#F8FAFC] ${
+                        mobileShowReading ? "flex" : "hidden md:flex"
+                    }`}
+                >
+                    {!selectedItem ? (
+                        <div className="flex flex-1 flex-col items-center justify-center px-6 py-16 text-center">
+                            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-white text-gray-300 shadow-sm">
+                                <Mail size={30} />
+                            </div>
+                            <h3 className="mt-4 text-sm font-semibold text-gray-800">
+                                Select an item to read
+                            </h3>
+                            <p className="mt-1 max-w-xs text-xs text-gray-400">
+                                Choose a notification or TANDAVV message from the list to view full
+                                details and reply.
+                            </p>
+                        </div>
+                    ) : (
+                        <div className="flex flex-1 flex-col overflow-y-auto">
+                            {/* Reading Pane Action Header */}
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 bg-white px-5 py-3">
+                                <div className="flex items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setMobileShowReading(false)}
+                                        className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-2.5 py-1 text-xs font-semibold text-gray-700 md:hidden"
+                                    >
+                                        <ArrowLeft size={14} />
+                                        Back
+                                    </button>
 
-                                            {isUnread && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleMarkRead(item._id)}
-                                                    disabled={processingId === item._id}
-                                                    className="inline-flex items-center gap-1.5 rounded-xl border border-orange-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#EA580C] transition hover:bg-orange-50 disabled:opacity-60"
-                                                >
-                                                    {processingId === item._id ? (
-                                                        <Loader2 size={13} className="animate-spin" />
-                                                    ) : (
-                                                        <Check size={14} />
+                                    <span
+                                        className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                                            (TYPE_META[selectedItem.type] || {}).badgeCls ||
+                                            "bg-gray-100 text-gray-700 border-gray-200"
+                                        }`}
+                                    >
+                                        {(TYPE_META[selectedItem.type] || {}).label ||
+                                            selectedItem.type}
+                                    </span>
+                                </div>
+
+                                <div className="flex items-center gap-2">
+                                    {box === "inbox" && !selectedItem.readAt && (
+                                        <button
+                                            type="button"
+                                            onClick={() => markSingleAsRead(selectedItem)}
+                                            className="inline-flex items-center gap-1.5 rounded-lg border border-orange-200 bg-orange-50 px-3 py-1.5 text-xs font-semibold text-[#EA580C] hover:bg-orange-100"
+                                        >
+                                            <Check size={13} />
+                                            Mark read
+                                        </button>
+                                    )}
+
+                                    {selectedCanReply && (
+                                        <>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setInlineReplyOpen(true);
+                                                    setInlineReplyError("");
+                                                }}
+                                                className="inline-flex items-center gap-1.5 rounded-lg bg-[#EA580C] px-3 py-1.5 text-xs font-semibold text-white hover:bg-orange-700"
+                                            >
+                                                <Reply size={13} />
+                                                Reply
+                                            </button>
+
+                                            <button
+                                                type="button"
+                                                onClick={() => openComposeModal(selectedItem)}
+                                                className="hidden items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 sm:inline-flex"
+                                            >
+                                                Pop-out Reply
+                                            </button>
+                                        </>
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* Reading Pane Body */}
+                            <div className="space-y-4 p-5 sm:p-6">
+                                <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+                                    <h2 className="text-lg font-bold text-gray-900 sm:text-xl">
+                                        {selectedItem.title}
+                                    </h2>
+
+                                    {/* Sender / Recipient Header Block */}
+                                    <div className="mt-4 flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 pb-4">
+                                        <div className="flex items-start gap-3">
+                                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-orange-100 text-sm font-bold text-[#EA580C]">
+                                                {getInitials(
+                                                    selectedItem.senderId || selectedItem.userId,
+                                                    "TD"
+                                                )}
+                                            </div>
+
+                                            <div className="space-y-0.5 text-xs">
+                                                <p className="font-semibold text-gray-900">
+                                                    {selectedItem.senderId
+                                                        ? `${
+                                                              selectedItem.senderId.name ||
+                                                              selectedItem.senderId.username ||
+                                                              selectedItem.senderId.email
+                                                          }`
+                                                        : "TANDAVV Platform System"}
+                                                    {selectedItem.senderId && (
+                                                        <span className="ml-2 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-600">
+                                                            {formatRoleBadge(
+                                                                selectedItem.senderId
+                                                            )}
+                                                        </span>
                                                     )}
-                                                    Mark read
-                                                </button>
+                                                </p>
+
+                                                {selectedItem.senderId?.email && (
+                                                    <p className="text-gray-500">
+                                                        &lt;{selectedItem.senderId.email}&gt;
+                                                    </p>
+                                                )}
+
+                                                {selectedItem.userId && (
+                                                    <p className="text-gray-500">
+                                                        To:{" "}
+                                                        <span className="font-medium text-gray-700">
+                                                            {selectedItem.userId.name ||
+                                                                selectedItem.userId.username ||
+                                                                selectedItem.userId.email}
+                                                        </span>{" "}
+                                                        ({selectedItem.userId.email})
+                                                    </p>
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        <span className="text-xs text-gray-400">
+                                            {formatFullTimestamp(selectedItem.createdAt)}
+                                        </span>
+                                    </div>
+
+                                    {/* Attachments / Domain / Store Context Chips */}
+                                    {(selectedItem.metadata?.domain ||
+                                        selectedItem.storeId?.storeName) && (
+                                        <div className="mt-3 flex flex-wrap items-center gap-2">
+                                            {selectedItem.metadata?.domain && (
+                                                <Link
+                                                    to={domainTargetPath}
+                                                    className="inline-flex items-center gap-1.5 rounded-lg border border-orange-200 bg-orange-50/70 px-3 py-1.5 text-xs font-semibold text-[#EA580C] hover:bg-orange-100"
+                                                >
+                                                    <Globe size={13} />
+                                                    Domain: {selectedItem.metadata.domain}
+                                                </Link>
+                                            )}
+
+                                            {selectedItem.storeId?.storeName && (
+                                                <span className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs font-medium text-gray-700">
+                                                    <Paperclip size={13} />
+                                                    Store: {selectedItem.storeId.storeName}
+                                                </span>
                                             )}
                                         </div>
+                                    )}
+
+                                    {/* Main Body */}
+                                    <div className="mt-5 whitespace-pre-line text-sm leading-7 text-gray-700">
+                                        {selectedItem.message}
                                     </div>
                                 </div>
-                            );
-                        })}
-                    </div>
-                )}
 
-                {/* Pagination */}
-                {pagination.totalPages > 1 && (
-                    <div className="flex items-center justify-between border-t border-gray-100 px-5 py-3.5 text-sm text-gray-600">
-                        <span>
-                            Page {pagination.page} of {pagination.totalPages} ({pagination.total} total)
-                        </span>
+                                {/* Outlook-style Inline Reply Box */}
+                                {inlineReplyOpen && selectedCanReply && (
+                                    <form
+                                        onSubmit={handleSendInlineReply}
+                                        className="rounded-xl border border-orange-200 bg-white p-4 shadow-sm"
+                                    >
+                                        <div className="flex items-center justify-between border-b border-gray-100 pb-2.5 text-xs">
+                                            <span className="font-semibold text-gray-800">
+                                                Replying to{" "}
+                                                <span className="text-[#EA580C]">
+                                                    {selectedItem.senderId.name ||
+                                                        selectedItem.senderId.email}
+                                                </span>{" "}
+                                                (TANDAVV Mail)
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={() => setInlineReplyOpen(false)}
+                                                className="rounded p-1 text-gray-400 hover:bg-gray-100"
+                                            >
+                                                <X size={14} />
+                                            </button>
+                                        </div>
 
-                        <div className="flex items-center gap-2">
-                            <button
-                                type="button"
-                                disabled={page <= 1}
-                                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                                className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-semibold hover:bg-gray-50 disabled:opacity-40"
-                            >
-                                <ChevronLeft size={14} />
-                                Previous
-                            </button>
-                            <button
-                                type="button"
-                                disabled={page >= pagination.totalPages}
-                                onClick={() => setPage((p) => p + 1)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-semibold hover:bg-gray-50 disabled:opacity-40"
-                            >
-                                Next
-                                <ChevronRight size={14} />
-                            </button>
+                                        <textarea
+                                            rows={4}
+                                            required
+                                            maxLength={3000}
+                                            value={inlineReplyMessage}
+                                            onChange={(e) =>
+                                                setInlineReplyMessage(e.target.value)
+                                            }
+                                            placeholder="Type your reply on TANDAVV..."
+                                            className="mt-3 w-full rounded-lg border border-gray-200 p-3 text-sm outline-none focus:border-[#EA580C]"
+                                        />
+
+                                        {inlineReplyError && (
+                                            <p className="mt-2 text-xs font-medium text-red-600">
+                                                {inlineReplyError}
+                                            </p>
+                                        )}
+
+                                        <div className="mt-3 flex items-center justify-end gap-2">
+                                            <button
+                                                type="button"
+                                                onClick={() => setInlineReplyOpen(false)}
+                                                className="rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-semibold text-gray-600 hover:bg-gray-50"
+                                            >
+                                                Discard
+                                            </button>
+                                            <button
+                                                type="submit"
+                                                disabled={sendingInlineReply}
+                                                className="inline-flex items-center gap-1.5 rounded-lg bg-[#EA580C] px-4 py-1.5 text-xs font-semibold text-white hover:bg-orange-700 disabled:opacity-60"
+                                            >
+                                                {sendingInlineReply ? (
+                                                    <Loader2 size={13} className="animate-spin" />
+                                                ) : (
+                                                    <Send size={13} />
+                                                )}
+                                                Send Reply
+                                            </button>
+                                        </div>
+                                    </form>
+                                )}
+                            </div>
                         </div>
-                    </div>
-                )}
+                    )}
+                </main>
             </div>
 
-            {/* Compose Internal TANDAVV Mail Modal */}
+            {/* Outlook-Style Compose TANDAVV Mail Modal */}
             {showCompose && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-                    <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
-                        <div className="flex items-start justify-between border-b border-gray-100 pb-4">
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
+                    <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-gray-200 bg-white shadow-2xl">
+                        {/* Modal Titlebar */}
+                        <div className="flex items-center justify-between border-b border-gray-100 bg-[#F8FAFC] px-5 py-3.5">
                             <div className="flex items-center gap-2.5">
-                                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-orange-50 text-[#EA580C]">
-                                    <Megaphone size={20} />
+                                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#EA580C] text-white">
+                                    <Mail size={16} />
                                 </div>
                                 <div>
-                                    <h2 className="text-lg font-bold text-gray-900">
+                                    <h2 className="text-sm font-bold text-gray-900">
                                         {composeForm.replyToNotificationId
-                                            ? "Reply via TANDAVV System Mail"
-                                            : "Compose TANDAVV System Mail"}
+                                            ? "Reply — TANDAVV System Mail"
+                                            : "New Message — TANDAVV System Mail"}
                                     </h2>
-                                    <p className="text-xs text-gray-500">
-                                        Internal platform messaging only — external addresses disabled
+                                    <p className="text-[11px] text-gray-500">
+                                        Internal platform mail only • External email addresses not allowed
                                     </p>
                                 </div>
                             </div>
@@ -794,27 +1191,21 @@ export default function InternalInbox({
                             <button
                                 type="button"
                                 onClick={() => setShowCompose(false)}
-                                className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100"
+                                className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-200/70"
                             >
-                                <X size={18} />
+                                <X size={17} />
                             </button>
                         </div>
 
-                        <div className="mt-4 rounded-xl border border-orange-100 bg-orange-50/60 px-3.5 py-2.5 text-xs text-orange-900">
-                            Only verified active TANDAVV accounts (Super Admin, Sub-Admin, and
-                            Merchants) can receive messages here. External emails cannot be sent.
-                        </div>
-
-                        <form onSubmit={handleSendMail} className="mt-4 space-y-4">
-                            {/* Recipient Picker */}
+                        <form onSubmit={handleSendMail} className="space-y-4 p-5">
+                            {/* To: Field & Directory Picker */}
                             <div>
-                                <div className="flex items-center justify-between gap-2">
-                                    <label className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-                                        Recipient (Registered TANDAVV Account)
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <label className="text-xs font-bold uppercase tracking-wider text-gray-500">
+                                        To (Registered TANDAVV Account)
                                     </label>
                                     {selectedRecipient && (
-                                        <span className="text-xs font-semibold text-[#EA580C]">
-                                            Selected:{" "}
+                                        <span className="rounded-full bg-orange-50 px-2.5 py-0.5 text-xs font-semibold text-[#EA580C]">
                                             {selectedRecipient.name ||
                                                 selectedRecipient.username ||
                                                 selectedRecipient.email}{" "}
@@ -823,7 +1214,7 @@ export default function InternalInbox({
                                     )}
                                 </div>
 
-                                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                <div className="mt-2 flex flex-wrap gap-1.5">
                                     {[
                                         { key: "all", label: "All Accounts" },
                                         { key: "superadmin", label: "Super Admin" },
@@ -849,19 +1240,19 @@ export default function InternalInbox({
                                     type="text"
                                     value={recipientSearch}
                                     onChange={(e) => setRecipientSearch(e.target.value)}
-                                    placeholder="Search TANDAVV user by name, username, or account email..."
-                                    className="mt-2 w-full rounded-xl border border-gray-200 px-3.5 py-2 text-sm outline-none focus:border-[#EA580C]"
+                                    placeholder="Search internal directory by name, @username, or email..."
+                                    className="mt-2 w-full rounded-lg border border-gray-200 px-3 py-2 text-xs outline-none focus:border-[#EA580C]"
                                 />
 
-                                <div className="mt-2 max-h-40 overflow-y-auto rounded-xl border border-gray-200 divide-y divide-gray-100">
+                                <div className="mt-2 max-h-36 overflow-y-auto rounded-lg border border-gray-200 divide-y divide-gray-100">
                                     {loadingRecipients ? (
                                         <div className="flex items-center justify-center gap-2 py-4 text-xs text-gray-500">
                                             <Loader2 size={14} className="animate-spin" />
-                                            Searching TANDAVV accounts...
+                                            Loading TANDAVV directory...
                                         </div>
                                     ) : recipients.length === 0 ? (
                                         <div className="px-3 py-4 text-center text-xs text-gray-500">
-                                            No matching registered TANDAVV accounts found.
+                                            No registered TANDAVV accounts matched.
                                         </div>
                                     ) : (
                                         recipients.map((u) => {
@@ -875,7 +1266,7 @@ export default function InternalInbox({
                                                     className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs transition ${
                                                         active
                                                             ? "bg-orange-50 text-[#EA580C]"
-                                                            : "hover:bg-gray-50 text-gray-700"
+                                                            : "text-gray-700 hover:bg-gray-50"
                                                     }`}
                                                 >
                                                     <span className="truncate font-semibold">
@@ -884,7 +1275,7 @@ export default function InternalInbox({
                                                             ({u.email})
                                                         </span>
                                                     </span>
-                                                    <span className="ml-2 shrink-0 rounded-md bg-gray-100 px-2 py-0.5 text-[10px] font-semibold text-gray-600">
+                                                    <span className="ml-2 shrink-0 rounded bg-gray-100 px-2 py-0.5 text-[10px] font-semibold text-gray-600">
                                                         {formatRoleBadge(u)}
                                                     </span>
                                                 </button>
@@ -893,55 +1284,52 @@ export default function InternalInbox({
                                     )}
                                 </div>
 
-                                <div className="mt-2">
-                                    <input
-                                        type="text"
-                                        value={composeForm.recipientIdentifier}
-                                        onChange={(e) => {
-                                            setSelectedRecipient(null);
-                                            setComposeForm((prev) => ({
-                                                ...prev,
-                                                recipientId: "",
-                                                recipientIdentifier: e.target.value,
-                                            }));
-                                        }}
-                                        placeholder="Or enter exact registered TANDAVV email / username"
-                                        className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2 text-xs outline-none focus:border-[#EA580C] focus:bg-white"
-                                    />
-                                </div>
+                                <input
+                                    type="text"
+                                    value={composeForm.recipientIdentifier}
+                                    onChange={(e) => {
+                                        setSelectedRecipient(null);
+                                        setComposeForm((prev) => ({
+                                            ...prev,
+                                            recipientId: "",
+                                            recipientIdentifier: e.target.value,
+                                        }));
+                                    }}
+                                    placeholder="Or enter exact registered TANDAVV email / username"
+                                    className="mt-2 w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs outline-none focus:border-[#EA580C] focus:bg-white"
+                                />
                             </div>
 
-                            {/* Category (shown when Admin has Manage Notifications permission) */}
-                            {mode === "admin" && canManageAdminNotices && !composeForm.replyToNotificationId && (
-                                <div>
-                                    <label className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-                                        Message Category
-                                    </label>
-                                    <select
-                                        value={composeForm.type}
-                                        onChange={(e) =>
-                                            setComposeForm((prev) => ({
-                                                ...prev,
-                                                type: e.target.value,
-                                            }))
-                                        }
-                                        className="mt-1.5 w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm outline-none focus:border-[#EA580C]"
-                                    >
-                                        <option value="internal_mail">TANDAVV Internal Mail</option>
-                                        <option value="custom_admin_notification">
-                                            Official Admin Notice
-                                        </option>
-                                        <option value="domain_update">Domain Update</option>
-                                        <option value="system_alert">System Alert</option>
-                                    </select>
-                                </div>
-                            )}
+                            {mode === "admin" &&
+                                canManageAdminNotices &&
+                                !composeForm.replyToNotificationId && (
+                                    <div>
+                                        <label className="text-xs font-bold uppercase tracking-wider text-gray-500">
+                                            Message Type
+                                        </label>
+                                        <select
+                                            value={composeForm.type}
+                                            onChange={(e) =>
+                                                setComposeForm((prev) => ({
+                                                    ...prev,
+                                                    type: e.target.value,
+                                                }))
+                                            }
+                                            className="mt-1.5 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-[#EA580C]"
+                                        >
+                                            <option value="internal_mail">
+                                                TANDAVV Internal Mail
+                                            </option>
+                                            <option value="custom_admin_notification">
+                                                Official Admin Notice
+                                            </option>
+                                            <option value="domain_update">Domain Update</option>
+                                            <option value="system_alert">System Alert</option>
+                                        </select>
+                                    </div>
+                                )}
 
-                            {/* Subject */}
                             <div>
-                                <label className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-                                    Subject *
-                                </label>
                                 <input
                                     type="text"
                                     required
@@ -953,19 +1341,15 @@ export default function InternalInbox({
                                             subject: e.target.value,
                                         }))
                                     }
-                                    placeholder="e.g. Subdomain DNS Check or Store Support Update"
-                                    className="mt-1.5 w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm outline-none focus:border-[#EA580C]"
+                                    placeholder="Add a subject"
+                                    className="w-full border-b border-gray-200 px-1 py-2 text-sm font-semibold text-gray-900 outline-none focus:border-[#EA580C]"
                                 />
                             </div>
 
-                            {/* Message */}
                             <div>
-                                <label className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-                                    Message *
-                                </label>
                                 <textarea
                                     required
-                                    rows={4}
+                                    rows={6}
                                     maxLength={3000}
                                     value={composeForm.message}
                                     onChange={(e) =>
@@ -974,38 +1358,45 @@ export default function InternalInbox({
                                             message: e.target.value,
                                         }))
                                     }
-                                    placeholder="Write your TANDAVV internal message..."
-                                    className="mt-1.5 w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm outline-none focus:border-[#EA580C]"
+                                    placeholder="Write your TANDAVV message..."
+                                    className="w-full rounded-lg border border-gray-200 p-3 text-sm outline-none focus:border-[#EA580C]"
                                 />
                             </div>
 
                             {composeError && (
-                                <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
-                                    <AlertCircle size={15} className="shrink-0" />
+                                <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+                                    <AlertCircle size={14} className="shrink-0" />
                                     <span>{composeError}</span>
                                 </div>
                             )}
 
-                            <div className="flex items-center justify-end gap-3 border-t border-gray-100 pt-4">
-                                <button
-                                    type="button"
-                                    onClick={() => setShowCompose(false)}
-                                    className="rounded-xl border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-50"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    disabled={sending}
-                                    className="inline-flex items-center gap-2 rounded-xl bg-[#EA580C] px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-orange-700 disabled:opacity-60"
-                                >
-                                    {sending ? (
-                                        <Loader2 size={16} className="animate-spin" />
-                                    ) : (
-                                        <Send size={16} />
-                                    )}
-                                    Send TANDAVV Mail
-                                </button>
+                            <div className="flex items-center justify-between border-t border-gray-100 pt-3">
+                                <span className="inline-flex items-center gap-1.5 text-[11px] text-gray-400">
+                                    <Bell size={13} />
+                                    Delivered instantly to recipient&apos;s TANDAVV inbox
+                                </span>
+
+                                <div className="flex items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowCompose(false)}
+                                        className="rounded-lg border border-gray-200 px-4 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-50"
+                                    >
+                                        Discard
+                                    </button>
+                                    <button
+                                        type="submit"
+                                        disabled={sending}
+                                        className="inline-flex items-center gap-2 rounded-lg bg-[#EA580C] px-5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-orange-700 disabled:opacity-60"
+                                    >
+                                        {sending ? (
+                                            <Loader2 size={14} className="animate-spin" />
+                                        ) : (
+                                            <Send size={14} />
+                                        )}
+                                        Send
+                                    </button>
+                                </div>
                             </div>
                         </form>
                     </div>
