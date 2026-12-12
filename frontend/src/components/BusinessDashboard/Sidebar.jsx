@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 
 import { apiFetch } from "../../utils/api";
+import { buildPortalUrl, isSubdomainPortalsEnabled } from "../../utils/portalHost";
 
 const groups = [
   {
@@ -342,6 +343,23 @@ export default function Sidebar({
 
                   // Normal sidebar links
                   const Icon = item.Icon;
+                  const openExternalInbox =
+                    item.to === "/dashboard/notifications" &&
+                    isSubdomainPortalsEnabled();
+
+                  if (openExternalInbox) {
+                    return (
+                      <a
+                        key={item.to}
+                        href={buildPortalUrl("inbox", "/")}
+                        onClick={onClose}
+                        className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-gray-600 transition hover:bg-orange-50 hover:text-[#FF7200]"
+                      >
+                        <Icon size={18} />
+                        <span>{item.label}</span>
+                      </a>
+                    );
+                  }
 
                   return (
                     <NavLink

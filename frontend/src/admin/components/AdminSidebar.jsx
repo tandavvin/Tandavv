@@ -25,6 +25,7 @@ import {
 import { NavLink, useNavigate } from "react-router-dom";
 import { useState } from "react";
 import { apiFetch, clearSession, getStoredUser } from "../../utils/api";
+import { buildPortalUrl, isSubdomainPortalsEnabled } from "../../utils/portalHost";
 
 const AdminSidebar = ({ onNavigate, onClose, currentUser: propUser }) => {
     const navigate = useNavigate();
@@ -253,6 +254,23 @@ const AdminSidebar = ({ onNavigate, onClose, currentUser: propUser }) => {
 
                             {group.items.map((item) => {
                                 const Icon = item.icon;
+                                const openExternalInbox =
+                                    item.path === "/admin/notifications" &&
+                                    isSubdomainPortalsEnabled();
+
+                                if (openExternalInbox) {
+                                    return (
+                                        <a
+                                            key={item.name}
+                                            href={buildPortalUrl("inbox", "/")}
+                                            onClick={onNavigate}
+                                            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-gray-600 hover:bg-gray-50 hover:text-gray-900 transition"
+                                        >
+                                            <Icon size={19} />
+                                            {item.name}
+                                        </a>
+                                    );
+                                }
 
                                 return (
                                     <NavLink

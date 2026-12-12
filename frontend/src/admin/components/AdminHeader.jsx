@@ -25,6 +25,11 @@ import {
     clearSession,
     getStoredUser,
 } from "../../utils/api";
+import {
+    buildPortalUrl,
+    isSubdomainPortalsEnabled,
+    navigateToDestination,
+} from "../../utils/portalHost";
 
 const formatShortDate = (value) => {
     if (!value) return "";
@@ -382,7 +387,12 @@ const AdminHeader = ({ onToggleSidebar, currentUser: propUser }) => {
                                     type="button"
                                     onClick={() => {
                                         setShowNotifications(false);
-                                        navigate("/admin/notifications");
+                                        const inboxTarget = isSubdomainPortalsEnabled()
+                                            ? buildPortalUrl("inbox", "/")
+                                            : "/admin/notifications";
+                                        navigateToDestination(navigate, inboxTarget, {
+                                            replace: false,
+                                        });
                                     }}
                                     className="w-full rounded-lg py-1.5 text-center text-xs font-semibold text-orange-600 hover:bg-orange-50"
                                 >

@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 
 import { apiFetch, clearSession } from "../../utils/api";
+import { buildPortalUrl, isSubdomainPortalsEnabled } from "../../utils/portalHost";
 
 export default function Header({ onMenu, showMenuOnDesktop = false }) {
     const navigate = useNavigate();
@@ -569,13 +570,23 @@ export default function Header({ onMenu, showMenuOnDesktop = false }) {
 
                             {/* Dropdown Footer */}
                             <div className="border-t border-gray-100 bg-gray-50/70 px-4 py-2.5">
-                                <Link
-                                    to="/dashboard/notifications"
-                                    onClick={() => setIsOpen(false)}
-                                    className="block w-full rounded-lg py-1.5 text-center text-xs font-semibold text-[#FF7200] hover:bg-orange-50"
-                                >
-                                    Open Notification Inbox & TANDAVV Mail
-                                </Link>
+                                {isSubdomainPortalsEnabled() ? (
+                                    <a
+                                        href={buildPortalUrl("inbox", "/")}
+                                        onClick={() => setIsOpen(false)}
+                                        className="block w-full rounded-lg py-1.5 text-center text-xs font-semibold text-[#FF7200] hover:bg-orange-50"
+                                    >
+                                        Open Notification Inbox & TANDAVV Mail
+                                    </a>
+                                ) : (
+                                    <Link
+                                        to="/dashboard/notifications"
+                                        onClick={() => setIsOpen(false)}
+                                        className="block w-full rounded-lg py-1.5 text-center text-xs font-semibold text-[#FF7200] hover:bg-orange-50"
+                                    >
+                                        Open Notification Inbox & TANDAVV Mail
+                                    </Link>
+                                )}
                             </div>
                         </div>
                     )}

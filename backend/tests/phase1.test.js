@@ -1969,9 +1969,38 @@ async function test(name, fn) {
             assert.equal(customDomainRes.status, 201);
 
             const superHeaderInbox = await fetch(`${base}/notifications?box=inbox&limit=8`, {
-                headers: { Cookie: `token=${superToken}` },
+                headers: {
+                    Cookie: `token=${superToken}`,
+                    Origin: "https://admin.tandavv.in",
+                },
             });
             assert.equal(superHeaderInbox.status, 200);
+            assert.equal(
+                superHeaderInbox.headers.get("access-control-allow-origin"),
+                "https://admin.tandavv.in"
+            );
+
+            for (const portalOrigin of [
+                "https://dashboard.tandavv.in",
+                "https://inbox.tandavv.in",
+            ]) {
+                const portalCorsRes = await fetch(`${base}/notifications/unread-count`, {
+                    headers: {
+                        Cookie: `token=${userToken}`,
+                        Origin: portalOrigin,
+                    },
+                });
+                assert.equal(portalCorsRes.status, 200);
+                assert.equal(
+                    portalCorsRes.headers.get("access-control-allow-origin"),
+                    portalOrigin
+                );
+            }
+
+            const { RESERVED_SUBDOMAINS } = require("../utils/domainUtils");
+            assert.ok(RESERVED_SUBDOMAINS.has("dashboard"));
+            assert.ok(RESERVED_SUBDOMAINS.has("admin"));
+            assert.ok(RESERVED_SUBDOMAINS.has("inbox"));
             const superHeaderJson = await superHeaderInbox.json();
             assert.ok(
                 superHeaderJson.data.some(

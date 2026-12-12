@@ -10,6 +10,7 @@ import {
     consumePostLoginRedirect,
     getPostLoginDestination,
 } from "../utils/authRedirect";
+import { navigateToDestination } from "../utils/portalHost";
 
 function Signup() {
     const [form, setForm] = useState({
@@ -46,7 +47,8 @@ function Signup() {
                     const requestedPath =
                         location.state?.from || consumePostLoginRedirect();
 
-                    navigate(
+                    navigateToDestination(
+                        navigate,
                         getPostLoginDestination(user.role, requestedPath),
                         { replace: true }
                     );
@@ -145,7 +147,8 @@ function Signup() {
             const requestedPath =
                 location.state?.from || consumePostLoginRedirect();
 
-            navigate(
+            navigateToDestination(
+                navigate,
                 getPostLoginDestination(data.user?.role, requestedPath),
                 { replace: true }
             );

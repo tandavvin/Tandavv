@@ -16,6 +16,7 @@ import {
     peekPostLoginRedirect,
     savePostLoginRedirect,
 } from "../utils/authRedirect";
+import { navigateToDestination } from "../utils/portalHost";
 
 function Login() {
     const [email, setEmail] = useState("");
@@ -45,7 +46,7 @@ function Login() {
                         requestedPath
                     );
 
-                    navigate(destination, { replace: true });
+                    navigateToDestination(navigate, destination, { replace: true });
                 }
             } catch (err) {
                 if (isActive && err.status !== 401) {
@@ -101,7 +102,7 @@ function Login() {
                 location.state?.from || consumePostLoginRedirect();
             const destination = getPostLoginDestination(role, requestedPath);
 
-            navigate(destination, { replace: true });
+            navigateToDestination(navigate, destination, { replace: true });
 
         } catch (err) {
             setError(err.message || "Login failed");

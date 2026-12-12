@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 
 import { apiFetch, getStoredUser } from "../../utils/api";
+import { buildPortalUrl, isSubdomainPortalsEnabled } from "../../utils/portalHost";
 
 const ITEMS_PER_PAGE = 25;
 
@@ -164,6 +165,7 @@ export default function InternalInbox({
     mode = "business",
     currentUser: propUser = null,
     canManageAdminNotices = false,
+    hideRibbonDashboardLink = false,
 }) {
     const currentUser = propUser || getStoredUser();
     const currentUserId = String(currentUser?._id || currentUser?.id || "");
@@ -547,9 +549,18 @@ export default function InternalInbox({
         }
     };
 
+    const portalsEnabled = isSubdomainPortalsEnabled();
     const dashboardHomePath = mode === "admin" ? "/admin/dashboard" : "/dashboard";
+    const dashboardExternalUrl = buildPortalUrl(
+        mode === "admin" ? "admin" : "dashboard",
+        "/"
+    );
     const domainTargetPath =
-        mode === "admin" ? "/admin/websites" : "/dashboard/website/domain";
+        mode === "admin" ? "/admin/domains" : "/dashboard/website/domain";
+    const domainExternalUrl = buildPortalUrl(
+        mode === "admin" ? "admin" : "dashboard",
+        domainTargetPath
+    );
 
     const folderItems = [
         {
@@ -608,14 +619,26 @@ export default function InternalInbox({
             {/* Outlook Top App & Command Ribbon */}
             <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-gray-200 bg-[#F3F2F1] px-3 py-2.5 sm:px-4">
                 <div className="flex flex-wrap items-center gap-2">
-                    <Link
-                        to={dashboardHomePath}
-                        className="inline-flex items-center gap-1.5 rounded-md border border-gray-300/80 bg-white px-2.5 py-1.5 text-xs font-semibold text-gray-700 shadow-2xs transition hover:bg-gray-50"
-                        title="Return to main dashboard"
-                    >
-                        <ArrowLeft size={13} />
-                        Dashboard
-                    </Link>
+                    {!hideRibbonDashboardLink &&
+                        (portalsEnabled ? (
+                            <a
+                                href={dashboardExternalUrl}
+                                className="inline-flex items-center gap-1.5 rounded-md border border-gray-300/80 bg-white px-2.5 py-1.5 text-xs font-semibold text-gray-700 shadow-2xs transition hover:bg-gray-50"
+                                title="Return to main dashboard"
+                            >
+                                <ArrowLeft size={13} />
+                                Dashboard
+                            </a>
+                        ) : (
+                            <Link
+                                to={dashboardHomePath}
+                                className="inline-flex items-center gap-1.5 rounded-md border border-gray-300/80 bg-white px-2.5 py-1.5 text-xs font-semibold text-gray-700 shadow-2xs transition hover:bg-gray-50"
+                                title="Return to main dashboard"
+                            >
+                                <ArrowLeft size={13} />
+                                Dashboard
+                            </Link>
+                        ))}
 
                     <button
                         type="button"
@@ -1265,15 +1288,24 @@ export default function InternalInbox({
                                     {(selectedItem.metadata?.domain ||
                                         selectedItem.storeId?.storeName) && (
                                         <div className="mt-3.5 flex flex-wrap items-center gap-2">
-                                            {selectedItem.metadata?.domain && (
-                                                <Link
-                                                    to={domainTargetPath}
-                                                    className="inline-flex items-center gap-1.5 rounded-lg border border-orange-200 bg-orange-50/70 px-3 py-1.5 text-xs font-semibold text-[#EA580C] hover:bg-orange-100"
-                                                >
-                                                    <Globe size={13} />
-                                                    Domain: {selectedItem.metadata.domain}
-                                                </Link>
-                                            )}
+                                            {selectedItem.metadata?.domain &&
+                                                (portalsEnabled ? (
+                                                    <a
+                                                        href={domainExternalUrl}
+                                                        className="inline-flex items-center gap-1.5 rounded-lg border border-orange-200 bg-orange-50/70 px-3 py-1.5 text-xs font-semibold text-[#EA580C] hover:bg-orange-100"
+                                                    >
+                                                        <Globe size={13} />
+                                                        Domain: {selectedItem.metadata.domain}
+                                                    </a>
+                                                ) : (
+                                                    <Link
+                                                        to={domainTargetPath}
+                                                        className="inline-flex items-center gap-1.5 rounded-lg border border-orange-200 bg-orange-50/70 px-3 py-1.5 text-xs font-semibold text-[#EA580C] hover:bg-orange-100"
+                                                    >
+                                                        <Globe size={13} />
+                                                        Domain: {selectedItem.metadata.domain}
+                                                    </Link>
+                                                ))}
 
                                             {selectedItem.storeId?.storeName && (
                                                 <span className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs font-medium text-gray-700">

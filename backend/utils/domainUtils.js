@@ -12,6 +12,7 @@ const RESERVED_SUBDOMAINS = new Set([
   "admin",
   "app",
   "dashboard",
+  "inbox",
   "mail",
   "support",
   "status",

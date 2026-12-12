@@ -1,6 +1,11 @@
 // src/utils/authRedirect.js
 
 import { apiFetch } from "./api";
+import {
+    buildPortalUrl,
+    getHostType,
+    isSubdomainPortalsEnabled,
+} from "./portalHost";
 
 const POST_LOGIN_REDIRECT_KEY = "post_login_redirect";
 
@@ -35,6 +40,44 @@ export function clearPostLoginRedirect() {
 
 export function getPostLoginDestination(role, requestedPath) {
     const isAdmin = role === "superadmin" || role === "subadmin";
+    const hostType = getHostType();
+    const portalsEnabled = isSubdomainPortalsEnabled();
+
+    if (portalsEnabled) {
+        if (hostType === "inbox") {
+            return "/";
+        }
+
+        if (isSafeInternalPath(requestedPath)) {
+            if (
+                requestedPath.startsWith("/dashboard/notifications") ||
+                requestedPath.startsWith("/admin/notifications")
+            ) {
+                return buildPortalUrl("inbox", "/");
+            }
+        }
+
+        if (isAdmin) {
+            const adminPath =
+                isSafeInternalPath(requestedPath) && requestedPath.startsWith("/admin")
+                    ? requestedPath
+                    : "/";
+            if (hostType === "admin") {
+                return adminPath;
+            }
+            return buildPortalUrl("admin", adminPath);
+        }
+
+        const userPath =
+            isSafeInternalPath(requestedPath) && !requestedPath.startsWith("/admin")
+                ? requestedPath
+                : "/";
+        if (hostType === "dashboard") {
+            return userPath;
+        }
+        return buildPortalUrl("dashboard", userPath);
+    }
+
     const defaultDashboard = isAdmin ? "/admin/dashboard" : "/dashboard";
 
     if (!isSafeInternalPath(requestedPath)) {

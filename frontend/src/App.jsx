@@ -1,14 +1,21 @@
-//src/App.jsx
+// src/App.jsx
 
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import RequireAuth from "./components/RequireAuth";
+import ExternalRedirect from "./components/ExternalRedirect";
+import {
+    buildPortalUrl,
+    getHostType,
+    isSubdomainPortalsEnabled,
+} from "./utils/portalHost";
 
 import Login from "./pages/Login";
 import NotFound from "./pages/NotFound";
 import PublicStore from "./pages/PublicStore";
 import Signup from "./pages/Signup";
 import GoogleCallback from "./pages/GoogleCallback";
+import InboxPortal from "./pages/InboxPortal";
 
 import TemplateEditor from "./Editor/TemplateEditor";
 import LandingPage from "./pages/LandingPage";
@@ -86,87 +93,410 @@ import AdminSubscriptions from "./admin/pages/Subscriptions";
 import AdminPayments from "./admin/pages/Payments";
 import AdminNotifications from "./admin/pages/Notifications";
 
-
-
-
-
-//identify whether the visitor is on the main TANDAVV website or a tenant domain
-const PLATFORM_HOSTS = new Set(
-    (
-        import.meta.env.VITE_PLATFORM_HOSTS ||
-        "tandavv.in,www.tandavv.in,localhost,127.0.0.1"
-    )
-        .split(",")
-        .map((host) => host.trim().toLowerCase())
-        .filter(Boolean)
-);
-
-const RESERVED_SUBDOMAINS = new Set([
-    "www",
-    "api",
-    "admin",
-    "app",
-    "dashboard",
-    "mail",
-    "support",
-    "status",
-    "cdn",
-    "assets",
-    "static",
-]);
-
-function isPlatformHost(hostname) {
-    if (PLATFORM_HOSTS.has(hostname)) {
-        return true;
-    }
-
-    if (hostname.endsWith(".tandavv.in")) {
-        const subdomain = hostname.slice(
-            0,
-            -".tandavv.in".length
-        );
-
-        return RESERVED_SUBDOMAINS.has(subdomain);
-    }
-
-    return false;
+function PortalPathRedirect({ portal }) {
+    const location = useLocation();
+    const targetUrl = buildPortalUrl(
+        portal,
+        `${location.pathname}${location.search}${location.hash}`
+    );
+    return <ExternalRedirect to={targetUrl} />;
 }
 
+const renderAdminRoutes = ({ portalsEnabled }) => (
+    <>
+        <Route index element={<Dashboard />} />
+        <Route path="dashboard" element={<Dashboard />} />
+
+        <Route
+            path="sub-admins"
+            element={
+                <RequireAdminPermission superAdminOnly>
+                    <SubAdminList />
+                </RequireAdminPermission>
+            }
+        />
+
+        <Route
+            path="sub-admins/create"
+            element={
+                <RequireAdminPermission superAdminOnly>
+                    <SubAdminForm />
+                </RequireAdminPermission>
+            }
+        />
+
+        <Route
+            path="sub-admins/view/:subAdminId"
+            element={
+                <RequireAdminPermission superAdminOnly>
+                    <SubAdminDetails />
+                </RequireAdminPermission>
+            }
+        />
+
+        <Route
+            path="sub-admins/edit/:subAdminId"
+            element={
+                <RequireAdminPermission superAdminOnly>
+                    <SubAdminForm />
+                </RequireAdminPermission>
+            }
+        />
+
+        <Route
+            path="permissions"
+            element={
+                <RequireAdminPermission superAdminOnly>
+                    <Permissions />
+                </RequireAdminPermission>
+            }
+        />
+
+        <Route
+            path="users"
+            element={
+                <RequireAdminPermission permission="View Users">
+                    <Users />
+                </RequireAdminPermission>
+            }
+        />
+
+        <Route
+            path="stores"
+            element={
+                <RequireAdminPermission permission="View Stores">
+                    <Stores />
+                </RequireAdminPermission>
+            }
+        />
+
+        <Route
+            path="domains"
+            element={
+                <RequireAdminPermission superAdminOnly>
+                    <DomainManagement />
+                </RequireAdminPermission>
+            }
+        />
+
+        <Route
+            path="templates"
+            element={
+                <RequireAdminPermission permission="View Templates">
+                    <AdminTemplates />
+                </RequireAdminPermission>
+            }
+        />
+
+        <Route
+            path="products"
+            element={
+                <RequireAdminPermission permission="View Products">
+                    <AdminProducts />
+                </RequireAdminPermission>
+            }
+        />
+
+        <Route
+            path="subscriptions"
+            element={
+                <RequireAdminPermission permission="View Subscriptions">
+                    <AdminSubscriptions />
+                </RequireAdminPermission>
+            }
+        />
+
+        <Route
+            path="payments"
+            element={
+                <RequireAdminPermission permission="View Payments">
+                    <AdminPayments />
+                </RequireAdminPermission>
+            }
+        />
+
+        <Route
+            path="notifications"
+            element={
+                portalsEnabled ? (
+                    <ExternalRedirect to={buildPortalUrl("inbox", "/")} />
+                ) : (
+                    <AdminNotifications />
+                )
+            }
+        />
+    </>
+);
+
+const renderBusinessRoutes = ({ portalsEnabled, fallbackTo = "/dashboard" }) => (
+    <>
+        <Route index element={<Overview />} />
+
+        {/* Website */}
+        <Route path="website" element={<WebsiteOverview />} />
+        <Route path="website/pages" element={<Pages />} />
+        <Route path="website/domain" element={<Domain />} />
+        <Route path="website/domain/settings" element={<DomainSettings />} />
+        <Route path="website/manage-pages" element={<ManagePages />} />
+
+        {/* Products */}
+        <Route path="products" element={<Products />} />
+        <Route path="products/new" element={<AddProduct />} />
+        <Route path="products/:id/edit" element={<EditProduct />} />
+
+        {/* Orders */}
+        <Route path="orders" element={<Orders />} />
+        <Route path="orders/:id" element={<OrderDetails />} />
+
+        {/* Customers */}
+        <Route path="customers" element={<Customers />} />
+        <Route path="customers/:id" element={<CustomerDetails />} />
+
+        {/* Marketing */}
+        <Route path="marketing" element={<Marketing />} />
+        <Route path="marketing/coupons" element={<Coupons />} />
+        <Route path="marketing/campaigns" element={<Campaigns />} />
+
+        {/* Team Management */}
+        <Route path="team" element={<TeamManagement />} />
+        <Route path="team/invite" element={<InviteMember />} />
+        <Route path="team/:id/edit" element={<EditMember />} />
+
+        {/* Analytics */}
+        <Route path="analytics" element={<Analytics />} />
+
+        {/* Billing */}
+        <Route path="billing" element={<Billing />} />
+        <Route path="billing/invoices" element={<InvoiceHistory />} />
+        <Route path="billing/invoices/:invoiceId" element={<InvoiceDetails />} />
+        <Route path="billing/payment-history" element={<PaymentHistory />} />
+
+        {/* Notification Inbox */}
+        <Route
+            path="notifications"
+            element={
+                portalsEnabled ? (
+                    <ExternalRedirect to={buildPortalUrl("inbox", "/")} />
+                ) : (
+                    <BusinessNotificationsInbox />
+                )
+            }
+        />
+
+        {/* Settings */}
+        <Route path="settings" element={<Settings />} />
+        <Route path="settings/general" element={<GeneralSettings />} />
+        <Route path="settings/profile" element={<ProfileSettings />} />
+        <Route path="settings/security" element={<SecuritySettings />} />
+
+        {/* Templates Marketplace */}
+        <Route path="templates" element={<TemplateMarketplace />} />
+        <Route path="templates/:templateId" element={<TemplateDetails />} />
+        <Route
+            path="templates/:templateId/checkout"
+            element={<TemplateCheckout />}
+        />
+        <Route path="purchases" element={<PurchaseHistory />} />
+        <Route
+            path="purchases/success/:purchaseId"
+            element={<PurchaseSuccess />}
+        />
+        <Route path="purchases/:purchaseId" element={<PurchaseDetails />} />
+
+        {/* Support */}
+        <Route path="support" element={<Support />} />
+
+        {/* Dashboard Fallback */}
+        <Route path="*" element={<Navigate to={fallbackTo} replace />} />
+    </>
+);
 
 export default function App() {
-
     const hostname = window.location.hostname.toLowerCase();
-    const isMainWebsite = isPlatformHost(hostname);
+    const hostType = getHostType(hostname);
+    const portalsEnabled = isSubdomainPortalsEnabled(hostname);
 
-    // Tenant storefront routing
-    if (!isMainWebsite) {
+    // 1. Tenant storefront routing (custom domains and <slug>.tandavv.in)
+    if (hostType === "tenant") {
         return (
             <Routes>
-                {/* Product details on customer domains */}
                 <Route
                     path="/product/:productId"
                     element={<PublicStore domainMode />}
                 />
-
-                {/* Store homepage and future nested pages */}
-                <Route
-                    path="*"
-                    element={<PublicStore domainMode />}
-                />
+                <Route path="*" element={<PublicStore domainMode />} />
             </Routes>
         );
     }
 
+    // 2. Notification Inbox Portal (inbox.tandavv.in — ONLY Notification Inbox)
+    if (hostType === "inbox") {
+        return (
+            <Routes>
+                <Route path="/login" element={<Login />} />
+                <Route path="/signup" element={<Signup />} />
+                <Route path="/forgot-password" element={<ForgotPassword />} />
+                <Route
+                    path="/auth/google/callback"
+                    element={<GoogleCallback />}
+                />
+                <Route
+                    path="/"
+                    element={
+                        <RequireAuth>
+                            <InboxPortal />
+                        </RequireAuth>
+                    }
+                />
+                <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+        );
+    }
 
+    // 3. Super Admin & Sub-Admin Portal (admin.tandavv.in)
+    if (hostType === "admin") {
+        return (
+            <Routes>
+                <Route path="/login" element={<Login />} />
+                <Route path="/forgot-password" element={<ForgotPassword />} />
+                <Route
+                    path="/auth/google/callback"
+                    element={<GoogleCallback />}
+                />
+
+                <Route
+                    path="/admin/notifications"
+                    element={<ExternalRedirect to={buildPortalUrl("inbox", "/")} />}
+                />
+                <Route
+                    path="/notifications"
+                    element={<ExternalRedirect to={buildPortalUrl("inbox", "/")} />}
+                />
+                <Route
+                    path="/dashboard/*"
+                    element={<PortalPathRedirect portal="dashboard" />}
+                />
+
+                <Route
+                    path="/admin"
+                    element={
+                        <RequireAuth allowedRoles={["superadmin", "subadmin"]}>
+                            <SuperAdminLayout />
+                        </RequireAuth>
+                    }
+                >
+                    {renderAdminRoutes({ portalsEnabled: true })}
+                </Route>
+
+                <Route
+                    path="/"
+                    element={
+                        <RequireAuth allowedRoles={["superadmin", "subadmin"]}>
+                            <SuperAdminLayout />
+                        </RequireAuth>
+                    }
+                >
+                    {renderAdminRoutes({ portalsEnabled: true })}
+                </Route>
+
+                <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+        );
+    }
+
+    // 4. Business Dashboard Portal (dashboard.tandavv.in)
+    if (hostType === "dashboard") {
+        return (
+            <Routes>
+                <Route path="/login" element={<Login />} />
+                <Route path="/signup" element={<Signup />} />
+                <Route path="/forgot-password" element={<ForgotPassword />} />
+                <Route
+                    path="/auth/google/callback"
+                    element={<GoogleCallback />}
+                />
+
+                <Route
+                    path="/dashboard/notifications"
+                    element={<ExternalRedirect to={buildPortalUrl("inbox", "/")} />}
+                />
+                <Route
+                    path="/notifications"
+                    element={<ExternalRedirect to={buildPortalUrl("inbox", "/")} />}
+                />
+                <Route
+                    path="/admin/*"
+                    element={<PortalPathRedirect portal="admin" />}
+                />
+
+                {/* Full-Page Dashboard Template Preview */}
+                <Route
+                    path="/dashboard/templates/:templateId/preview"
+                    element={
+                        <RequireAuth>
+                            <DashboardTemplatePreview />
+                        </RequireAuth>
+                    }
+                />
+
+                {/* Template Editor */}
+                <Route
+                    path="/editor"
+                    element={<Navigate to="/" replace />}
+                />
+                <Route
+                    path="/editor/:storeId"
+                    element={
+                        <RequireAuth>
+                            <TemplateEditor />
+                        </RequireAuth>
+                    }
+                />
+
+                {/* Business Dashboard mounted at /dashboard/* and root /* */}
+                <Route
+                    path="/dashboard"
+                    element={
+                        <RequireAuth>
+                            <DashboardLayout />
+                        </RequireAuth>
+                    }
+                >
+                    {renderBusinessRoutes({
+                        portalsEnabled: true,
+                        fallbackTo: "/dashboard",
+                    })}
+                </Route>
+
+                <Route
+                    path="/"
+                    element={
+                        <RequireAuth>
+                            <DashboardLayout />
+                        </RequireAuth>
+                    }
+                >
+                    {renderBusinessRoutes({
+                        portalsEnabled: true,
+                        fallbackTo: "/",
+                    })}
+                </Route>
+            </Routes>
+        );
+    }
+
+    // 5. Main Platform Host (tandavv.in / www.tandavv.in, or unified local dev on localhost)
     return (
         <Routes>
-
             {/* Public Landing Page */}
             <Route path="/" element={<LandingPage />} />
 
             {/* Public Marketing & Discovery Pages */}
             <Route path="/templates" element={<Templates />} />
-            <Route path="/templates/:templateId" element={<PublicTemplateDetails />} />
+            <Route
+                path="/templates/:templateId"
+                element={<PublicTemplateDetails />}
+            />
             <Route path="/pricing" element={<Pricing />} />
             <Route path="/about" element={<About />} />
 
@@ -175,7 +505,6 @@ export default function App() {
                 path="/templates/preview/:templateId"
                 element={<DashboardTemplatePreview mode="public" />}
             />
-
             <Route
                 path="/templates/:templateId/preview"
                 element={<DashboardTemplatePreview mode="public" />}
@@ -185,263 +514,83 @@ export default function App() {
             <Route path="/login" element={<Login />} />
             <Route path="/signup" element={<Signup />} />
             <Route path="/forgot-password" element={<ForgotPassword />} />
+            <Route path="/auth/google/callback" element={<GoogleCallback />} />
 
-            {/* Google OAuth Callback */}
-            <Route
-                path="/auth/google/callback"
-                element={<GoogleCallback />}
-            />
+            {portalsEnabled ? (
+                <>
+                    {/* Redirect portal paths cleanly to dedicated subdomains */}
+                    <Route
+                        path="/dashboard/notifications"
+                        element={
+                            <ExternalRedirect to={buildPortalUrl("inbox", "/")} />
+                        }
+                    />
+                    <Route
+                        path="/admin/notifications"
+                        element={
+                            <ExternalRedirect to={buildPortalUrl("inbox", "/")} />
+                        }
+                    />
+                    <Route
+                        path="/dashboard/*"
+                        element={<PortalPathRedirect portal="dashboard" />}
+                    />
+                    <Route
+                        path="/admin/*"
+                        element={<PortalPathRedirect portal="admin" />}
+                    />
+                </>
+            ) : (
+                <>
+                    {/* Localhost Unified Admin & Dashboard Routes */}
+                    <Route
+                        path="/admin"
+                        element={
+                            <RequireAuth allowedRoles={["superadmin", "subadmin"]}>
+                                <SuperAdminLayout />
+                            </RequireAuth>
+                        }
+                    >
+                        {renderAdminRoutes({ portalsEnabled: false })}
+                    </Route>
 
-            {/* Super Admin / Sub Admin Routes */}
-            <Route
-                path="/admin"
-                element={
-                    <RequireAuth allowedRoles={["superadmin", "subadmin"]}>
-                        <SuperAdminLayout />
-                    </RequireAuth>
-                }
-            >
-                <Route index element={<Navigate to="dashboard" replace />} />
+                    <Route
+                        path="/dashboard/templates/:templateId/preview"
+                        element={
+                            <RequireAuth>
+                                <DashboardTemplatePreview />
+                            </RequireAuth>
+                        }
+                    />
 
-                <Route path="dashboard" element={<Dashboard />} />
+                    <Route
+                        path="/dashboard"
+                        element={
+                            <RequireAuth>
+                                <DashboardLayout />
+                            </RequireAuth>
+                        }
+                    >
+                        {renderBusinessRoutes({
+                            portalsEnabled: false,
+                            fallbackTo: "/dashboard",
+                        })}
+                    </Route>
 
-                <Route
-                    path="sub-admins"
-                    element={
-                        <RequireAdminPermission superAdminOnly>
-                            <SubAdminList />
-                        </RequireAdminPermission>
-                    }
-                />
-
-                <Route
-                    path="sub-admins/create"
-                    element={
-                        <RequireAdminPermission superAdminOnly>
-                            <SubAdminForm />
-                        </RequireAdminPermission>
-                    }
-                />
-
-                <Route
-                    path="sub-admins/view/:subAdminId"
-                    element={
-                        <RequireAdminPermission superAdminOnly>
-                            <SubAdminDetails />
-                        </RequireAdminPermission>
-                    }
-                />
-
-                <Route
-                    path="sub-admins/edit/:subAdminId"
-                    element={
-                        <RequireAdminPermission superAdminOnly>
-                            <SubAdminForm />
-                        </RequireAdminPermission>
-                    }
-                />
-
-                <Route
-                    path="permissions"
-                    element={
-                        <RequireAdminPermission superAdminOnly>
-                            <Permissions />
-                        </RequireAdminPermission>
-                    }
-                />
-
-                <Route
-                    path="users"
-                    element={
-                        <RequireAdminPermission permission="View Users">
-                            <Users />
-                        </RequireAdminPermission>
-                    }
-                />
-
-                <Route
-                    path="stores"
-                    element={
-                        <RequireAdminPermission permission="View Stores">
-                            <Stores />
-                        </RequireAdminPermission>
-                    }
-                />
-
-                <Route
-                    path="domains"
-                    element={
-                        <RequireAdminPermission superAdminOnly>
-                            <DomainManagement />
-                        </RequireAdminPermission>
-                    }
-                />
-
-                <Route
-                    path="templates"
-                    element={
-                        <RequireAdminPermission permission="View Templates">
-                            <AdminTemplates />
-                        </RequireAdminPermission>
-                    }
-                />
-
-                <Route
-                    path="products"
-                    element={
-                        <RequireAdminPermission permission="View Products">
-                            <AdminProducts />
-                        </RequireAdminPermission>
-                    }
-                />
-
-                <Route
-                    path="subscriptions"
-                    element={
-                        <RequireAdminPermission permission="View Subscriptions">
-                            <AdminSubscriptions />
-                        </RequireAdminPermission>
-                    }
-                />
-
-                <Route
-                    path="payments"
-                    element={
-                        <RequireAdminPermission permission="View Payments">
-                            <AdminPayments />
-                        </RequireAdminPermission>
-                    }
-                />
-
-                <Route
-                    path="notifications"
-                    element={<AdminNotifications />}
-                />
-
-            </Route>
-
-            {/* Full-Page Dashboard Template Preview (Read-Only) */}
-            <Route
-                path="/dashboard/templates/:templateId/preview"
-                element={
-                    <RequireAuth>
-                        <DashboardTemplatePreview />
-                    </RequireAuth>
-                }
-            />
-
-            {/* Protected Business Dashboard */}
-            <Route
-                path="/dashboard"
-                element={
-                    <RequireAuth>
-                        <DashboardLayout />
-                    </RequireAuth>
-                }
-            >
-                <Route index element={<Overview />} />
-
-                {/* Website */}
-                <Route path="website" element={<WebsiteOverview />} />
-                <Route path="website/pages" element={<Pages />} />
-                <Route path="website/domain" element={<Domain />} />
-                <Route
-                    path="website/domain/settings"
-                    element={<DomainSettings />}
-                />
-                <Route
-                    path="website/manage-pages"
-                    element={<ManagePages />}
-                />
-
-                {/* Products */}
-                <Route path="products" element={<Products />} />
-                <Route path="products/new" element={<AddProduct />} />
-                <Route path="products/:id/edit" element={<EditProduct />} />
-
-                {/* Orders */}
-                <Route path="orders" element={<Orders />} />
-                <Route path="orders/:id" element={<OrderDetails />} />
-
-                {/* Customers */}
-                <Route path="customers" element={<Customers />} />
-                <Route
-                    path="customers/:id"
-                    element={<CustomerDetails />}
-                />
-
-                {/* Marketing */}
-                <Route path="marketing" element={<Marketing />} />
-                <Route path="marketing/coupons" element={<Coupons />} />
-                <Route
-                    path="marketing/campaigns"
-                    element={<Campaigns />}
-                />
-
-                {/* Team Management */}
-                <Route path="team" element={<TeamManagement />} />
-                <Route path="team/invite" element={<InviteMember />} />
-                <Route path="team/:id/edit" element={<EditMember />} />
-
-                {/* Analytics */}
-                <Route path="analytics" element={<Analytics />} />
-
-                {/* Billing */}
-                <Route path="billing" element={<Billing />} />
-                <Route path="billing/invoices" element={<InvoiceHistory />} />
-                <Route path="billing/invoices/:invoiceId" element={<InvoiceDetails />} />
-                <Route path="billing/payment-history" element={<PaymentHistory />} />
-
-                {/* Notification Inbox */}
-                <Route path="notifications" element={<BusinessNotificationsInbox />} />
-
-                {/* Settings */}
-                <Route path="settings" element={<Settings />} />
-                <Route
-                    path="settings/general"
-                    element={<GeneralSettings />}
-                />
-                <Route
-                    path="settings/profile"
-                    element={<ProfileSettings />}
-                />
-                <Route
-                    path="settings/security"
-                    element={<SecuritySettings />}
-                />
-
-                {/* Templates Marketplace */}
-                <Route path="templates" element={<TemplateMarketplace />} />
-                <Route path="templates/:templateId" element={<TemplateDetails />} />
-                <Route path="templates/:templateId/checkout" element={<TemplateCheckout />} />
-                <Route path="purchases" element={<PurchaseHistory />} />
-                <Route path="purchases/success/:purchaseId" element={<PurchaseSuccess />} />
-                <Route path="purchases/:purchaseId" element={<PurchaseDetails />} />
-
-                {/* Support */}
-                <Route path="support" element={<Support />} />
-
-                {/* Dashboard Fallback */}
-                <Route
-                    path="*"
-                    element={<Navigate to="/dashboard" replace />}
-                />
-            </Route>
-
-            {/* Template Editor */}
-            <Route
-                path="/editor"
-                element={<Navigate to="/dashboard" replace />}
-            />
-
-            <Route
-                path="/editor/:storeId"
-                element={
-                    <RequireAuth>
-                        <TemplateEditor />
-                    </RequireAuth>
-                }
-            />
+                    <Route
+                        path="/editor"
+                        element={<Navigate to="/dashboard" replace />}
+                    />
+                    <Route
+                        path="/editor/:storeId"
+                        element={
+                            <RequireAuth>
+                                <TemplateEditor />
+                            </RequireAuth>
+                        }
+                    />
+                </>
+            )}
 
             {/* Public Customer Store */}
             <Route path="/s/:slug" element={<PublicStore />} />
@@ -449,7 +598,6 @@ export default function App() {
 
             {/* Not Found */}
             <Route path="*" element={<NotFound />} />
-
         </Routes>
     );
 }

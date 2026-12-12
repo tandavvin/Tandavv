@@ -1,9 +1,10 @@
 // components/RequireAuth.jsx
 
-
 import { useEffect, useState } from "react";
 import { Navigate, useLocation } from "react-router-dom";
-import { apiFetch } from "../utils/api";
+import { apiFetch, saveSession } from "../utils/api";
+import { buildPortalUrl, getHostType } from "../utils/portalHost";
+import ExternalRedirect from "./ExternalRedirect";
 
 function RequireAuth({ children, allowedRoles }) {
     const location = useLocation();
@@ -14,7 +15,6 @@ function RequireAuth({ children, allowedRoles }) {
     useEffect(() => {
         let isActive = true;
 
-        // Immediately update authentication state on logout
         const handleLogout = () => {
             if (isActive) {
                 setUser(null);
@@ -29,9 +29,12 @@ function RequireAuth({ children, allowedRoles }) {
                 const data = await apiFetch("/auth/me");
 
                 if (isActive) {
+                    if (data?.user) {
+                        saveSession(data.user);
+                    }
                     setUser(data.user || null);
                 }
-            } catch (error) {
+            } catch {
                 if (isActive) {
                     setUser(null);
                 }
@@ -52,8 +55,8 @@ function RequireAuth({ children, allowedRoles }) {
 
     if (checking) {
         return (
-            <div className="min-h-screen flex items-center justify-center">
-                <p className="text-gray-500 text-sm">
+            <div className="flex min-h-screen items-center justify-center">
+                <p className="text-sm text-gray-500">
                     Checking authentication...
                 </p>
             </div>
@@ -74,6 +77,10 @@ function RequireAuth({ children, allowedRoles }) {
         allowedRoles &&
         !allowedRoles.includes(user.role || "user")
     ) {
+        const hostType = getHostType();
+        if (hostType === "admin") {
+            return <ExternalRedirect to={buildPortalUrl("dashboard", "/")} />;
+        }
         return <Navigate to="/dashboard" replace />;
     }
 

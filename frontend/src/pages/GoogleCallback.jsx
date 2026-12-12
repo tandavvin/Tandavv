@@ -5,6 +5,7 @@ import {
     consumePostLoginRedirect,
     getPostLoginDestination,
 } from "../utils/authRedirect";
+import { navigateToDestination } from "../utils/portalHost";
 
 function GoogleCallback() {
     const [searchParams] = useSearchParams();
@@ -35,7 +36,7 @@ function GoogleCallback() {
                     requestedPath
                 );
 
-                navigate(destination, { replace: true });
+                navigateToDestination(navigate, destination, { replace: true });
 
             } catch (err) {
                 setError(err.message || "Google login failed.");

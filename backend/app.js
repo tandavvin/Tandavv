@@ -92,6 +92,9 @@ const configuredOrigins = (process.env.CLIENT_URL || "")
 const allowedOrigins = new Set([
     "https://tandavv.in",
     "https://www.tandavv.in",
+    "https://dashboard.tandavv.in",
+    "https://admin.tandavv.in",
+    "https://inbox.tandavv.in",
     ...configuredOrigins,
 ]);
 
@@ -122,6 +125,15 @@ app.use(
                 }
 
                 const hostname = normalizeDomain(parsedOrigin.hostname);
+
+                if (
+                    process.env.NODE_ENV !== "production" &&
+                    (hostname === "localhost" ||
+                        hostname === "127.0.0.1" ||
+                        hostname.endsWith(".localhost"))
+                ) {
+                    return callback(null, true);
+                }
 
                 // Allow valid single-level TANDAVV wildcard subdomains.
                 // Store existence and subscription eligibility are checked
