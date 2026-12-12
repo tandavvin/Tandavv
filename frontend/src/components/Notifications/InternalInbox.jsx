@@ -330,18 +330,18 @@ export default function InternalInbox({
                 }
                 await apiFetch("/admin/notifications/send", {
                     method: "POST",
-                    body: JSON.stringify({
+                    body: {
                         targetUserId: composeForm.recipientId,
                         storeId: composeForm.storeId || undefined,
                         type: composeForm.type,
                         title: composeForm.subject.trim(),
                         message: composeForm.message.trim(),
-                    }),
+                    },
                 });
             } else {
                 await apiFetch("/notifications/send", {
                     method: "POST",
-                    body: JSON.stringify({
+                    body: {
                         recipientId: composeForm.recipientId || undefined,
                         recipientIdentifier: composeForm.recipientId
                             ? undefined
@@ -350,7 +350,7 @@ export default function InternalInbox({
                         subject: composeForm.subject.trim(),
                         message: composeForm.message.trim(),
                         replyToNotificationId: composeForm.replyToNotificationId || undefined,
-                    }),
+                    },
                 });
             }
 
