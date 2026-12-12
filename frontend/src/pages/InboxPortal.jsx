@@ -129,6 +129,7 @@ export default function InboxPortal() {
                     currentUser={currentUser}
                     canManageAdminNotices={canManageNotifications}
                     hideRibbonDashboardLink
+                    hideHeader
                     fullViewport
                 />
             </main>

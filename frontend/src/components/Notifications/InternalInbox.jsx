@@ -5,9 +5,9 @@ import { Link } from "react-router-dom";
 import {
     AlertCircle,
     ArrowLeft,
-    Bell,
     Check,
     CheckCheck,
+    CheckCircle2,
     ChevronLeft,
     ChevronRight,
     Globe,
@@ -15,14 +15,12 @@ import {
     Loader2,
     Mail,
     MailOpen,
-    Paperclip,
     PenSquare,
     RefreshCw,
     Reply,
     Search,
     Send,
     ShieldCheck,
-    Sparkles,
     X,
 } from "lucide-react";
 
@@ -166,6 +164,7 @@ export default function InternalInbox({
     currentUser: propUser = null,
     canManageAdminNotices = false,
     hideRibbonDashboardLink = false,
+    hideHeader = false,
     fullViewport = false,
 }) {
     const currentUser = propUser || getStoredUser();
@@ -622,47 +621,82 @@ export default function InternalInbox({
                 : "min-h-[700px] rounded-2xl border border-gray-200 shadow-sm"
                 }`}
         >
-            {/* TOP HEADER */}
-            <header className="flex flex-wrap items-center justify-between gap-4 border-b border-gray-200 bg-white px-4 py-4 sm:px-6">
-                <div className="flex min-w-0 items-center gap-3">
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-orange-100 text-[#EA580C]">
-                        <Mail size={21} />
-                    </div>
-                    <div className="min-w-0">
-                        <h1 className="text-lg font-bold tracking-tight text-gray-950">
-                            TANDAVV Mail
-                        </h1>
-                        <p className="text-xs text-gray-500">
-                            Your internal communication workspace
-                        </p>
-                    </div>
-                </div>
+            {/* INBOX TOOLBAR */}
+            {!hideHeader && (
+                <header className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 bg-white px-4 py-4 sm:px-6">
+                    <div className="flex min-w-0 items-center gap-3">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-100 text-[#EA580C]">
+                            <Mail size={19} />
+                        </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                    {!hideRibbonDashboardLink &&
-                        (portalsEnabled ? (
-                            <a
-                                href={dashboardExternalUrl}
-                                className="inline-flex items-center gap-2 rounded-xl border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-600 transition hover:bg-gray-50"
-                            >
-                                <ArrowLeft size={14} />
-                                Dashboard
-                            </a>
-                        ) : (
-                            <Link
-                                to={dashboardHomePath}
-                                className="inline-flex items-center gap-2 rounded-xl border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-600 transition hover:bg-gray-50"
-                            >
-                                <ArrowLeft size={14} />
-                                Dashboard
-                            </Link>
-                        ))}
+                        <div className="min-w-0">
+                            <h1 className="text-base font-bold tracking-tight text-gray-950">
+                                TANDAVV Mail
+                            </h1>
+                            <p className="text-[11px] text-gray-500">
+                                Internal communication workspace
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                        {!hideRibbonDashboardLink &&
+                            (portalsEnabled ? (
+                                <a
+                                    href={dashboardExternalUrl}
+                                    className="inline-flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-600 transition hover:bg-gray-50"
+                                >
+                                    <ArrowLeft size={14} />
+                                    Dashboard
+                                </a>
+                            ) : (
+                                <Link
+                                    to={dashboardHomePath}
+                                    className="inline-flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-600 transition hover:bg-gray-50"
+                                >
+                                    <ArrowLeft size={14} />
+                                    Dashboard
+                                </Link>
+                            ))}
+
+                        <button
+                            type="button"
+                            onClick={triggerReload}
+                            disabled={loading}
+                            className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-600 transition hover:bg-gray-50 disabled:opacity-60"
+                        >
+                            <RefreshCw
+                                size={14}
+                                className={loading ? "animate-spin text-[#EA580C]" : ""}
+                            />
+                            Refresh
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={() => openComposeModal(null)}
+                            className="inline-flex items-center gap-2 rounded-lg bg-[#EA580C] px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-orange-700"
+                        >
+                            <PenSquare size={15} />
+                            Compose
+                        </button>
+                    </div>
+                </header>
+            )}
+
+            {/* COMPACT TOOLBAR WHEN PORTAL HEADER IS VISIBLE */}
+            {hideHeader && (
+                <div className="flex flex-wrap items-center justify-end gap-2 border-b border-gray-200 bg-white px-3 py-3 sm:px-5">
+                    <span className="mr-auto hidden items-center gap-2 text-[11px] font-medium text-gray-500 sm:inline-flex">
+                        <ShieldCheck size={14} className="text-[#EA580C]" />
+                        Internal workspace
+                    </span>
 
                     <button
                         type="button"
                         onClick={triggerReload}
                         disabled={loading}
-                        className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-600 transition hover:bg-gray-50 disabled:opacity-60"
+                        className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-600 transition hover:bg-gray-50 disabled:opacity-60"
                     >
                         <RefreshCw
                             size={14}
@@ -674,13 +708,13 @@ export default function InternalInbox({
                     <button
                         type="button"
                         onClick={() => openComposeModal(null)}
-                        className="inline-flex items-center gap-2 rounded-xl bg-[#EA580C] px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-orange-700"
+                        className="inline-flex items-center gap-2 rounded-lg bg-[#EA580C] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-orange-700"
                     >
-                        <PenSquare size={15} />
-                        Compose message
+                        <PenSquare size={14} />
+                        Compose
                     </button>
                 </div>
-            </header>
+            )}
 
             {/* STATUS MESSAGES */}
             {actionMessage && (
@@ -708,18 +742,19 @@ export default function InternalInbox({
 
             {/* MAIN WORKSPACE */}
             <div
-                className={`flex flex-1 overflow-hidden ${fullViewport
+                className={`flex flex-1 flex-col overflow-hidden lg:flex-row ${fullViewport
                     ? "min-h-[calc(100vh-120px)] lg:h-[calc(100vh-120px)]"
                     : "min-h-[640px] lg:h-[calc(100vh-175px)]"
                     }`}
             >
                 {/* LEFT SIDEBAR */}
                 <aside
-                    className={`w-full shrink-0 flex-col border-r border-gray-200 bg-white p-4 lg:flex lg:w-[230px] ${mobileShowReading ? "hidden" : "flex"
-                        }`}
+                    className={`w-full shrink-0 flex-col border-b border-gray-200 bg-white p-3 sm:p-4 lg:flex lg:w-[220px] lg:border-b-0 lg:border-r xl:w-[240px] ${
+                        mobileShowReading ? "hidden" : "flex"
+                    }`}
                 >
                     {/* USER PROFILE */}
-                    <div className="mb-7 rounded-2xl border border-gray-100 bg-gray-50 p-3">
+                    <div className="mb-4 hidden rounded-2xl border border-gray-100 bg-gray-50 p-3 lg:mb-7 lg:block">
                         <div className="flex items-center gap-3">
                             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EA580C] text-sm font-bold text-white">
                                 {getInitials(currentUser, "TD")}
@@ -752,7 +787,7 @@ export default function InternalInbox({
                         </span>
                     </div>
 
-                    <nav className="space-y-1">
+                    <nav className="mb-0 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:mb-4 lg:grid-cols-1 lg:gap-1">
                         {folderItems.map((folder) => {
                             const Icon = folder.icon;
                             const active = activeFolder === folder.id;
@@ -762,27 +797,26 @@ export default function InternalInbox({
                                     key={folder.id}
                                     type="button"
                                     onClick={() => handleFolderChange(folder.id)}
-                                    className={`flex w-full items-center justify-between rounded-xl px-3 py-3 text-left transition ${active
-                                        ? "bg-orange-50 text-[#EA580C]"
-                                        : "text-gray-600 hover:bg-gray-50 hover:text-gray-950"
-                                        }`}
+                                    className={`flex min-w-0 items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left transition ${
+                                        active
+                                            ? "bg-orange-50 text-[#EA580C] ring-1 ring-orange-100"
+                                            : "text-gray-600 hover:bg-gray-50 hover:text-gray-950"
+                                    }`}
                                 >
-                                    <span className="flex items-center gap-3">
-                                        <Icon size={17} />
-                                        <span
-                                            className={`text-xs ${active ? "font-bold" : "font-medium"
-                                                }`}
-                                        >
+                                    <span className="flex min-w-0 items-center gap-2.5">
+                                        <Icon size={16} className="shrink-0" />
+                                        <span className="truncate text-xs font-semibold">
                                             {folder.label}
                                         </span>
                                     </span>
 
                                     {folder.count > 0 && (
                                         <span
-                                            className={`min-w-6 rounded-full px-2 py-1 text-center text-[10px] font-bold ${folder.highlightUnread
-                                                ? "bg-[#EA580C] text-white"
-                                                : "bg-gray-100 text-gray-500"
-                                                }`}
+                                            className={`shrink-0 rounded-full px-2 py-1 text-center text-[10px] font-bold ${
+                                                folder.highlightUnread
+                                                    ? "bg-[#EA580C] text-white"
+                                                    : "bg-gray-100 text-gray-500"
+                                            }`}
                                         >
                                             {folder.count}
                                         </span>
@@ -793,7 +827,7 @@ export default function InternalInbox({
                     </nav>
 
                     {/* MAILBOX SECURITY INFO */}
-                    <div className="mt-auto rounded-2xl border border-orange-100 bg-orange-50/70 p-3.5">
+                    <div className="mt-auto hidden rounded-2xl border border-orange-100 bg-orange-50/70 p-3.5 lg:block">
                         <div className="flex items-center gap-2 text-xs font-bold text-gray-800">
                             <ShieldCheck size={15} className="text-[#EA580C]" />
                             Private workspace
@@ -805,6 +839,8 @@ export default function InternalInbox({
                         </p>
                     </div>
                 </aside>
+
+                <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
 
                 {/* MIDDLE MESSAGE LIST */}
                 <section
@@ -1414,6 +1450,7 @@ export default function InternalInbox({
                         </div>
                     )}
                 </main>
+                </div>
             </div>
 
             {/* COMPOSE MESSAGE MODAL */}
