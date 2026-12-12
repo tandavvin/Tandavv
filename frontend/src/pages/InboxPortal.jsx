@@ -36,7 +36,7 @@ export default function InboxPortal() {
         try {
             await apiFetch("/auth/logout", { method: "POST" });
         } catch {
-            // Clear local session regardless
+            
         } finally {
             clearSession();
             navigate("/login", { replace: true });
@@ -86,16 +86,7 @@ export default function InboxPortal() {
                                 <span className="text-[15px] font-bold tracking-tight text-[#171717] sm:text-base">
                                     TANDAVV Inbox
                                 </span>
-
-                                <span className="hidden items-center gap-1 rounded-full border border-orange-100 bg-orange-50 px-2 py-0.5 text-[10px] font-bold tracking-wide text-[#EA580C] xl:inline-flex">
-                                    <ShieldCheck size={11} />
-                                    INTERNAL
-                                </span>
                             </div>
-
-                            <p className="mt-0.5 hidden max-w-[220px] truncate text-[11px] font-medium text-gray-500 sm:block">
-                                {currentUser?.email || "TANDAVV System Account"}
-                            </p>
                         </div>
                     </div>
 

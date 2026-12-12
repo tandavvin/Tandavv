@@ -1462,7 +1462,7 @@ export default function InternalInbox({
                     )}
 
                     <div
-                        className={`fixed z-50 flex flex-col overflow-hidden border border-gray-300 bg-white shadow-[0_8px_30px_rgba(0,0,0,0.28)] sm:rounded-t-lg ${composeMaximized && !composeMinimized
+                        className={`fixed z-50 flex flex-col overflow-hidden border border-orange-200 bg-white shadow-[0_8px_30px_rgba(234,88,12,0.25)] sm:rounded-t-lg ${composeMaximized && !composeMinimized
                             ? "inset-0 sm:inset-x-[8%] sm:bottom-[6%] sm:top-[6%] sm:rounded-lg"
                             : composeMinimized
                                 ? "bottom-0 right-0 w-full sm:right-6 sm:w-[300px]"
@@ -1471,7 +1471,7 @@ export default function InternalInbox({
                     >
                         {/* TITLE BAR */}
                         <div
-                            className="flex shrink-0 cursor-pointer items-center justify-between bg-[#404040] px-3 py-2 text-white"
+                            className="flex shrink-0 cursor-pointer items-center justify-between bg-[#EA580C] px-3 py-2 text-white"
                             onClick={() => composeMinimized && setComposeMinimized(false)}
                         >
                             <h2 className="min-w-0 truncate text-sm font-medium">
@@ -1533,7 +1533,7 @@ export default function InternalInbox({
                             className={`min-h-0 flex-1 flex-col ${composeMinimized ? "hidden" : "flex"}`}
                         >
                             {/* TO */}
-                            <div className="relative border-b border-gray-200">
+                            <div className="relative border-b border-orange-100">
                                 <div className="flex items-center gap-2 px-4 py-1.5">
                                     <span className="w-14 shrink-0 text-sm text-gray-500">
                                         To
@@ -1541,7 +1541,7 @@ export default function InternalInbox({
 
                                     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
                                         {selectedRecipient ? (
-                                            <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-gray-300 bg-white py-0.5 pl-0.5 pr-2 text-xs text-gray-800">
+                                            <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-orange-200 bg-orange-50 py-0.5 pl-0.5 pr-2 text-xs text-gray-800">
                                                 <span
                                                     className={`flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-semibold ${getAvatarTone(
                                                         selectedRecipient.email ||
@@ -1559,7 +1559,7 @@ export default function InternalInbox({
                                                     <button
                                                         type="button"
                                                         onClick={clearRecipient}
-                                                        className="rounded-full p-0.5 text-gray-500 hover:bg-gray-200"
+                                                        className="rounded-full p-0.5 text-orange-600 hover:bg-orange-100"
                                                         aria-label="Remove recipient"
                                                     >
                                                         <X size={12} />
@@ -1591,8 +1591,8 @@ export default function InternalInbox({
 
                                 {/* SUGGESTIONS */}
                                 {recipientFocused && !selectedRecipient && (
-                                    <div className="absolute inset-x-3 top-full z-20 mt-0.5 overflow-hidden rounded-lg border border-gray-200 bg-white shadow-xl">
-                                        <div className="flex flex-wrap gap-1 border-b border-gray-100 px-2 py-1.5">
+                                    <div className="absolute inset-x-3 top-full z-20 mt-0.5 overflow-hidden rounded-lg border border-orange-200 bg-white shadow-xl">
+                                        <div className="flex flex-wrap gap-1 border-b border-orange-100 bg-orange-50/50 px-2 py-1.5">
                                             {[
                                                 { key: "all", label: "All" },
                                                 { key: "superadmin", label: "Super Admin" },
@@ -1608,7 +1608,7 @@ export default function InternalInbox({
                                                     }}
                                                     className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${recipientRoleFilter === tab.key
                                                         ? "bg-[#EA580C] text-white"
-                                                        : "text-gray-600 hover:bg-gray-100"
+                                                        : "text-gray-600 hover:bg-orange-100"
                                                         }`}
                                                 >
                                                     {tab.label}
@@ -1636,7 +1636,7 @@ export default function InternalInbox({
                                                             handleSelectRecipient(u);
                                                             setRecipientFocused(false);
                                                         }}
-                                                        className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left transition hover:bg-gray-100"
+                                                        className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left transition hover:bg-orange-50"
                                                     >
                                                         <div className="flex min-w-0 items-center gap-2.5">
                                                             <div
@@ -1670,7 +1670,7 @@ export default function InternalInbox({
                             {mode === "admin" &&
                                 canManageAdminNotices &&
                                 !composeForm.replyToNotificationId && (
-                                    <div className="flex items-center gap-2 border-b border-gray-200 px-4 py-1.5">
+                                    <div className="flex items-center gap-2 border-b border-orange-100 px-4 py-1.5">
                                         <span className="w-14 shrink-0 text-sm text-gray-500">
                                             Type
                                         </span>
@@ -1697,7 +1697,7 @@ export default function InternalInbox({
                                 )}
 
                             {/* SUBJECT */}
-                            <div className="border-b border-gray-200 px-4 py-1.5">
+                            <div className="border-b border-orange-100 px-4 py-1.5">
                                 <input
                                     type="text"
                                     required
@@ -1737,7 +1737,7 @@ export default function InternalInbox({
                             )}
 
                             {/* BOTTOM BAR */}
-                            <div className="flex shrink-0 items-center justify-between gap-3 px-3 py-2.5">
+                            <div className="flex shrink-0 items-center justify-between gap-3 border-t border-orange-100 bg-orange-50/40 px-3 py-2.5">
                                 <div className="flex items-center gap-3">
                                     <button
                                         type="submit"
@@ -1765,7 +1765,7 @@ export default function InternalInbox({
                                     <button
                                         type="button"
                                         onClick={closeCompose}
-                                        className="rounded-full p-2 text-gray-600 transition hover:bg-gray-100"
+                                        className="rounded-full p-2 text-gray-500 transition hover:bg-orange-50 hover:text-[#EA580C]"
                                         title="Discard draft"
                                         aria-label="Discard draft"
                                     >
