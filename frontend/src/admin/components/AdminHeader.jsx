@@ -1,6 +1,6 @@
 // /src/admin/components/AdminHeader.jsx
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import {
@@ -12,6 +12,12 @@ import {
     LogOut,
     ShieldCheck,
     PanelLeft,
+    Check,
+    CheckCheck,
+    X,
+    Globe,
+    Mail,
+    Loader2,
 } from "lucide-react";
 
 import {
@@ -20,47 +26,130 @@ import {
     getStoredUser,
 } from "../../utils/api";
 
+const formatShortDate = (value) => {
+    if (!value) return "";
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toLocaleString("en-IN", {
+        day: "2-digit",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+    });
+};
+
 const AdminHeader = ({ onToggleSidebar, currentUser: propUser }) => {
     const navigate = useNavigate();
 
     const [showProfile, setShowProfile] = useState(false);
+    const [showNotifications, setShowNotifications] = useState(false);
     const [loggingOut, setLoggingOut] = useState(false);
     const [logoutError, setLogoutError] = useState("");
     const [unreadCount, setUnreadCount] = useState(0);
+    const [notifications, setNotifications] = useState([]);
+    const [loadingNotifications, setLoadingNotifications] = useState(false);
+    const [markingAll, setMarkingAll] = useState(false);
+
+    const notifRef = useRef(null);
+    const profileRef = useRef(null);
 
     // Get logged-in user
     const currentUser = propUser || getStoredUser();
 
     const isSuperAdmin = currentUser?.role === "superadmin";
-    const permissions = Array.isArray(currentUser?.permissions)
-        ? currentUser.permissions
-        : [];
-    const canViewNotifications =
-        isSuperAdmin || permissions.includes("View Notifications");
+
+    const loadHeaderNotifications = ({ withSpinner = false } = {}) => {
+        if (withSpinner) {
+            setLoadingNotifications(true);
+        }
+
+        apiFetch("/notifications?box=inbox&limit=8")
+            .then((res) => {
+                setUnreadCount(Number(res?.unreadCount || 0));
+                setNotifications(Array.isArray(res?.data) ? res.data : []);
+            })
+            .catch(() => {
+                // Header indicator ignores transient polling failures
+            })
+            .finally(() => {
+                if (withSpinner) {
+                    setLoadingNotifications(false);
+                }
+            });
+    };
 
     useEffect(() => {
-        if (!canViewNotifications) return undefined;
-
         let active = true;
-        const loadUnread = () => {
-            apiFetch("/admin/notifications?box=inbox&limit=1")
+        const pollNotifications = () => {
+            apiFetch("/notifications?box=inbox&limit=8")
                 .then((res) => {
-                    if (active) {
-                        setUnreadCount(Number(res?.unreadCount || 0));
-                    }
+                    if (!active) return;
+                    setUnreadCount(Number(res?.unreadCount || 0));
+                    setNotifications(Array.isArray(res?.data) ? res.data : []);
                 })
                 .catch(() => {
                     // Header indicator ignores transient polling failures
                 });
         };
 
-        loadUnread();
-        const timer = setInterval(loadUnread, 30000);
+        pollNotifications();
+        const timer = setInterval(pollNotifications, 25000);
         return () => {
             active = false;
             clearInterval(timer);
         };
-    }, [canViewNotifications]);
+    }, []);
+
+    useEffect(() => {
+        const handleOutside = (e) => {
+            if (notifRef.current && !notifRef.current.contains(e.target)) {
+                setShowNotifications(false);
+            }
+            if (profileRef.current && !profileRef.current.contains(e.target)) {
+                setShowProfile(false);
+            }
+        };
+
+        document.addEventListener("mousedown", handleOutside);
+        return () => document.removeEventListener("mousedown", handleOutside);
+    }, []);
+
+    const handleMarkRead = async (notificationId) => {
+        try {
+            await apiFetch(`/notifications/${notificationId}/read`, {
+                method: "PATCH",
+            });
+            setNotifications((prev) =>
+                prev.map((item) =>
+                    item._id === notificationId
+                        ? { ...item, readAt: new Date().toISOString() }
+                        : item
+                )
+            );
+            setUnreadCount((prev) => Math.max(0, prev - 1));
+        } catch {
+            // Keep UI stable if mark-read fails
+        }
+    };
+
+    const handleMarkAllRead = async () => {
+        if (markingAll || unreadCount === 0) return;
+        try {
+            setMarkingAll(true);
+            await apiFetch("/notifications/read-all", {
+                method: "PATCH",
+            });
+            const nowIso = new Date().toISOString();
+            setNotifications((prev) =>
+                prev.map((item) => ({ ...item, readAt: item.readAt || nowIso }))
+            );
+            setUnreadCount(0);
+        } catch {
+            // Keep UI stable if mark-all fails
+        } finally {
+            setMarkingAll(false);
+        }
+    };
 
     const fullName = currentUser?.name || currentUser?.username || "Admin";
 
@@ -138,14 +227,21 @@ const AdminHeader = ({ onToggleSidebar, currentUser: propUser }) => {
             {/* Right Section */}
             <div className="flex items-center gap-2 sm:gap-5 shrink-0">
 
-                {/* Notifications */}
-                {canViewNotifications && (
+                {/* Notifications Bell & Dropdown */}
+                <div className="relative" ref={notifRef}>
                     <button
                         type="button"
-                        onClick={() => navigate("/admin/notifications")}
+                        onClick={() => {
+                            const nextOpen = !showNotifications;
+                            setShowNotifications(nextOpen);
+                            setShowProfile(false);
+                            if (nextOpen) {
+                                loadHeaderNotifications({ withSpinner: true });
+                            }
+                        }}
                         className="relative p-2.5 rounded-xl text-gray-500 hover:bg-gray-100 transition"
                         aria-label="Notifications"
-                        title="Notification Center"
+                        title="Notifications & TANDAVV Inbox"
                     >
                         <Bell size={21} />
 
@@ -155,16 +251,157 @@ const AdminHeader = ({ onToggleSidebar, currentUser: propUser }) => {
                             </span>
                         )}
                     </button>
-                )}
+
+                    {showNotifications && (
+                        <div className="absolute right-0 top-14 z-50 w-[340px] overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xl sm:w-[400px]">
+                            <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3.5">
+                                <div>
+                                    <h3 className="text-sm font-bold text-gray-900">
+                                        Notifications & Domain Alerts
+                                    </h3>
+                                    <p className="text-xs text-gray-500">
+                                        {unreadCount} unread item{unreadCount === 1 ? "" : "s"}
+                                    </p>
+                                </div>
+
+                                <div className="flex items-center gap-1.5">
+                                    {unreadCount > 0 && (
+                                        <button
+                                            type="button"
+                                            onClick={handleMarkAllRead}
+                                            disabled={markingAll}
+                                            title="Mark all as read"
+                                            className="rounded-lg p-1.5 text-gray-500 hover:bg-orange-50 hover:text-orange-600 disabled:opacity-50"
+                                        >
+                                            <CheckCheck size={17} />
+                                        </button>
+                                    )}
+
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowNotifications(false)}
+                                        className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100"
+                                        aria-label="Close notifications"
+                                    >
+                                        <X size={17} />
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div className="max-h-[380px] overflow-y-auto divide-y divide-gray-100">
+                                {loadingNotifications ? (
+                                    <div className="flex items-center justify-center gap-2 py-10 text-xs text-gray-500">
+                                        <Loader2 size={16} className="animate-spin text-orange-600" />
+                                        Loading notifications...
+                                    </div>
+                                ) : notifications.length === 0 ? (
+                                    <div className="px-5 py-10 text-center">
+                                        <Bell size={28} className="mx-auto mb-2 text-gray-300" />
+                                        <p className="text-sm font-medium text-gray-700">
+                                            No notifications yet
+                                        </p>
+                                        <p className="mt-1 text-xs text-gray-400">
+                                            Domain registrations and internal TANDAVV mail will appear here.
+                                        </p>
+                                    </div>
+                                ) : (
+                                    notifications.map((item) => {
+                                        const isDomainAlert =
+                                            item.type === "subdomain_requested" ||
+                                            item.type === "domain_requested";
+                                        const isMail = item.type === "internal_mail";
+
+                                        return (
+                                            <div
+                                                key={item._id}
+                                                className={`px-4 py-3.5 transition hover:bg-gray-50 ${
+                                                    !item.readAt ? "bg-orange-50/40" : ""
+                                                }`}
+                                            >
+                                                <div className="flex items-start gap-3">
+                                                    <div
+                                                        className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
+                                                            isDomainAlert
+                                                                ? "bg-orange-100 text-orange-700"
+                                                                : isMail
+                                                                ? "bg-indigo-50 text-indigo-600"
+                                                                : "bg-gray-100 text-gray-600"
+                                                        }`}
+                                                    >
+                                                        {isDomainAlert ? (
+                                                            <Globe size={15} />
+                                                        ) : isMail ? (
+                                                            <Mail size={15} />
+                                                        ) : (
+                                                            <Bell size={15} />
+                                                        )}
+                                                    </div>
+
+                                                    <div className="min-w-0 flex-1">
+                                                        <div className="flex items-start justify-between gap-2">
+                                                            <p className="text-xs font-semibold text-gray-900">
+                                                                {item.title}
+                                                            </p>
+                                                            {!item.readAt && (
+                                                                <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-orange-600" />
+                                                            )}
+                                                        </div>
+
+                                                        <p className="mt-1 text-xs leading-5 text-gray-600 line-clamp-2">
+                                                            {item.message}
+                                                        </p>
+
+                                                        <div className="mt-1.5 flex items-center justify-between gap-2">
+                                                            <span className="text-[11px] text-gray-400">
+                                                                {formatShortDate(item.createdAt)}
+                                                            </span>
+
+                                                            {!item.readAt && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                        handleMarkRead(item._id)
+                                                                    }
+                                                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-orange-600 hover:underline"
+                                                                >
+                                                                    <Check size={12} />
+                                                                    Mark read
+                                                                </button>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        );
+                                    })
+                                )}
+                            </div>
+
+                            <div className="border-t border-gray-100 bg-gray-50/70 px-4 py-2.5">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setShowNotifications(false);
+                                        navigate("/admin/notifications");
+                                    }}
+                                    className="w-full rounded-lg py-1.5 text-center text-xs font-semibold text-orange-600 hover:bg-orange-50"
+                                >
+                                    Open Notification Inbox & Compose Mail
+                                </button>
+                            </div>
+                        </div>
+                    )}
+                </div>
 
                 <div className="hidden sm:block h-9 w-px bg-gray-200" />
 
                 {/* Profile */}
-                <div className="relative">
+                <div className="relative" ref={profileRef}>
 
                     <button
                         onClick={() => {
                             setShowProfile((prev) => !prev);
+                            setShowNotifications(false);
                             setLogoutError("");
                         }}
                         className="flex items-center gap-2 sm:gap-3 hover:bg-gray-50 p-2 rounded-xl transition"

@@ -15,12 +15,14 @@ const ADMIN_SENT_TYPES = [
     "domain_update",
     "store_suspended",
     "store_reactivated",
+    "internal_mail",
 ];
 
 const CUSTOM_SEND_TYPES = [
     "custom_admin_notification",
     "domain_update",
     "system_alert",
+    "internal_mail",
 ];
 
 /**
@@ -79,7 +81,10 @@ const getAdminNotifications = async (
         Notification.countDocuments(filter),
         Notification.countDocuments({ userId: adminUserId, readAt: null }),
         Notification.countDocuments({ userId: adminUserId }),
-        Notification.countDocuments({ userId: adminUserId, type: "subdomain_requested" }),
+        Notification.countDocuments({
+            userId: adminUserId,
+            type: { $in: ["subdomain_requested", "domain_requested"] },
+        }),
         Notification.countDocuments({
             senderId: { $ne: null },
             type: { $in: CUSTOM_SEND_TYPES },

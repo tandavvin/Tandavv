@@ -25,6 +25,51 @@ const getNotifications = async (req, res) => {
     }
 };
 
+// GET /api/notifications/recipients
+const listInternalRecipients = async (req, res) => {
+    try {
+        const recipients = await notificationService.listInternalRecipients(
+            req.user.id,
+            req.query
+        );
+
+        return res.status(200).json({
+            success: true,
+            data: recipients,
+        });
+    } catch (error) {
+        return handleServiceError(
+            res,
+            error,
+            "List TANDAVV internal recipients error:",
+            "Failed to fetch TANDAVV recipients"
+        );
+    }
+};
+
+// POST /api/notifications/send
+const sendInternalMail = async (req, res) => {
+    try {
+        const created = await notificationService.sendInternalMail(
+            req.user.id,
+            req.body || {}
+        );
+
+        return res.status(201).json({
+            success: true,
+            message: "Internal TANDAVV message sent successfully",
+            data: created,
+        });
+    } catch (error) {
+        return handleServiceError(
+            res,
+            error,
+            "Send internal mail error:",
+            "Failed to send internal message"
+        );
+    }
+};
+
 // GET /api/notifications/unread-count
 const getUnreadCount = async (req, res) => {
     try {
@@ -89,6 +134,8 @@ const markAllAsRead = async (req, res) => {
 
 module.exports = {
     getNotifications,
+    listInternalRecipients,
+    sendInternalMail,
     getUnreadCount,
     markAsRead,
     markAllAsRead,

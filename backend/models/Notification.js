@@ -32,6 +32,8 @@ const notificationSchema = new mongoose.Schema(
                 "store_suspended",
                 "store_reactivated",
                 "subdomain_requested",
+                "domain_requested",
+                "internal_mail",
                 "custom_admin_notification",
                 "system_alert",
                 "domain_update",

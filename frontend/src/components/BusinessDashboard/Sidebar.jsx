@@ -22,6 +22,7 @@ import {
   Store,
   LayoutTemplate,
   Receipt,
+  Inbox,
 } from "lucide-react";
 
 import { apiFetch } from "../../utils/api";
@@ -34,6 +35,11 @@ const groups = [
         label: "Overview",
         to: "/dashboard",
         Icon: LayoutDashboard,
+      },
+      {
+        label: "Notification Inbox",
+        to: "/dashboard/notifications",
+        Icon: Inbox,
       },
       {
         label: "My Website",

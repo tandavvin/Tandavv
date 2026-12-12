@@ -4,6 +4,8 @@ const router = express.Router();
 
 const {
     getNotifications,
+    listInternalRecipients,
+    sendInternalMail,
     getUnreadCount,
     markAsRead,
     markAllAsRead,
@@ -11,10 +13,12 @@ const {
 
 const { verifyToken } = require("../middleware/authMiddleware");
 
-// All notification APIs require authentication
+// All notification & internal mail APIs require TANDAVV authentication
 router.use(verifyToken);
 
 router.get("/unread-count", getUnreadCount);
+router.get("/recipients", listInternalRecipients);
+router.post("/send", sendInternalMail);
 router.get("/", getNotifications);
 
 router.patch("/read-all", markAllAsRead);

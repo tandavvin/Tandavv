@@ -1894,6 +1894,193 @@ async function test(name, fn) {
         }
     });
 
+    await test("18. Universal TANDAVV internal mail inbox across roles and custom domain admin header alerts", async () => {
+        const jwt = require("jsonwebtoken");
+        const prevSecret = process.env.JWT_SECRET;
+        process.env.JWT_SECRET = "phase1-test-secret-phase1-test-secret";
+
+        const superAdmin = await User.create({
+            name: "Inbox Super Admin",
+            email: "inbox-superadmin@tandavv.in",
+            username: "inboxsuperadmin",
+            password: "hashed-password",
+            role: "superadmin",
+            status: "active",
+            permissions: [],
+        });
+
+        const regularSubAdmin = await User.create({
+            name: "Catalog Sub Admin",
+            email: "catalog-subadmin@tandavv.in",
+            username: "catalogsubadmin",
+            password: "hashed-password",
+            role: "subadmin",
+            adminTitle: "Catalog Ops",
+            status: "active",
+            permissions: ["View Users"],
+        });
+
+        const merchantUser = await User.create({
+            name: "Merchant One",
+            email: "merchant1@tandavv-shop.in",
+            username: "merchant1",
+            password: "hashed-password",
+            role: "user",
+            status: "active",
+        });
+
+        const merchantStore = await StoreConfig.create({
+            userId: merchantUser._id,
+            storeName: "Merchant One Store",
+            slug: "merchant-one-store",
+            plan: "business_growth",
+            status: "active",
+        });
+
+        const signFor = (u) =>
+            jwt.sign(
+                { id: String(u._id), role: u.role },
+                process.env.JWT_SECRET,
+                { expiresIn: "1h" }
+            );
+
+        const superToken = signFor(superAdmin);
+        const subToken = signFor(regularSubAdmin);
+        const userToken = signFor(merchantUser);
+
+        const app = require("../app");
+        const server = app.listen(0);
+        const base = `http://127.0.0.1:${server.address().port}/api`;
+
+        try {
+            // 1. Registering a custom domain alerts Super Admin header inbox
+            const customDomainRes = await fetch(`${base}/domains/register`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `token=${userToken}`,
+                },
+                body: JSON.stringify({
+                    storeId: String(merchantStore._id),
+                    domain: "customstore.example.com",
+                    domainType: "custom",
+                }),
+            });
+            assert.equal(customDomainRes.status, 201);
+
+            const superHeaderInbox = await fetch(`${base}/notifications?box=inbox&limit=8`, {
+                headers: { Cookie: `token=${superToken}` },
+            });
+            assert.equal(superHeaderInbox.status, 200);
+            const superHeaderJson = await superHeaderInbox.json();
+            assert.ok(
+                superHeaderJson.data.some(
+                    (n) =>
+                        n.type === "domain_requested" &&
+                        n.metadata?.domain === "customstore.example.com"
+                )
+            );
+            assert.ok(superHeaderJson.unreadCount >= 1);
+
+            // 2. Merchant cannot send internal mail to an unregistered / external email address
+            const externalBlocked = await fetch(`${base}/notifications/send`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `token=${userToken}`,
+                },
+                body: JSON.stringify({
+                    recipientIdentifier: "outsider@external-gmail.com",
+                    subject: "Hello Outside",
+                    message: "This must be rejected",
+                }),
+            });
+            assert.equal(externalBlocked.status, 400);
+
+            // 3. Recipients directory lists internal TANDAVV accounts (excluding self)
+            const recipientsRes = await fetch(`${base}/notifications/recipients`, {
+                headers: { Cookie: `token=${userToken}` },
+            });
+            assert.equal(recipientsRes.status, 200);
+            const recipientsJson = await recipientsRes.json();
+            assert.ok(recipientsJson.data.some((r) => String(r._id) === String(regularSubAdmin._id)));
+            assert.ok(!recipientsJson.data.some((r) => String(r._id) === String(merchantUser._id)));
+
+            // 4. Merchant sends TANDAVV internal mail to Sub-Admin (even without View Notifications perm)
+            const userSendRes = await fetch(`${base}/notifications/send`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `token=${userToken}`,
+                },
+                body: JSON.stringify({
+                    recipientId: String(regularSubAdmin._id),
+                    storeId: String(merchantStore._id),
+                    subject: "Need Domain Verification Help",
+                    message: "Please review our custom domain setup.",
+                }),
+            });
+            assert.equal(userSendRes.status, 201);
+            const sentMail = (await userSendRes.json()).data;
+            assert.equal(sentMail.type, "internal_mail");
+
+            // 5. Sub-Admin reads inbox via /api/notifications and replies to Merchant
+            const subInboxRes = await fetch(`${base}/notifications?box=inbox`, {
+                headers: { Cookie: `token=${subToken}` },
+            });
+            assert.equal(subInboxRes.status, 200);
+            const subInboxJson = await subInboxRes.json();
+            const received = subInboxJson.data.find(
+                (n) => n.title === "Need Domain Verification Help"
+            );
+            assert.ok(received);
+
+            const subReplyRes = await fetch(`${base}/notifications/send`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `token=${subToken}`,
+                },
+                body: JSON.stringify({
+                    recipientId: String(merchantUser._id),
+                    subject: "Re: Need Domain Verification Help",
+                    message: "We received your request and verified your record.",
+                    replyToNotificationId: String(received._id),
+                }),
+            });
+            assert.equal(subReplyRes.status, 201);
+
+            // 6. Merchant sees reply in Inbox and Sub-Admin sees reply in Sent tab
+            const [merchantInboxRes, subSentRes] = await Promise.all([
+                fetch(`${base}/notifications?box=inbox`, {
+                    headers: { Cookie: `token=${userToken}` },
+                }),
+                fetch(`${base}/notifications?box=sent`, {
+                    headers: { Cookie: `token=${subToken}` },
+                }),
+            ]);
+            assert.equal(merchantInboxRes.status, 200);
+            assert.equal(subSentRes.status, 200);
+
+            const merchantInboxJson = await merchantInboxRes.json();
+            const subSentJson = await subSentRes.json();
+            assert.ok(
+                merchantInboxJson.data.some(
+                    (n) => n.title === "Re: Need Domain Verification Help"
+                )
+            );
+            assert.ok(
+                subSentJson.data.some(
+                    (n) => n.title === "Re: Need Domain Verification Help"
+                )
+            );
+        } finally {
+            await new Promise((resolve) => server.close(resolve));
+            if (prevSecret === undefined) delete process.env.JWT_SECRET;
+            else process.env.JWT_SECRET = prevSecret;
+        }
+    });
+
     console.log(results.join("\n"));
     console.log(`\n${passed}/${results.length} Phase 1 checks passed`);
 })();
