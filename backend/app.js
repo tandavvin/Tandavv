@@ -14,7 +14,14 @@ const cookieParser = require("cookie-parser");
 
 // ---------- Models and utilities ----------
 const StoreDomain = require("./models/StoreDomain");
-const { normalizeDomain } = require("./utils/domainUtils");
+
+const {
+    PLATFORM_DOMAIN,
+    RESERVED_SUBDOMAINS,
+    normalizeDomain,
+} = require("./utils/domainUtils");
+
+const { validateSlug } = require("./utils/sanitize");
 
 // ---------- Routes ----------
 const teamRoutes = require("./routes/teamRoutes");
@@ -88,6 +95,7 @@ const allowedOrigins = new Set([
     ...configuredOrigins,
 ]);
 
+
 app.use(
     cors({
         origin: async (origin, callback) => {
@@ -105,7 +113,7 @@ app.use(
             try {
                 const parsedOrigin = new URL(origin);
 
-                // Production tenant domains must use HTTPS.
+                // Production origins must use HTTPS.
                 if (
                     process.env.NODE_ENV === "production" &&
                     parsedOrigin.protocol !== "https:"
@@ -115,6 +123,26 @@ app.use(
 
                 const hostname = normalizeDomain(parsedOrigin.hostname);
 
+                // Allow valid single-level TANDAVV wildcard subdomains.
+                // Store existence and subscription eligibility are checked
+                // separately by publicService.js.
+                const suffix = `.${PLATFORM_DOMAIN}`;
+
+                if (hostname.endsWith(suffix)) {
+                    const subdomain = hostname.slice(0, -suffix.length);
+
+                    const isValidTenantSubdomain =
+                        subdomain &&
+                        !subdomain.includes(".") &&
+                        !RESERVED_SUBDOMAINS.has(subdomain) &&
+                        !validateSlug(subdomain);
+
+                    if (isValidTenantSubdomain) {
+                        return callback(null, true);
+                    }
+                }
+
+                // Existing registered-domain validation.
                 const domainRecord = await StoreDomain.findOne({
                     domain: hostname,
                 }).select(
@@ -165,6 +193,7 @@ app.use(
         credentials: true,
     })
 );
+
 
 
 // ---------- Request cookies ----------

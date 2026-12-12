@@ -1,10 +1,15 @@
+
 // services/publicService.js
 
 const crypto = require("crypto");
 const StoreConfig = require("../models/StoreConfig");
 const StoreDomain = require("../models/StoreDomain");
 const { validateSlug } = require("../utils/sanitize");
-const { normalizeDomain } = require("../utils/domainUtils");
+const {
+    PLATFORM_DOMAIN,
+    RESERVED_SUBDOMAINS,
+    normalizeDomain,
+} = require("../utils/domainUtils");
 const { getStoreEntitlements } = require("./entitlementService");
 const { AppError } = require("../utils/AppError");
 
@@ -25,7 +30,35 @@ const PUBLIC_FIELDS = [
 ];
 
 /**
- * Validate storefront availability, normalize legacy product fields, and pick public fields.
+ * Extract a valid single-level TANDAVV platform subdomain.
+ *
+ * Example:
+ * test.tandavv.in -> test
+ */
+const extractPlatformSubdomain = (domain) => {
+    const suffix = `.${PLATFORM_DOMAIN}`;
+
+    if (!domain || !domain.endsWith(suffix)) {
+        return null;
+    }
+
+    const subdomain = domain.slice(0, -suffix.length);
+
+    if (
+        !subdomain ||
+        subdomain.includes(".") ||
+        RESERVED_SUBDOMAINS.has(subdomain) ||
+        validateSlug(subdomain)
+    ) {
+        return null;
+    }
+
+    return subdomain;
+};
+
+/**
+ * Validate storefront availability, normalize legacy product fields,
+ * and pick public fields.
  */
 const preparePublicStore = async (store) => {
     if (!store) {
@@ -100,7 +133,8 @@ const getPublicStore = async (rawSlug) => {
 };
 
 /**
- * Resolve an active, routing-ready domain or subdomain to its published storefront.
+ * Resolve an active custom domain or TANDAVV wildcard subdomain
+ * to its published storefront.
  */
 const resolvePublicStore = async (inputDomain) => {
     if (typeof inputDomain !== "string" || !inputDomain.trim()) {
@@ -108,39 +142,90 @@ const resolvePublicStore = async (inputDomain) => {
     }
 
     let domain;
+
     try {
         domain = normalizeDomain(inputDomain);
     } catch {
         throw new AppError(400, "Please provide a valid domain.");
     }
 
-    const domainRecord = await StoreDomain.findOne({
-        domain,
-        status: "active",
-        isRoutingReady: true,
-        $or: [
-            { domainType: "subdomain" },
-            { domainType: "custom", isVerified: true },
-        ],
-    }).select("storeId domainType");
+    // Identify a valid wildcard TANDAVV subdomain, if applicable.
+    const platformSubdomain = extractPlatformSubdomain(domain);
 
-    if (!domainRecord) {
+    // Fetch the domain record regardless of status.
+    // This ensures explicitly disabled domains cannot bypass the restriction.
+    const domainRecord = await StoreDomain.findOne({ domain }).select(
+        "storeId domainType status isVerified isRoutingReady"
+    );
+
+    // Explicitly disabled domains must never resolve.
+    if (domainRecord?.status === "disabled") {
         throw new AppError(404, "Store not found for this domain.");
     }
 
-    const store = await StoreConfig.findById(domainRecord.storeId);
-    if (store) {
-        const entitlements = await getStoreEntitlements(store._id, store);
+    let store = null;
+    let resolvedDomainType = null;
+
+    // CUSTOM DOMAIN
+    // Custom domains must always be active, routing-ready and verified.
+    if (domainRecord?.domainType === "custom") {
         if (
-            (domainRecord.domainType === "custom" && !entitlements.allowCustomDomain) ||
-            (domainRecord.domainType === "subdomain" && !entitlements.allowSubdomain)
+            domainRecord.status !== "active" ||
+            domainRecord.isRoutingReady !== true ||
+            domainRecord.isVerified !== true
         ) {
-            throw new AppError(
-                403,
-                "This domain is temporarily inactive because the storefront's paid subscription has expired.",
-                { code: "SUBSCRIPTION_DOMAIN_RESTRICTED" }
-            );
+            throw new AppError(404, "Store not found for this domain.");
         }
+
+        store = await StoreConfig.findById(domainRecord.storeId);
+        resolvedDomainType = "custom";
+    }
+
+    // TANDAVV WILDCARD SUBDOMAIN
+    // Resolve using the actual hostname slug.
+    // This supports stores even when no active StoreDomain record exists.
+    else if (platformSubdomain) {
+        store = await StoreConfig.findOne({
+            slug: platformSubdomain,
+        });
+
+        resolvedDomainType = "subdomain";
+    }
+
+    // LEGACY / EXISTING SUBDOMAIN RECORD
+    // Retain support for active routing-ready subdomain records
+    // outside the direct wildcard lookup path.
+    else if (
+        domainRecord?.domainType === "subdomain" &&
+        domainRecord.status === "active" &&
+        domainRecord.isRoutingReady === true
+    ) {
+        store = await StoreConfig.findById(domainRecord.storeId);
+        resolvedDomainType = "subdomain";
+    }
+
+    else {
+        throw new AppError(404, "Store not found for this domain.");
+    }
+
+    if (!store) {
+        throw new AppError(404, "Store not found for this domain.");
+    }
+
+    // Enforce the existing subscription entitlements.
+    const entitlements = await getStoreEntitlements(store._id, store);
+
+    if (
+        (resolvedDomainType === "custom" &&
+            !entitlements.allowCustomDomain) ||
+        (resolvedDomainType === "subdomain" &&
+            !entitlements.allowSubdomain)
+    ) {
+        throw new AppError(
+            403,
+            "This domain is temporarily inactive because the storefront's paid subscription has expired.",
+            { code: "SUBSCRIPTION_DOMAIN_RESTRICTED" }
+        );
     }
 
     return preparePublicStore(store);
