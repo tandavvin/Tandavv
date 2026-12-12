@@ -1,3 +1,4 @@
+
 // src/pages/InboxPortal.jsx
 
 import { useState } from "react";
@@ -43,48 +44,75 @@ export default function InboxPortal() {
     };
 
     return (
-        <div className="flex min-h-screen w-full flex-col bg-[#F3F2F1] text-gray-900">
-            {/* Top Portal Bar */}
-            <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-gray-200 bg-white px-4 shadow-2xs sm:px-6">
-                <div className="flex items-center gap-3">
-                    <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#EA580C] text-white shadow-xs">
-                        <Mail size={18} />
+        <div className="flex min-h-screen w-full flex-col bg-[#F8F8F7] text-[#171717]">
+
+            {/* Portal Header */}
+            <header className="sticky top-0 z-30 flex min-h-[68px] items-center justify-between border-b border-gray-200/80 bg-white/95 px-3 shadow-sm backdrop-blur-md sm:px-6 lg:px-8">
+
+                {/* Brand */}
+                <div className="flex min-w-0 items-center gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EA580C] text-white shadow-sm shadow-orange-200">
+                        <Mail size={19} strokeWidth={2.2} />
                     </div>
 
-                    <div>
-                        <div className="flex items-center gap-2">
-                            <span className="text-base font-bold tracking-tight text-gray-950">
+                    <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[15px] font-extrabold tracking-tight text-[#171717] sm:text-base">
                                 TANDAVV Inbox
                             </span>
-                            <span className="hidden items-center gap-1 rounded-full bg-orange-50 px-2 py-0.5 text-[10px] font-bold text-[#EA580C] sm:inline-flex">
+
+                            <span className="hidden items-center gap-1 rounded-full border border-orange-100 bg-orange-50 px-2 py-0.5 text-[10px] font-bold tracking-wide text-[#EA580C] sm:inline-flex">
                                 <ShieldCheck size={11} />
-                                Internal Mail Portal
+                                INTERNAL PORTAL
                             </span>
                         </div>
-                        <p className="hidden text-[11px] text-gray-500 sm:block">
+
+                        <p className="mt-0.5 max-w-[180px] truncate text-[11px] font-medium text-gray-500 sm:max-w-none">
                             {currentUser?.email || "TANDAVV System Account"}
                         </p>
                     </div>
                 </div>
 
-                <div className="flex items-center gap-2 sm:gap-3">
-                    <span className="hidden rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs font-semibold text-gray-700 md:inline-block">
-                        {currentUser?.name || currentUser?.username || "Account"} • {roleLabel}
-                    </span>
+                {/* Account Actions */}
+                <div className="flex shrink-0 items-center gap-2 sm:gap-3">
 
+                    {/* Account Information */}
+                    <div className="hidden items-center gap-2.5 rounded-xl border border-gray-100 bg-gray-50 px-3 py-2 md:flex">
+                        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-orange-100 text-xs font-bold text-[#EA580C]">
+                            {(currentUser?.name || currentUser?.username || "A")
+                                .trim()
+                                .charAt(0)
+                                .toUpperCase()}
+                        </div>
+
+                        <div className="max-w-[170px]">
+                            <p className="truncate text-xs font-bold text-gray-800">
+                                {currentUser?.name || currentUser?.username || "Account"}
+                            </p>
+                            <p className="text-[10px] font-medium text-gray-500">
+                                {roleLabel}
+                            </p>
+                        </div>
+                    </div>
+
+                    {/* Dashboard */}
                     <a
                         href={dashboardUrl}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 transition hover:bg-gray-50"
+                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 text-xs font-semibold text-gray-700 transition-all hover:border-gray-300 hover:bg-gray-50 sm:px-3"
                     >
                         <ArrowLeft size={14} />
-                        <span>{isAdmin ? "Admin Dashboard" : "Dashboard"}</span>
+                        <span className="hidden sm:inline">
+                            {isAdmin ? "Admin Dashboard" : "Dashboard"}
+                        </span>
+                        <span className="sm:hidden">Back</span>
                     </a>
 
+                    {/* Logout */}
                     <button
                         type="button"
                         onClick={handleLogout}
                         disabled={loggingOut}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50/70 px-3 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-100 disabled:opacity-50"
+                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-100 bg-red-50 px-2.5 text-xs font-semibold text-red-600 transition-all hover:border-red-200 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50 sm:px-3"
                     >
                         <LogOut size={14} />
                         <span className="hidden sm:inline">
@@ -94,7 +122,8 @@ export default function InboxPortal() {
                 </div>
             </header>
 
-            <main className="flex flex-1 w-full flex-col p-0">
+            {/* Inbox Content */}
+            <main className="flex w-full flex-1 flex-col p-0">
                 <InternalInbox
                     mode={isAdmin ? "admin" : "business"}
                     currentUser={currentUser}
