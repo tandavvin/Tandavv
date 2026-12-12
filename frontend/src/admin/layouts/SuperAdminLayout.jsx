@@ -1,6 +1,6 @@
 // /admin/layouts/SuperAdminLayout.jsx
 
-import { Outlet } from "react-router-dom";
+import { Outlet, useLocation } from "react-router-dom";
 import { useState, useEffect } from "react";
 
 import AdminSidebar from "../components/AdminSidebar";
@@ -8,7 +8,13 @@ import AdminHeader from "../components/AdminHeader";
 import { apiFetch, getStoredUser, saveSession } from "../../utils/api";
 
 const SuperAdminLayout = () => {
-    const [sidebarOpen, setSidebarOpen] = useState(false);
+    const location = useLocation();
+    const isInboxRoute = location.pathname.startsWith("/admin/notifications");
+
+    const [isDesktop, setIsDesktop] = useState(() =>
+        typeof window !== "undefined" ? window.innerWidth >= 1024 : true
+    );
+    const [sidebarOverride, setSidebarOverride] = useState(null);
     const [currentUser, setCurrentUser] = useState(() => getStoredUser());
 
     // Keep admin role & sub-admin permissions synced with backend
@@ -31,49 +37,49 @@ const SuperAdminLayout = () => {
         };
     }, []);
 
-    // Close mobile sidebar when navigating or resizing to desktop
+    // Track desktop breakpoint; inbox routes automatically keep sidebar closed by default
     useEffect(() => {
         const handleResize = () => {
-            if (window.innerWidth >= 1024) {
-                setSidebarOpen(true);
-            } else {
-                setSidebarOpen(false);
-            }
+            setIsDesktop(window.innerWidth >= 1024);
         };
-
-        handleResize();
 
         window.addEventListener("resize", handleResize);
-
-        return () => {
-            window.removeEventListener("resize", handleResize);
-        };
+        return () => window.removeEventListener("resize", handleResize);
     }, []);
+
+    const sidebarOpen =
+        sidebarOverride?.path === location.pathname
+            ? sidebarOverride.open
+            : isDesktop && !isInboxRoute;
+
+    const setSidebarForRoute = (nextOpen) => {
+        setSidebarOverride({ path: location.pathname, open: nextOpen });
+    };
 
     return (
         <div className="min-h-screen bg-gray-50">
-
-            {/* Mobile Overlay */}
+            {/* Overlay on mobile or when manually opened on Notification Inbox */}
             {sidebarOpen && (
                 <div
-                    className="fixed inset-0 bg-black/40 z-40 lg:hidden"
-                    onClick={() => setSidebarOpen(false)}
+                    className={`fixed inset-0 z-40 bg-black/40 ${
+                        isInboxRoute ? "" : "lg:hidden"
+                    }`}
+                    onClick={() => setSidebarForRoute(false)}
                 />
             )}
 
             {/* Sidebar */}
             <div
-                className={`fixed top-0 left-0 z-50 h-screen w-64 transition-transform duration-300 ${sidebarOpen
-                        ? "translate-x-0"
-                        : "-translate-x-full"
-                    }`}
+                className={`fixed left-0 top-0 z-50 h-screen w-64 transition-transform duration-300 ${
+                    sidebarOpen ? "translate-x-0" : "-translate-x-full"
+                }`}
             >
                 <AdminSidebar
                     currentUser={currentUser}
-                    onClose={() => setSidebarOpen(false)}
+                    onClose={() => setSidebarForRoute(false)}
                     onNavigate={() => {
-                        if (window.innerWidth < 1024) {
-                            setSidebarOpen(false);
+                        if (window.innerWidth < 1024 || isInboxRoute) {
+                            setSidebarForRoute(false);
                         }
                     }}
                 />
@@ -81,19 +87,23 @@ const SuperAdminLayout = () => {
 
             {/* Main Content */}
             <div
-                className={`min-h-screen flex flex-col transition-all duration-300 ${sidebarOpen ? "lg:ml-64" : "ml-0"
-                    }`}
+                className={`flex min-h-screen flex-col transition-all duration-300 ${
+                    !isInboxRoute && sidebarOpen ? "lg:ml-64" : "ml-0"
+                }`}
             >
                 <AdminHeader
                     currentUser={currentUser}
-                    onToggleSidebar={() => setSidebarOpen((prev) => !prev)}
+                    onToggleSidebar={() => setSidebarForRoute(!sidebarOpen)}
                 />
 
-                <main className="flex-1 p-5 sm:p-6 lg:p-8">
+                <main
+                    className={`flex-1 ${
+                        isInboxRoute ? "p-2 sm:p-4" : "p-5 sm:p-6 lg:p-8"
+                    }`}
+                >
                     <Outlet context={{ currentUser }} />
                 </main>
             </div>
-
         </div>
     );
 };

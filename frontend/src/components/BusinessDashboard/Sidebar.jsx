@@ -148,7 +148,12 @@ const formatPlanName = (plan) => {
   );
 };
 
-export default function Sidebar({ open, onClose, onLogout }) {
+export default function Sidebar({
+  open,
+  collapsible = false,
+  onClose,
+  onLogout,
+}) {
   const location = useLocation();
 
   const [workspace, setWorkspace] = useState({
@@ -211,19 +216,21 @@ export default function Sidebar({ open, onClose, onLogout }) {
 
   return (
     <>
-      {/* Mobile overlay */}
+      {/* Overlay */}
       {open && (
         <button
           aria-label="Close menu overlay"
           onClick={onClose}
-          className="fixed inset-0 z-40 bg-black/40 lg:hidden"
+          className={`fixed inset-0 z-40 bg-black/40 ${
+            collapsible ? "" : "lg:hidden"
+          }`}
         />
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-gray-200 bg-white transition-transform lg:translate-x-0 ${
-          open ? "translate-x-0" : "-translate-x-full"
-        }`}
+        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-gray-200 bg-white transition-transform ${
+          collapsible ? "" : "lg:translate-x-0"
+        } ${open ? "translate-x-0" : "-translate-x-full"}`}
       >
         {/* Logo */}
         <div className="flex h-20 items-center justify-between border-b border-gray-100 px-6">
@@ -239,7 +246,9 @@ export default function Sidebar({ open, onClose, onLogout }) {
 
           <button
             onClick={onClose}
-            className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 lg:hidden"
+            className={`rounded-lg p-2 text-gray-500 hover:bg-gray-100 ${
+              collapsible ? "" : "lg:hidden"
+            }`}
           >
             <X size={20} />
           </button>

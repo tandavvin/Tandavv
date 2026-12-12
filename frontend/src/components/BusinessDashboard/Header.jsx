@@ -21,7 +21,7 @@ import {
 
 import { apiFetch, clearSession } from "../../utils/api";
 
-export default function Header({ onMenu }) {
+export default function Header({ onMenu, showMenuOnDesktop = false }) {
     const navigate = useNavigate();
 
     // User profile
@@ -323,7 +323,9 @@ export default function Header({ onMenu }) {
 
                 <button
                     onClick={onMenu}
-                    className="rounded-lg p-2 text-gray-600 hover:bg-gray-100 lg:hidden"
+                    className={`rounded-lg p-2 text-gray-600 hover:bg-gray-100 ${
+                        showMenuOnDesktop ? "" : "lg:hidden"
+                    }`}
                     aria-label="Open sidebar"
                 >
                     <Menu size={22} />
