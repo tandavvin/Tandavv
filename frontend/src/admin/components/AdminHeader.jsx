@@ -387,12 +387,19 @@ const AdminHeader = ({ onToggleSidebar, currentUser: propUser }) => {
                                     type="button"
                                     onClick={() => {
                                         setShowNotifications(false);
-                                        const inboxTarget = isSubdomainPortalsEnabled()
-                                            ? buildPortalUrl("inbox", "/")
-                                            : "/admin/notifications";
-                                        navigateToDestination(navigate, inboxTarget, {
-                                            replace: false,
-                                        });
+                                        if (isSubdomainPortalsEnabled()) {
+                                            window.open(
+                                                buildPortalUrl("inbox", "/"),
+                                                "_blank",
+                                                "noopener,noreferrer"
+                                            );
+                                            return;
+                                        }
+                                        navigateToDestination(
+                                            navigate,
+                                            "/admin/notifications",
+                                            { replace: false }
+                                        );
                                     }}
                                     className="w-full rounded-lg py-1.5 text-center text-xs font-semibold text-orange-600 hover:bg-orange-50"
                                 >

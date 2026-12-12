@@ -263,6 +263,8 @@ const AdminSidebar = ({ onNavigate, onClose, currentUser: propUser }) => {
                                         <a
                                             key={item.name}
                                             href={buildPortalUrl("inbox", "/")}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
                                             onClick={onNavigate}
                                             className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-gray-600 hover:bg-gray-50 hover:text-gray-900 transition"
                                         >

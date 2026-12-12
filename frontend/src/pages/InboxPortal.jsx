@@ -43,7 +43,7 @@ export default function InboxPortal() {
     };
 
     return (
-        <div className="min-h-screen bg-[#F3F2F1] text-gray-900">
+        <div className="flex min-h-screen w-full flex-col bg-[#F3F2F1] text-gray-900">
             {/* Top Portal Bar */}
             <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-gray-200 bg-white px-4 shadow-2xs sm:px-6">
                 <div className="flex items-center gap-3">
@@ -94,12 +94,13 @@ export default function InboxPortal() {
                 </div>
             </header>
 
-            <main className="mx-auto w-full max-w-[1800px] p-2 sm:p-4">
+            <main className="flex flex-1 w-full flex-col p-0">
                 <InternalInbox
                     mode={isAdmin ? "admin" : "business"}
                     currentUser={currentUser}
                     canManageAdminNotices={canManageNotifications}
                     hideRibbonDashboardLink
+                    fullViewport
                 />
             </main>
         </div>

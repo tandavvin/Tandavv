@@ -573,6 +573,8 @@ export default function Header({ onMenu, showMenuOnDesktop = false }) {
                                 {isSubdomainPortalsEnabled() ? (
                                     <a
                                         href={buildPortalUrl("inbox", "/")}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
                                         onClick={() => setIsOpen(false)}
                                         className="block w-full rounded-lg py-1.5 text-center text-xs font-semibold text-[#FF7200] hover:bg-orange-50"
                                     >

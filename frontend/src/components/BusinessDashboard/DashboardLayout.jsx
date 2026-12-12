@@ -58,7 +58,7 @@ export default function DashboardLayout({ children }) {
                 <main
                     className={
                         isInboxRoute
-                            ? "mx-auto w-full max-w-[1800px] p-2 sm:p-4"
+                            ? "w-full p-0"
                             : "mx-auto w-full max-w-[1600px] p-4 sm:p-6 lg:p-8"
                     }
                 >

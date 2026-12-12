@@ -352,6 +352,8 @@ export default function Sidebar({
                       <a
                         key={item.to}
                         href={buildPortalUrl("inbox", "/")}
+                        target="_blank"
+                        rel="noopener noreferrer"
                         onClick={onClose}
                         className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-gray-600 transition hover:bg-orange-50 hover:text-[#FF7200]"
                       >

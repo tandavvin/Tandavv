@@ -166,6 +166,7 @@ export default function InternalInbox({
     currentUser: propUser = null,
     canManageAdminNotices = false,
     hideRibbonDashboardLink = false,
+    fullViewport = false,
 }) {
     const currentUser = propUser || getStoredUser();
     const currentUserId = String(currentUser?._id || currentUser?.id || "");
@@ -615,7 +616,13 @@ export default function InternalInbox({
     }, []);
 
     return (
-        <div className="flex flex-col overflow-hidden rounded-xl border border-gray-200 bg-[#FAF9F8] shadow-sm">
+        <div
+            className={`flex w-full flex-col overflow-hidden bg-[#FAF9F8] ${
+                fullViewport
+                    ? "min-h-[calc(100vh-4rem)] flex-1 border-t-0"
+                    : "rounded-xl border border-gray-200 shadow-sm"
+            }`}
+        >
             {/* Outlook Top App & Command Ribbon */}
             <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-gray-200 bg-[#F3F2F1] px-3 py-2.5 sm:px-4">
                 <div className="flex flex-wrap items-center gap-2">
@@ -814,9 +821,15 @@ export default function InternalInbox({
             </div>
 
             {/* Outlook 3-Pane Split Workspace */}
-            <div className="flex min-h-[640px] flex-1 overflow-hidden lg:h-[calc(100vh-175px)]">
+            <div
+                className={`flex w-full flex-1 overflow-hidden ${
+                    fullViewport
+                        ? "min-h-[calc(100vh-116px)] lg:h-[calc(100vh-116px)]"
+                        : "min-h-[640px] lg:h-[calc(100vh-175px)]"
+                }`}
+            >
                 {/* Pane 1: Outlook Left Folder Rail (Desktop) */}
-                <aside className="hidden w-56 shrink-0 flex-col justify-between border-r border-gray-200 bg-[#F3F2F1]/75 p-3 lg:flex">
+                <aside className="hidden w-52 shrink-0 flex-col justify-between border-r border-gray-200 bg-[#F3F2F1]/75 p-3 lg:flex xl:w-60">
                     <div className="space-y-4">
                         {/* Mailbox Identity Card */}
                         <div className="rounded-lg border border-gray-200/80 bg-white p-2.5 shadow-2xs">
@@ -899,7 +912,7 @@ export default function InternalInbox({
 
                 {/* Pane 2: Middle Outlook Message List */}
                 <section
-                    className={`flex w-full flex-col border-r border-gray-200 bg-white md:w-[350px] md:shrink-0 xl:w-[395px] ${
+                    className={`flex w-full flex-col border-r border-gray-200 bg-white md:w-[340px] md:shrink-0 lg:w-[380px] xl:w-[430px] ${
                         mobileShowReading ? "hidden md:flex" : "flex"
                     }`}
                 >
@@ -1138,7 +1151,7 @@ export default function InternalInbox({
 
                 {/* Pane 3: Right Outlook Reading Pane */}
                 <main
-                    className={`flex-1 flex-col bg-[#FAF9F8] ${
+                    className={`min-w-0 flex-1 flex-col bg-[#FAF9F8] ${
                         mobileShowReading ? "flex" : "hidden md:flex"
                     }`}
                 >
