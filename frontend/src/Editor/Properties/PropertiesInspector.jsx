@@ -6,7 +6,6 @@ import {
     FileText,
     Palette,
     Layout,
-    Code2,
     Type,
     AlignLeft,
     AlignCenter,
@@ -15,11 +14,12 @@ import {
     Layers,
     Settings2,
     Plus,
-    Trash2,
+    Minus,
     ArrowLeft,
-    Copy,
+    Trash2,
     Eye,
     EyeOff,
+    Image as ImageIcon,
     ChevronRight,
 } from "lucide-react";
 import { CUSTOM_TYPES } from "../customSectionsConfig";
@@ -29,835 +29,178 @@ import {
     makeContainerChild,
     makeElementData,
 } from "../elementCatalog";
-import { NAVBAR_PRESETS } from "../navbarConfig";
-import { HERO_VARIANTS, switchHeroVariant } from "../heroConfig";
 import { CORE_IDS } from "../storeConfig";
-import {
-    ABOUT_FIELDS,
-    BACKGROUND_OPTIONS,
-    PRODUCTS_FIELDS,
-    SPACING_OPTIONS,
-    TESTIMONIALS_FIELDS,
-} from "../sectionsConfig";
-import { SchemaForm } from "../panelControls";
+import { ImageField, SchemaForm } from "../panelControls";
+import { BACKGROUND_OPTIONS, SPACING_OPTIONS } from "../sectionsConfig";
 
-const tabs = [
+const TABS = [
     { id: "content", label: "Content", icon: FileText },
     { id: "style", label: "Style", icon: Palette },
     { id: "layout", label: "Layout", icon: Layout },
-    { id: "advanced", label: "Advanced", icon: Code2 },
 ];
 
 const inputClass =
     "w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-orange-500 focus:ring-2 focus:ring-orange-100";
 
-const labelClass =
-    "mb-1.5 block text-[11px] font-medium text-gray-600";
+const labelClass = "mb-1.5 block text-[11px] font-medium text-gray-600";
 
-function ElementSpecificFields({ kind, data = {}, onChangeData }) {
-    const update = (key, val) => onChangeData({ ...data, [key]: val });
+function stepPxValue(raw, delta) {
+    const num = Number.parseFloat(String(raw || "0").replace(/[^0-9.-]/g, ""));
+    const base = Number.isFinite(num) ? num : 0;
+    return `${Math.max(0, Math.round(base + delta))}px`;
+}
 
-    switch (kind) {
-        case "heading":
-            return (
-                <div className="space-y-3">
-                    <div>
-                        <label className={labelClass}>Heading Tag</label>
-                        <select
-                            value={data.tag || "h2"}
-                            onChange={(e) => update("tag", e.target.value)}
-                            className={inputClass}
-                        >
-                            <option value="h1">H1 (Hero Display)</option>
-                            <option value="h2">H2 (Section Title)</option>
-                            <option value="h3">H3 (Subheading)</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label className={labelClass}>Eyebrow Label</label>
-                        <input
-                            value={data.eyebrow || ""}
-                            onChange={(e) => update("eyebrow", e.target.value)}
-                            placeholder="Optional badge text"
-                            className={inputClass}
+function ImagePreviewEditor({ label, value, onChange, hint }) {
+    return (
+        <div className="space-y-3">
+            <div className="overflow-hidden rounded-xl border border-gray-200 bg-gray-50">
+                {value ? (
+                    <div className="relative aspect-[16/10] w-full bg-white">
+                        <img
+                            src={value}
+                            alt={label || "Selected"}
+                            className="h-full w-full object-cover"
                         />
                     </div>
-                    <div>
-                        <label className={labelClass}>Heading Text</label>
-                        <input
-                            value={data.text || ""}
-                            onChange={(e) => update("text", e.target.value)}
-                            placeholder="Enter heading"
-                            className={inputClass}
-                        />
+                ) : (
+                    <div className="flex aspect-[16/10] w-full flex-col items-center justify-center gap-1.5 text-gray-400">
+                        <ImageIcon size={24} />
+                        <span className="text-[11px] font-medium">No image selected</span>
                     </div>
-                    <div>
-                        <label className={labelClass}>Subtitle</label>
-                        <textarea
-                            rows={2}
-                            value={data.subtitle || ""}
-                            onChange={(e) => update("subtitle", e.target.value)}
-                            placeholder="Optional supporting copy"
-                            className={inputClass}
-                        />
+                )}
+            </div>
+
+            <ImageField
+                label={label || "Image source"}
+                hint={hint}
+                value={value || ""}
+                onChange={onChange}
+            />
+        </div>
+    );
+}
+
+function DirectionalBoxControl({ layout = {}, onChangeKey }) {
+    const [activeSide, setActiveSide] = useState("Top");
+
+    const sides = [
+        { key: "paddingTop", label: "Top" },
+        { key: "paddingRight", label: "Right" },
+        { key: "paddingBottom", label: "Bottom" },
+        { key: "paddingLeft", label: "Left" },
+    ];
+
+    const activeSpec = sides.find((s) => s.label === activeSide) || sides[0];
+    const activeVal = layout[activeSpec.key] || "0px";
+
+    const handleSidePlusClick = (side) => {
+        setActiveSide(side.label);
+        onChangeKey(side.key, stepPxValue(layout[side.key], 8));
+    };
+
+    const renderEdgeButton = (side) => {
+        const current = layout[side.key] || "0px";
+        const isActive = activeSide === side.label;
+
+        return (
+            <button
+                type="button"
+                onClick={() => handleSidePlusClick(side)}
+                title={`Click + to increase ${side.label} dimension`}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition cursor-pointer ${
+                    isActive
+                        ? "border-orange-500 bg-orange-50 text-orange-700 shadow-2xs"
+                        : "border-gray-200 bg-white text-gray-700 hover:border-orange-300 hover:bg-orange-50/40"
+                }`}
+            >
+                <span>{side.label}</span>
+                <span className="font-mono text-[10px] text-gray-500">{current}</span>
+                <span className="flex h-4 w-4 items-center justify-center rounded bg-orange-600 text-white">
+                    <Plus size={11} />
+                </span>
+            </button>
+        );
+    };
+
+    return (
+        <div className="space-y-4">
+            <div>
+                <h4 className="text-xs font-bold text-gray-900">Directional Dimension</h4>
+                <p className="mt-1 text-[11px] text-gray-400">
+                    Click <span className="font-bold text-orange-600">+</span> on Top, Right, Bottom, or Left to adjust spacing & dimension.
+                </p>
+            </div>
+
+            {/* Interactive Top / Right / Bottom / Left Cross Control */}
+            <div className="flex flex-col items-center gap-3 rounded-xl border border-gray-200 bg-gray-50/70 p-4">
+                <div>{renderEdgeButton(sides[0])}</div>
+
+                <div className="flex w-full items-center justify-between gap-2">
+                    <div>{renderEdgeButton(sides[3])}</div>
+
+                    <div className="flex h-12 min-w-[68px] flex-col items-center justify-center rounded-lg border border-dashed border-gray-300 bg-white px-2 text-center">
+                        <span className="text-[9px] font-bold uppercase tracking-wider text-gray-400">
+                            {activeSpec.label}
+                        </span>
+                        <span className="font-mono text-[11px] font-bold text-orange-600">
+                            {activeVal}
+                        </span>
                     </div>
-                    <div>
-                        <label className={labelClass}>Alignment</label>
-                        <select
-                            value={data.align || "center"}
-                            onChange={(e) => update("align", e.target.value)}
-                            className={inputClass}
-                        >
-                            <option value="left">Left</option>
-                            <option value="center">Center</option>
-                            <option value="right">Right</option>
-                        </select>
-                    </div>
+
+                    <div>{renderEdgeButton(sides[1])}</div>
                 </div>
-            );
 
-        case "paragraph":
-            return (
-                <div className="space-y-3">
-                    <div>
-                        <label className={labelClass}>Paragraph Text</label>
-                        <textarea
-                            rows={6}
-                            value={data.text || ""}
-                            onChange={(e) => update("text", e.target.value)}
-                            placeholder="Enter paragraph content"
-                            className={`${inputClass} resize-y`}
-                        />
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                        <div>
-                            <label className={labelClass}>Alignment</label>
-                            <select
-                                value={data.align || "left"}
-                                onChange={(e) => update("align", e.target.value)}
-                                className={inputClass}
-                            >
-                                <option value="left">Left</option>
-                                <option value="center">Center</option>
-                                <option value="right">Right</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label className={labelClass}>Max Width</label>
-                            <input
-                                value={data.maxWidth || ""}
-                                onChange={(e) => update("maxWidth", e.target.value)}
-                                placeholder="720px"
-                                className={inputClass}
-                            />
-                        </div>
-                    </div>
+                <div>{renderEdgeButton(sides[2])}</div>
+            </div>
+
+            {/* Selected Edge Fine Adjuster */}
+            <div className="rounded-xl border border-orange-100 bg-orange-50/40 p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold text-gray-800">
+                        Adjust {activeSpec.label}
+                    </span>
+                    <button
+                        type="button"
+                        onClick={() => onChangeKey(activeSpec.key, "")}
+                        className="text-[10px] font-semibold text-gray-500 hover:text-orange-600 cursor-pointer"
+                    >
+                        Reset {activeSpec.label}
+                    </button>
                 </div>
-            );
 
-        case "badge":
-            return (
-                <div className="space-y-3">
-                    <div>
-                        <label className={labelClass}>Badge Text</label>
-                        <input
-                            value={data.text || ""}
-                            onChange={(e) => update("text", e.target.value)}
-                            className={inputClass}
-                        />
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                        <div>
-                            <label className={labelClass}>Color Tone</label>
-                            <select
-                                value={data.tone || "brand"}
-                                onChange={(e) => update("tone", e.target.value)}
-                                className={inputClass}
-                            >
-                                <option value="brand">Brand</option>
-                                <option value="dark">Dark</option>
-                                <option value="emerald">Emerald</option>
-                                <option value="amber">Amber</option>
-                                <option value="rose">Rose</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label className={labelClass}>Pill Style</label>
-                            <select
-                                value={data.pillStyle || "soft"}
-                                onChange={(e) => update("pillStyle", e.target.value)}
-                                className={inputClass}
-                            >
-                                <option value="soft">Soft Tint</option>
-                                <option value="solid">Solid</option>
-                                <option value="outline">Outline</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div>
-                        <label className={labelClass}>Link URL (optional)</label>
-                        <input
-                            value={data.link || ""}
-                            onChange={(e) => update("link", e.target.value)}
-                            placeholder="#products"
-                            className={inputClass}
-                        />
-                    </div>
-                    <div>
-                        <label className={labelClass}>Alignment</label>
-                        <select
-                            value={data.align || "center"}
-                            onChange={(e) => update("align", e.target.value)}
-                            className={inputClass}
-                        >
-                            <option value="left">Left</option>
-                            <option value="center">Center</option>
-                            <option value="right">Right</option>
-                        </select>
-                    </div>
+                <div className="flex items-center gap-2">
+                    <button
+                        type="button"
+                        onClick={() =>
+                            onChangeKey(activeSpec.key, stepPxValue(layout[activeSpec.key], -8))
+                        }
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-700 hover:bg-gray-100 cursor-pointer"
+                        aria-label={`Decrease ${activeSpec.label}`}
+                    >
+                        <Minus size={13} />
+                    </button>
+
+                    <input
+                        value={layout[activeSpec.key] || ""}
+                        onChange={(e) => onChangeKey(activeSpec.key, e.target.value)}
+                        placeholder="0px"
+                        className={`${inputClass} text-center font-mono`}
+                    />
+
+                    <button
+                        type="button"
+                        onClick={() =>
+                            onChangeKey(activeSpec.key, stepPxValue(layout[activeSpec.key], 8))
+                        }
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-orange-600 text-white hover:bg-orange-700 cursor-pointer"
+                        aria-label={`Increase ${activeSpec.label}`}
+                    >
+                        <Plus size={13} />
+                    </button>
                 </div>
-            );
-
-        case "button":
-        case "button_group":
-            return (
-                <div className="space-y-3">
-                    <div>
-                        <label className={labelClass}>Primary Button Label</label>
-                        <input
-                            value={data.text || ""}
-                            onChange={(e) => update("text", e.target.value)}
-                            placeholder="Get Started"
-                            className={inputClass}
-                        />
-                    </div>
-                    <div>
-                        <label className={labelClass}>Primary Button Link</label>
-                        <input
-                            value={data.link || ""}
-                            onChange={(e) => update("link", e.target.value)}
-                            placeholder="#products or https://..."
-                            className={inputClass}
-                        />
-                    </div>
-                    <div className="grid grid-cols-3 gap-2">
-                        <div>
-                            <label className={labelClass}>Variant</label>
-                            <select
-                                value={data.variant || "solid"}
-                                onChange={(e) => update("variant", e.target.value)}
-                                className={inputClass}
-                            >
-                                <option value="solid">Solid</option>
-                                <option value="outline">Outline</option>
-                                <option value="ghost">Soft Ghost</option>
-                                <option value="dark">Dark</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label className={labelClass}>Size</label>
-                            <select
-                                value={data.size || "md"}
-                                onChange={(e) => update("size", e.target.value)}
-                                className={inputClass}
-                            >
-                                <option value="sm">Small</option>
-                                <option value="md">Medium</option>
-                                <option value="lg">Large</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label className={labelClass}>Corners</label>
-                            <select
-                                value={data.radius || "rounded-full"}
-                                onChange={(e) => update("radius", e.target.value)}
-                                className={inputClass}
-                            >
-                                <option value="rounded-full">Pill</option>
-                                <option value="rounded-xl">Rounded</option>
-                                <option value="rounded-lg">Soft</option>
-                                <option value="rounded-none">Square</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                        <div>
-                            <label className={labelClass}>Alignment</label>
-                            <select
-                                value={data.align || "center"}
-                                onChange={(e) => update("align", e.target.value)}
-                                className={inputClass}
-                            >
-                                <option value="left">Left</option>
-                                <option value="center">Center</option>
-                                <option value="right">Right</option>
-                            </select>
-                        </div>
-                        <label className="mt-5 flex items-center gap-2 text-[11px] font-medium text-gray-700 cursor-pointer">
-                            <input
-                                type="checkbox"
-                                checked={Boolean(data.fullWidth)}
-                                onChange={(e) => update("fullWidth", e.target.checked)}
-                            />
-                            Full Width
-                        </label>
-                    </div>
-                    <div className="border-t border-gray-100 pt-3 space-y-2">
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
-                            Secondary Button (optional)
-                        </p>
-                        <input
-                            value={data.secondaryText || ""}
-                            onChange={(e) => update("secondaryText", e.target.value)}
-                            placeholder="Secondary label (leave blank to hide)"
-                            className={inputClass}
-                        />
-                        {data.secondaryText && (
-                            <div className="grid grid-cols-2 gap-2">
-                                <input
-                                    value={data.secondaryLink || ""}
-                                    onChange={(e) => update("secondaryLink", e.target.value)}
-                                    placeholder="#about"
-                                    className={inputClass}
-                                />
-                                <select
-                                    value={data.secondaryVariant || "outline"}
-                                    onChange={(e) => update("secondaryVariant", e.target.value)}
-                                    className={inputClass}
-                                >
-                                    <option value="outline">Outline</option>
-                                    <option value="ghost">Ghost</option>
-                                    <option value="solid">Solid</option>
-                                    <option value="dark">Dark</option>
-                                </select>
-                            </div>
-                        )}
-                    </div>
-                </div>
-            );
-
-        case "image":
-            return (
-                <div className="space-y-3">
-                    <div>
-                        <label className={labelClass}>Image URL</label>
-                        <input
-                            value={data.src || ""}
-                            onChange={(e) => update("src", e.target.value)}
-                            placeholder="https://images.unsplash.com/..."
-                            className={inputClass}
-                        />
-                    </div>
-                    <div>
-                        <label className={labelClass}>Alt Text</label>
-                        <input
-                            value={data.alt || ""}
-                            onChange={(e) => update("alt", e.target.value)}
-                            className={inputClass}
-                        />
-                    </div>
-                    <div>
-                        <label className={labelClass}>Caption (optional)</label>
-                        <input
-                            value={data.caption || ""}
-                            onChange={(e) => update("caption", e.target.value)}
-                            className={inputClass}
-                        />
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                        <div>
-                            <label className={labelClass}>Aspect Ratio</label>
-                            <select
-                                value={data.ratio || "landscape"}
-                                onChange={(e) => update("ratio", e.target.value)}
-                                className={inputClass}
-                            >
-                                <option value="auto">Original</option>
-                                <option value="landscape">Landscape 16:10</option>
-                                <option value="wide">Wide 21:9</option>
-                                <option value="square">Square 1:1</option>
-                                <option value="portrait">Portrait 3:4</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label className={labelClass}>Fit</label>
-                            <select
-                                value={data.objectFit || "cover"}
-                                onChange={(e) => update("objectFit", e.target.value)}
-                                className={inputClass}
-                            >
-                                <option value="cover">Cover</option>
-                                <option value="contain">Contain</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div>
-                        <label className={labelClass}>Link URL (optional)</label>
-                        <input
-                            value={data.link || ""}
-                            onChange={(e) => update("link", e.target.value)}
-                            placeholder="https://..."
-                            className={inputClass}
-                        />
-                    </div>
-                </div>
-            );
-
-        case "video":
-            return (
-                <div className="space-y-3">
-                    <div>
-                        <label className={labelClass}>Title (optional)</label>
-                        <input
-                            value={data.title || ""}
-                            onChange={(e) => update("title", e.target.value)}
-                            className={inputClass}
-                        />
-                    </div>
-                    <div>
-                        <label className={labelClass}>Video URL (YouTube, Vimeo, or .mp4)</label>
-                        <input
-                            value={data.src || ""}
-                            onChange={(e) => update("src", e.target.value)}
-                            placeholder="https://www.youtube.com/watch?v=..."
-                            className={inputClass}
-                        />
-                    </div>
-                    <div>
-                        <label className={labelClass}>Aspect Ratio</label>
-                        <select
-                            value={data.aspectRatio || "16:9"}
-                            onChange={(e) => update("aspectRatio", e.target.value)}
-                            className={inputClass}
-                        >
-                            <option value="16:9">Widescreen (16:9)</option>
-                            <option value="4:3">Classic (4:3)</option>
-                            <option value="1:1">Square (1:1)</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label className={labelClass}>Caption</label>
-                        <input
-                            value={data.caption || ""}
-                            onChange={(e) => update("caption", e.target.value)}
-                            className={inputClass}
-                        />
-                    </div>
-                </div>
-            );
-
-        case "card":
-            return (
-                <div className="space-y-3">
-                    <div>
-                        <label className={labelClass}>Card Image URL</label>
-                        <input
-                            value={data.image || ""}
-                            onChange={(e) => update("image", e.target.value)}
-                            placeholder="https://..."
-                            className={inputClass}
-                        />
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                        <div>
-                            <label className={labelClass}>Badge</label>
-                            <input
-                                value={data.badge || ""}
-                                onChange={(e) => update("badge", e.target.value)}
-                                placeholder="Featured"
-                                className={inputClass}
-                            />
-                        </div>
-                        <div>
-                            <label className={labelClass}>Price / Tag</label>
-                            <input
-                                value={data.price || ""}
-                                onChange={(e) => update("price", e.target.value)}
-                                placeholder="₹999"
-                                className={inputClass}
-                            />
-                        </div>
-                    </div>
-                    <div>
-                        <label className={labelClass}>Title</label>
-                        <input
-                            value={data.title || ""}
-                            onChange={(e) => update("title", e.target.value)}
-                            className={inputClass}
-                        />
-                    </div>
-                    <div>
-                        <label className={labelClass}>Description</label>
-                        <textarea
-                            rows={3}
-                            value={data.subtitle || ""}
-                            onChange={(e) => update("subtitle", e.target.value)}
-                            className={inputClass}
-                        />
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                        <div>
-                            <label className={labelClass}>Button Text</label>
-                            <input
-                                value={data.buttonText || ""}
-                                onChange={(e) => update("buttonText", e.target.value)}
-                                className={inputClass}
-                            />
-                        </div>
-                        <div>
-                            <label className={labelClass}>Button Link</label>
-                            <input
-                                value={data.buttonLink || ""}
-                                onChange={(e) => update("buttonLink", e.target.value)}
-                                className={inputClass}
-                            />
-                        </div>
-                    </div>
-                    <div>
-                        <label className={labelClass}>Card Surface</label>
-                        <select
-                            value={data.cardStyle || "elevated"}
-                            onChange={(e) => update("cardStyle", e.target.value)}
-                            className={inputClass}
-                        >
-                            <option value="elevated">Elevated Shadow</option>
-                            <option value="bordered">Bordered</option>
-                            <option value="flat">Flat</option>
-                        </select>
-                    </div>
-                </div>
-            );
-
-        case "icon_box":
-            return (
-                <div className="space-y-3">
-                    <div>
-                        <label className={labelClass}>Icon</label>
-                        <select
-                            value={data.icon || "sparkles"}
-                            onChange={(e) => update("icon", e.target.value)}
-                            className={inputClass}
-                        >
-                            <option value="sparkles">Sparkles</option>
-                            <option value="bolt">Bolt / Fast</option>
-                            <option value="shield">Shield / Secure</option>
-                            <option value="star">Star</option>
-                            <option value="heart">Heart</option>
-                            <option value="support">Support</option>
-                            <option value="truck">Shipping</option>
-                            <option value="check">Checkmark</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label className={labelClass}>Title</label>
-                        <input
-                            value={data.title || ""}
-                            onChange={(e) => update("title", e.target.value)}
-                            className={inputClass}
-                        />
-                    </div>
-                    <div>
-                        <label className={labelClass}>Description</label>
-                        <textarea
-                            rows={3}
-                            value={data.text || ""}
-                            onChange={(e) => update("text", e.target.value)}
-                            className={inputClass}
-                        />
-                    </div>
-                </div>
-            );
-
-        case "list": {
-            const listItems = Array.isArray(data.items) ? data.items : [];
-            return (
-                <div className="space-y-3">
-                    <div>
-                        <label className={labelClass}>List Heading</label>
-                        <input
-                            value={data.title || ""}
-                            onChange={(e) => update("title", e.target.value)}
-                            className={inputClass}
-                        />
-                    </div>
-                    <div>
-                        <label className={labelClass}>List Marker</label>
-                        <select
-                            value={data.styleType || "check"}
-                            onChange={(e) => update("styleType", e.target.value)}
-                            className={inputClass}
-                        >
-                            <option value="check">Checkmark</option>
-                            <option value="bullet">Bullet Dot</option>
-                            <option value="number">Numbered Steps</option>
-                        </select>
-                    </div>
-                    <div className="space-y-2">
-                        <div className="flex items-center justify-between">
-                            <label className="text-[11px] font-medium text-gray-600">
-                                Items ({listItems.length})
-                            </label>
-                            <button
-                                type="button"
-                                onClick={() =>
-                                    update("items", [...listItems, { text: "New point" }])
-                                }
-                                className="text-[10px] font-bold text-orange-600 hover:underline cursor-pointer"
-                            >
-                                + Add item
-                            </button>
-                        </div>
-                        {listItems.map((it, idx) => (
-                            <div key={idx} className="flex items-center gap-1.5">
-                                <input
-                                    value={typeof it === "string" ? it : it?.text || ""}
-                                    onChange={(e) => {
-                                        const next = [...listItems];
-                                        next[idx] = { text: e.target.value };
-                                        update("items", next);
-                                    }}
-                                    className={inputClass}
-                                />
-                                <button
-                                    type="button"
-                                    onClick={() =>
-                                        update(
-                                            "items",
-                                            listItems.filter((_, i) => i !== idx)
-                                        )
-                                    }
-                                    className="rounded p-1.5 text-red-500 hover:bg-red-50 cursor-pointer"
-                                    aria-label="Remove item"
-                                >
-                                    <Trash2 size={13} />
-                                </button>
-                            </div>
-                        ))}
-                    </div>
-                </div>
-            );
-        }
-
-        case "alert":
-            return (
-                <div className="space-y-3">
-                    <div>
-                        <label className={labelClass}>Tone</label>
-                        <select
-                            value={data.tone || "info"}
-                            onChange={(e) => update("tone", e.target.value)}
-                            className={inputClass}
-                        >
-                            <option value="info">Info Blue</option>
-                            <option value="success">Success Green</option>
-                            <option value="warning">Warning Amber</option>
-                            <option value="brand">Brand Tint</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label className={labelClass}>Alert Title</label>
-                        <input
-                            value={data.title || ""}
-                            onChange={(e) => update("title", e.target.value)}
-                            className={inputClass}
-                        />
-                    </div>
-                    <div>
-                        <label className={labelClass}>Message</label>
-                        <textarea
-                            rows={3}
-                            value={data.text || ""}
-                            onChange={(e) => update("text", e.target.value)}
-                            className={inputClass}
-                        />
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                        <input
-                            value={data.buttonText || ""}
-                            onChange={(e) => update("buttonText", e.target.value)}
-                            placeholder="Button text"
-                            className={inputClass}
-                        />
-                        <input
-                            value={data.buttonLink || ""}
-                            onChange={(e) => update("buttonLink", e.target.value)}
-                            placeholder="#products"
-                            className={inputClass}
-                        />
-                    </div>
-                </div>
-            );
-
-        case "divider":
-            return (
-                <div className="space-y-3">
-                    <div className="grid grid-cols-2 gap-2">
-                        <div>
-                            <label className={labelClass}>Line Style</label>
-                            <select
-                                value={data.styleType || "solid"}
-                                onChange={(e) => update("styleType", e.target.value)}
-                                className={inputClass}
-                            >
-                                <option value="solid">Solid</option>
-                                <option value="dashed">Dashed</option>
-                                <option value="dotted">Dotted</option>
-                                <option value="gradient">Brand Gradient</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label className={labelClass}>Thickness</label>
-                            <input
-                                value={data.thickness || "1px"}
-                                onChange={(e) => update("thickness", e.target.value)}
-                                placeholder="1px"
-                                className={inputClass}
-                            />
-                        </div>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                        <div>
-                            <label className={labelClass}>Width</label>
-                            <input
-                                value={data.width || "100%"}
-                                onChange={(e) => update("width", e.target.value)}
-                                placeholder="100% or 240px"
-                                className={inputClass}
-                            />
-                        </div>
-                        <div>
-                            <label className={labelClass}>Center Label</label>
-                            <input
-                                value={data.label || ""}
-                                onChange={(e) => update("label", e.target.value)}
-                                placeholder="Optional text"
-                                className={inputClass}
-                            />
-                        </div>
-                    </div>
-                </div>
-            );
-
-        case "spacer":
-            return (
-                <div className="space-y-3">
-                    <div>
-                        <label className={labelClass}>Spacer Height</label>
-                        <select
-                            value={data.height || "56px"}
-                            onChange={(e) => update("height", e.target.value)}
-                            className={inputClass}
-                        >
-                            <option value="24px">Extra Small (24px)</option>
-                            <option value="40px">Small (40px)</option>
-                            <option value="56px">Medium (56px)</option>
-                            <option value="80px">Large (80px)</option>
-                            <option value="120px">Extra Large (120px)</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label className={labelClass}>Custom Height</label>
-                        <input
-                            value={data.height || ""}
-                            onChange={(e) => update("height", e.target.value)}
-                            placeholder="e.g. 64px"
-                            className={inputClass}
-                        />
-                    </div>
-                </div>
-            );
-
-        case "socials": {
-            const socialItems = Array.isArray(data.items) ? data.items : [];
-            return (
-                <div className="space-y-3">
-                    <div>
-                        <label className={labelClass}>Heading</label>
-                        <input
-                            value={data.heading || ""}
-                            onChange={(e) => update("heading", e.target.value)}
-                            className={inputClass}
-                        />
-                    </div>
-                    <div className="space-y-2">
-                        <div className="flex items-center justify-between">
-                            <label className="text-[11px] font-medium text-gray-600">
-                                Social Profiles
-                            </label>
-                            <button
-                                type="button"
-                                onClick={() =>
-                                    update("items", [
-                                        ...socialItems,
-                                        { platform: "instagram", url: "https://", label: "Instagram" },
-                                    ])
-                                }
-                                className="text-[10px] font-bold text-orange-600 hover:underline cursor-pointer"
-                            >
-                                + Add link
-                            </button>
-                        </div>
-                        {socialItems.map((it, idx) => (
-                            <div key={idx} className="space-y-1.5 rounded-lg border border-gray-100 bg-gray-50 p-2">
-                                <div className="flex items-center gap-1.5">
-                                    <select
-                                        value={it.platform || "instagram"}
-                                        onChange={(e) => {
-                                            const next = [...socialItems];
-                                            next[idx] = { ...it, platform: e.target.value };
-                                            update("items", next);
-                                        }}
-                                        className={inputClass}
-                                    >
-                                        <option value="instagram">Instagram</option>
-                                        <option value="twitter">X / Twitter</option>
-                                        <option value="facebook">Facebook</option>
-                                        <option value="linkedin">LinkedIn</option>
-                                        <option value="youtube">YouTube</option>
-                                    </select>
-                                    <button
-                                        type="button"
-                                        onClick={() =>
-                                            update(
-                                                "items",
-                                                socialItems.filter((_, i) => i !== idx)
-                                            )
-                                        }
-                                        className="rounded p-1 text-red-500 hover:bg-red-50 cursor-pointer"
-                                    >
-                                        <Trash2 size={13} />
-                                    </button>
-                                </div>
-                                <input
-                                    value={it.label || ""}
-                                    onChange={(e) => {
-                                        const next = [...socialItems];
-                                        next[idx] = { ...it, label: e.target.value };
-                                        update("items", next);
-                                    }}
-                                    placeholder="Label"
-                                    className={inputClass}
-                                />
-                                <input
-                                    value={it.url || ""}
-                                    onChange={(e) => {
-                                        const next = [...socialItems];
-                                        next[idx] = { ...it, url: e.target.value };
-                                        update("items", next);
-                                    }}
-                                    placeholder="https://..."
-                                    className={inputClass}
-                                />
-                            </div>
-                        ))}
-                    </div>
-                </div>
-            );
-        }
-
-        default:
-            return null;
-    }
+            </div>
+        </div>
+    );
 }
 
 export default function PropertiesInspector({
@@ -866,7 +209,6 @@ export default function PropertiesInspector({
     config,
     setConfig,
     onSelectElement,
-    onMutateSection,
     onMutateContainerChild,
     onClose,
 }) {
@@ -893,201 +235,39 @@ export default function PropertiesInspector({
         ? (customObj?.elements || []).find((el) => el.id === selectedElement.elementId) || null
         : null;
 
-    const targetObj = isChildSelected ? childObj : coreObj || customObj;
+    const targetSectionObj = coreObj || customObj;
+    const subKey = selectedElement?.subKey || "section";
+    const itemIndex =
+        typeof selectedElement?.itemIndex === "number" ? selectedElement.itemIndex : 0;
+    const isSubElement = !isChildSelected && subKey !== "section";
 
-    // Unified updater for target styles / layout / customCss / root properties
-    const updateTarget = (group, property, value) => {
-        if (!selectedId || !targetObj) return;
-
-        if (isChildSelected) {
-            setConfig((prev) => {
-                const container = prev.custom?.[selectedId];
-                if (!container) return prev;
-                return {
-                    ...prev,
-                    custom: {
-                        ...prev.custom,
-                        [selectedId]: {
-                            ...container,
-                            elements: (container.elements || []).map((el) => {
-                                if (el.id !== selectedElement.elementId) return el;
-                                if (group === "root") {
-                                    if (property === "kind") {
-                                        return {
-                                            ...el,
-                                            kind: value,
-                                            label: ELEMENT_LABELS[value] || el.label,
-                                            data: makeElementData(value, el.data),
-                                        };
-                                    }
-                                    return { ...el, [property]: value };
-                                }
-                                return {
-                                    ...el,
-                                    [group]: {
-                                        ...(el[group] || {}),
-                                        [property]: value,
-                                    },
-                                };
-                            }),
-                        },
-                    },
-                };
-            });
-            return;
-        }
-
-        if (isCore) {
-            setConfig((prev) => {
-                const curr = prev[selectedId] || {};
-                if (group === "root") {
-                    return {
-                        ...prev,
-                        [selectedId]: {
-                            ...curr,
-                            [property]: value,
-                        },
-                    };
-                }
+    const updateSectionField = (patch) => {
+        if (!selectedId) return;
+        setConfig((prev) => {
+            if (isCore) {
                 return {
                     ...prev,
                     [selectedId]: {
-                        ...curr,
-                        [group]: {
-                            ...(curr[group] || {}),
-                            [property]: value,
-                        },
+                        ...(prev[selectedId] || {}),
+                        ...patch,
                     },
                 };
-            });
-            return;
-        }
-
-        if (customObj) {
-            if (group === "root" && property === "label") {
-                setConfig((prev) => ({
-                    ...prev,
-                    sections: (prev.sections || []).map((s) =>
-                        s.id === selectedId ? { ...s, label: value } : s
-                    ),
-                }));
-                return;
             }
-
-            setConfig((prev) => {
-                const curr = prev.custom?.[selectedId] || {};
-                if (group === "root") {
-                    if (curr.type === "element" && property === "kind") {
-                        return {
-                            ...prev,
-                            custom: {
-                                ...prev.custom,
-                                [selectedId]: {
-                                    ...curr,
-                                    kind: value,
-                                    data: makeElementData(value, curr.data),
-                                },
-                            },
-                        };
-                    }
-                    return {
-                        ...prev,
-                        custom: {
-                            ...prev.custom,
-                            [selectedId]: {
-                                ...curr,
-                                [property]: value,
-                            },
-                        },
-                    };
-                }
-                return {
-                    ...prev,
-                    custom: {
-                        ...prev.custom,
-                        [selectedId]: {
-                            ...curr,
-                            [group]: {
-                                ...(curr[group] || {}),
-                                [property]: value,
-                            },
-                        },
-                    },
-                };
-            });
-        }
-    };
-
-    const resetStyle = () => {
-        if (!selectedId || !targetObj) return;
-        if (isChildSelected) {
-            setConfig((prev) => ({
+            return {
                 ...prev,
                 custom: {
-                    ...prev.custom,
+                    ...(prev.custom || {}),
                     [selectedId]: {
-                        ...prev.custom[selectedId],
-                        elements: (prev.custom[selectedId]?.elements || []).map((el) =>
-                            el.id === selectedElement.elementId
-                                ? { ...el, styles: {}, layout: {}, customCss: "" }
-                                : el
-                        ),
+                        ...(prev.custom?.[selectedId] || {}),
+                        ...patch,
                     },
                 },
-            }));
-            return;
-        }
-        if (isCore) {
-            setConfig((prev) => ({
-                ...prev,
-                [selectedId]: {
-                    ...prev[selectedId],
-                    styles: {},
-                    layout: {},
-                    customCss: "",
-                },
-            }));
-            return;
-        }
-        setConfig((prev) => ({
-            ...prev,
-            custom: {
-                ...prev.custom,
-                [selectedId]: {
-                    ...prev.custom[selectedId],
-                    styles: {},
-                    layout: {},
-                    customCss: "",
-                },
-            },
-        }));
+            };
+        });
     };
 
-    const styles = targetObj?.styles || {};
-    const layout = targetObj?.layout || {};
-    const customCss = targetObj?.customCss || "";
-
-    const title = isChildSelected
-        ? childObj?.label || ELEMENT_LABELS[childObj?.kind] || "Element"
-        : sectionMeta?.label ||
-          selectedElement?.label ||
-          selectedElement?.name ||
-          selectedId ||
-          "Element";
-
-    const typeSubtitle = isChildSelected
-        ? `${ELEMENT_LABELS[childObj?.kind] || "Child"} inside ${sectionMeta?.label || "Container"}`
-        : customObj?.type === "element"
-            ? `Element · ${ELEMENT_LABELS[customObj.kind] || customObj.kind}`
-            : customObj?.type
-                ? `Section · ${CUSTOM_TYPES[customObj.type]?.label || customObj.type}`
-                : isCore
-                    ? `Built-in Section`
-                    : selectedElement?.type || "Element";
-
-    const addChildToActiveContainer = (kind) => {
-        if (!selectedId || customObj?.type !== "container") return;
-        const child = makeContainerChild(kind);
+    const updateChildField = (patch) => {
+        if (!selectedId || !isChildSelected) return;
         setConfig((prev) => {
             const container = prev.custom?.[selectedId];
             if (!container) return prev;
@@ -1097,594 +277,1215 @@ export default function PropertiesInspector({
                     ...prev.custom,
                     [selectedId]: {
                         ...container,
-                        elements: [...(container.elements || []), child],
+                        elements: (container.elements || []).map((el) =>
+                            el.id === selectedElement.elementId ? { ...el, ...patch } : el
+                        ),
                     },
                 },
             };
         });
-        onSelectElement?.({
-            type: "child",
-            sectionId: selectedId,
-            elementId: child.id,
-            label: child.label,
+    };
+
+    const updateStyleOrLayout = (group, prop, value) => {
+        if (!selectedId || !targetSectionObj) return;
+
+        if (isChildSelected && childObj) {
+            updateChildField({
+                [group]: {
+                    ...(childObj[group] || {}),
+                    [prop]: value,
+                },
+            });
+            return;
+        }
+
+        if (isSubElement) {
+            const mapKey = group === "styles" ? "elementStyles" : "elementLayouts";
+            const currentMap = targetSectionObj[mapKey] || {};
+            updateSectionField({
+                [mapKey]: {
+                    ...currentMap,
+                    [subKey]: {
+                        ...(currentMap[subKey] || {}),
+                        [prop]: value,
+                    },
+                },
+            });
+            return;
+        }
+
+        updateSectionField({
+            [group]: {
+                ...(targetSectionObj[group] || {}),
+                [prop]: value,
+            },
         });
     };
 
-    const renderCoreContent = () => {
-        if (!coreObj) return null;
-        const setCore = (patch) =>
-            setConfig((prev) => ({
-                ...prev,
-                [selectedId]: {
-                    ...(prev[selectedId] || {}),
-                    ...patch,
+    const resetStyles = () => {
+        if (!selectedId || !targetSectionObj) return;
+        if (isChildSelected && childObj) {
+            updateChildField({ styles: {}, layout: {} });
+            return;
+        }
+        if (isSubElement) {
+            updateSectionField({
+                elementStyles: {
+                    ...(targetSectionObj.elementStyles || {}),
+                    [subKey]: {},
                 },
-            }));
+                elementLayouts: {
+                    ...(targetSectionObj.elementLayouts || {}),
+                    [subKey]: {},
+                },
+            });
+            return;
+        }
+        updateSectionField({ styles: {}, layout: {} });
+    };
 
-        switch (selectedId) {
-            case "navbar":
+    const activeStyles = isChildSelected
+        ? childObj?.styles || {}
+        : isSubElement
+          ? targetSectionObj?.elementStyles?.[subKey] || {}
+          : targetSectionObj?.styles || {};
+
+    const activeLayout = isChildSelected
+        ? childObj?.layout || {}
+        : isSubElement
+          ? targetSectionObj?.elementLayouts?.[subKey] || {}
+          : targetSectionObj?.layout || {};
+
+    const renderSubElementContent = () => {
+        if (!targetSectionObj) return null;
+
+        // ---- NAVBAR SPECIFIC ELEMENTS ----
+        if (selectedId === "navbar") {
+            if (subKey === "logo") {
                 return (
                     <div className="space-y-4">
-                        <div>
-                            <label className={labelClass}>Navbar Design Preset</label>
-                            <div className="grid grid-cols-2 gap-1.5">
-                                {NAVBAR_PRESETS.map((preset) => (
-                                    <button
-                                        key={preset.id}
-                                        type="button"
-                                        onClick={() => setCore(preset.patch)}
-                                        className="rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-2 text-left text-[11px] font-semibold text-gray-700 transition hover:border-orange-300 hover:bg-orange-50 hover:text-orange-700 cursor-pointer"
-                                    >
-                                        {preset.label}
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
+                        <ImagePreviewEditor
+                            label="Logo Image"
+                            value={coreObj.logoImg}
+                            onChange={(val) => updateSectionField({ logoImg: val })}
+                        />
                         <div>
                             <label className={labelClass}>Brand Logo Name</label>
                             <input
                                 value={coreObj.logoName || ""}
-                                onChange={(e) => setCore({ logoName: e.target.value })}
-                                className={inputClass}
-                            />
-                        </div>
-                        <div>
-                            <label className={labelClass}>Logo Image URL</label>
-                            <input
-                                value={coreObj.logoImg || ""}
-                                onChange={(e) => setCore({ logoImg: e.target.value })}
-                                placeholder="/logo.png or https://..."
-                                className={inputClass}
-                            />
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                            <label className="flex items-center gap-2 rounded-lg border border-gray-200 p-2 text-[11px] font-medium text-gray-700 cursor-pointer">
-                                <input
-                                    type="checkbox"
-                                    checked={coreObj.isSticky !== false}
-                                    onChange={(e) => setCore({ isSticky: e.target.checked })}
-                                />
-                                Sticky Header
-                            </label>
-                            <label className="flex items-center gap-2 rounded-lg border border-gray-200 p-2 text-[11px] font-medium text-gray-700 cursor-pointer">
-                                <input
-                                    type="checkbox"
-                                    checked={Boolean(coreObj.enableSearch)}
-                                    onChange={(e) => setCore({ enableSearch: e.target.checked })}
-                                />
-                                Search Bar
-                            </label>
-                            <label className="flex items-center gap-2 rounded-lg border border-gray-200 p-2 text-[11px] font-medium text-gray-700 cursor-pointer">
-                                <input
-                                    type="checkbox"
-                                    checked={Boolean(coreObj.enableCartBadge)}
-                                    onChange={(e) => setCore({ enableCartBadge: e.target.checked })}
-                                />
-                                Cart Badge
-                            </label>
-                            <label className="flex items-center gap-2 rounded-lg border border-gray-200 p-2 text-[11px] font-medium text-gray-700 cursor-pointer">
-                                <input
-                                    type="checkbox"
-                                    checked={Boolean(coreObj.enableAnnouncement)}
-                                    onChange={(e) => setCore({ enableAnnouncement: e.target.checked })}
-                                />
-                                Top Banner
-                            </label>
-                        </div>
-                        {coreObj.enableAnnouncement && (
-                            <div>
-                                <label className={labelClass}>Announcement Banner Text</label>
-                                <input
-                                    value={coreObj.announcementText || ""}
-                                    onChange={(e) => setCore({ announcementText: e.target.value })}
-                                    className={inputClass}
-                                />
-                            </div>
-                        )}
-                        <div className="grid grid-cols-2 gap-2 border-t border-gray-100 pt-3">
-                            <div>
-                                <label className={labelClass}>Login Button Text</label>
-                                <input
-                                    value={coreObj.loginText || ""}
-                                    onChange={(e) => setCore({ loginText: e.target.value })}
-                                    className={inputClass}
-                                />
-                            </div>
-                            <div>
-                                <label className={labelClass}>Sign Up Button Text</label>
-                                <input
-                                    value={coreObj.signUpText || ""}
-                                    onChange={(e) => setCore({ signUpText: e.target.value })}
-                                    className={inputClass}
-                                />
-                            </div>
-                        </div>
-                        <div className="border-t border-gray-100 pt-3 space-y-2">
-                            <div className="flex items-center justify-between">
-                                <span className="text-[11px] font-semibold text-gray-700">
-                                    Navigation Links
-                                </span>
-                                <button
-                                    type="button"
-                                    onClick={() =>
-                                        setCore({
-                                            navLinks: [
-                                                ...(coreObj.navLinks || []),
-                                                { name: "New Link", href: "#", badge: "", children: [] },
-                                            ],
-                                        })
-                                    }
-                                    className="text-[10px] font-bold text-orange-600 hover:underline cursor-pointer"
-                                >
-                                    + Add link
-                                </button>
-                            </div>
-                            {(coreObj.navLinks || []).map((navItem, idx) => (
-                                <div key={idx} className="grid grid-cols-[1fr_1fr_auto] items-center gap-1.5">
-                                    <input
-                                        value={navItem.name || ""}
-                                        onChange={(e) => {
-                                            const next = [...(coreObj.navLinks || [])];
-                                            next[idx] = { ...navItem, name: e.target.value };
-                                            setCore({ navLinks: next });
-                                        }}
-                                        placeholder="Label"
-                                        className={inputClass}
-                                    />
-                                    <input
-                                        value={navItem.href || ""}
-                                        onChange={(e) => {
-                                            const next = [...(coreObj.navLinks || [])];
-                                            next[idx] = { ...navItem, href: e.target.value };
-                                            setCore({ navLinks: next });
-                                        }}
-                                        placeholder="#section"
-                                        className={inputClass}
-                                    />
-                                    <button
-                                        type="button"
-                                        onClick={() =>
-                                            setCore({
-                                                navLinks: (coreObj.navLinks || []).filter(
-                                                    (_, i) => i !== idx
-                                                ),
-                                            })
-                                        }
-                                        className="rounded p-1.5 text-red-500 hover:bg-red-50 cursor-pointer"
-                                    >
-                                        <Trash2 size={13} />
-                                    </button>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-                );
-
-            case "hero":
-                return (
-                    <div className="space-y-4">
-                        <div>
-                            <label className={labelClass}>Hero Design Variant</label>
-                            <select
-                                value={coreObj.variant || "banner"}
-                                onChange={(e) =>
-                                    setConfig((prev) => ({
-                                        ...prev,
-                                        hero: switchHeroVariant(prev.hero || {}, e.target.value),
-                                    }))
-                                }
-                                className={inputClass}
-                            >
-                                {HERO_VARIANTS.map((v) => (
-                                    <option key={v.id} value={v.id}>
-                                        {v.label} — {v.desc}
-                                    </option>
-                                ))}
-                            </select>
-                        </div>
-                        <div>
-                            <label className={labelClass}>Eyebrow Badge</label>
-                            <input
-                                value={coreObj.eyebrow || ""}
-                                onChange={(e) => setCore({ eyebrow: e.target.value })}
-                                placeholder="Small highlight above headline"
-                                className={inputClass}
-                            />
-                        </div>
-                        <div>
-                            <label className={labelClass}>Headline</label>
-                            <textarea
-                                rows={2}
-                                value={coreObj.title || ""}
-                                onChange={(e) => setCore({ title: e.target.value })}
-                                className={inputClass}
-                            />
-                        </div>
-                        <div>
-                            <label className={labelClass}>Subtitle</label>
-                            <textarea
-                                rows={3}
-                                value={coreObj.subtitle || ""}
-                                onChange={(e) => setCore({ subtitle: e.target.value })}
+                                onChange={(e) => updateSectionField({ logoName: e.target.value })}
                                 className={inputClass}
                             />
                         </div>
                         <div className="grid grid-cols-2 gap-2">
                             <div>
-                                <label className={labelClass}>Primary CTA</label>
-                                <input
-                                    value={coreObj.buttonText || ""}
-                                    onChange={(e) => setCore({ buttonText: e.target.value })}
-                                    className={inputClass}
-                                />
-                            </div>
-                            <div>
-                                <label className={labelClass}>Primary Link</label>
-                                <input
-                                    value={coreObj.buttonLink || ""}
-                                    onChange={(e) => setCore({ buttonLink: e.target.value })}
-                                    className={inputClass}
-                                />
-                            </div>
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                            <div>
-                                <label className={labelClass}>Secondary CTA</label>
-                                <input
-                                    value={coreObj.secondaryButtonText || ""}
-                                    onChange={(e) => setCore({ secondaryButtonText: e.target.value })}
-                                    className={inputClass}
-                                />
-                            </div>
-                            <div>
-                                <label className={labelClass}>Secondary Link</label>
-                                <input
-                                    value={coreObj.secondaryButtonLink || ""}
-                                    onChange={(e) => setCore({ secondaryButtonLink: e.target.value })}
-                                    className={inputClass}
-                                />
-                            </div>
-                        </div>
-                        <div>
-                            <label className={labelClass}>Background Image URL</label>
-                            <input
-                                value={coreObj.bgImage || ""}
-                                onChange={(e) => setCore({ bgImage: e.target.value })}
-                                placeholder="https://..."
-                                className={inputClass}
-                            />
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                            <div>
-                                <label className={labelClass}>Height</label>
+                                <label className={labelClass}>Logo Size</label>
                                 <select
-                                    value={coreObj.height || "auto"}
-                                    onChange={(e) => setCore({ height: e.target.value })}
+                                    value={coreObj.logoSize || "md"}
+                                    onChange={(e) => updateSectionField({ logoSize: e.target.value })}
                                     className={inputClass}
                                 >
-                                    <option value="auto">Auto</option>
-                                    <option value="sm">Small (320px)</option>
-                                    <option value="md">Medium (480px)</option>
-                                    <option value="lg">Large (640px)</option>
-                                    <option value="screen">Full Screen</option>
+                                    <option value="sm">Small</option>
+                                    <option value="md">Medium</option>
+                                    <option value="lg">Large</option>
                                 </select>
                             </div>
                             <div>
-                                <label className={labelClass}>Alignment</label>
-                                <select
-                                    value={coreObj.align || "left"}
-                                    onChange={(e) => setCore({ align: e.target.value })}
+                                <label className={labelClass}>Logo Link</label>
+                                <input
+                                    value={coreObj.logoLink || "#top"}
+                                    onChange={(e) => updateSectionField({ logoLink: e.target.value })}
                                     className={inputClass}
-                                >
-                                    <option value="left">Left</option>
-                                    <option value="center">Center</option>
-                                    <option value="right">Right</option>
-                                </select>
+                                />
                             </div>
                         </div>
                     </div>
                 );
+            }
 
-            case "products":
-                return (
-                    <SchemaForm
-                        fields={PRODUCTS_FIELDS}
-                        values={coreObj}
-                        onChange={(k, v) => setCore({ [k]: v })}
-                    />
-                );
-
-            case "about":
-                return (
-                    <SchemaForm
-                        fields={ABOUT_FIELDS}
-                        values={coreObj}
-                        onChange={(k, v) => setCore({ [k]: v })}
-                    />
-                );
-
-            case "testimonials":
-                return (
-                    <SchemaForm
-                        fields={TESTIMONIALS_FIELDS}
-                        values={coreObj}
-                        onChange={(k, v) => setCore({ [k]: v })}
-                    />
-                );
-
-            case "footer":
+            if (subKey === "navLink") {
+                const links = Array.isArray(coreObj.navLinks) ? coreObj.navLinks : [];
+                const item = links[itemIndex] || { name: "", href: "#", badge: "" };
+                const patchLink = (patch) => {
+                    const next = [...links];
+                    next[itemIndex] = { ...item, ...patch };
+                    updateSectionField({ navLinks: next });
+                };
                 return (
                     <div className="space-y-3">
                         <div>
-                            <label className={labelClass}>Footer Logo Name</label>
+                            <label className={labelClass}>Link Label</label>
                             <input
-                                value={coreObj.logoName || ""}
-                                onChange={(e) => setCore({ logoName: e.target.value })}
+                                value={item.name || ""}
+                                onChange={(e) => patchLink({ name: e.target.value })}
                                 className={inputClass}
                             />
                         </div>
                         <div>
-                            <label className={labelClass}>Brand Summary</label>
-                            <textarea
-                                rows={3}
-                                value={coreObj.description || ""}
-                                onChange={(e) => setCore({ description: e.target.value })}
-                                className={inputClass}
-                            />
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                            <div>
-                                <label className={labelClass}>Contact Email</label>
-                                <input
-                                    value={coreObj.email || ""}
-                                    onChange={(e) => setCore({ email: e.target.value })}
-                                    className={inputClass}
-                                />
-                            </div>
-                            <div>
-                                <label className={labelClass}>Phone</label>
-                                <input
-                                    value={coreObj.phone || ""}
-                                    onChange={(e) => setCore({ phone: e.target.value })}
-                                    className={inputClass}
-                                />
-                            </div>
-                        </div>
-                        <div>
-                            <label className={labelClass}>Address</label>
+                            <label className={labelClass}>Destination URL</label>
                             <input
-                                value={coreObj.address || ""}
-                                onChange={(e) => setCore({ address: e.target.value })}
+                                value={item.href || ""}
+                                onChange={(e) => patchLink({ href: e.target.value })}
                                 className={inputClass}
                             />
                         </div>
                         <div>
-                            <label className={labelClass}>Footer Surface Theme</label>
-                            <select
-                                value={coreObj.backgroundColor || "black"}
-                                onChange={(e) => setCore({ backgroundColor: e.target.value })}
-                                className={inputClass}
-                            >
-                                <option value="black">Dark Black</option>
-                                <option value="slate">Slate Dark</option>
-                                <option value="white">White</option>
-                                <option value="gray">Soft Gray</option>
-                                <option value="orange">Brand Orange</option>
-                                <option value="indigo">Indigo</option>
-                                <option value="emerald">Emerald</option>
-                                <option value="rose">Rose</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label className={labelClass}>Copyright Line</label>
+                            <label className={labelClass}>Badge (optional)</label>
                             <input
-                                value={coreObj.copyright || ""}
-                                onChange={(e) => setCore({ copyright: e.target.value })}
+                                value={item.badge || ""}
+                                onChange={(e) => patchLink({ badge: e.target.value })}
+                                placeholder="Hot, New..."
                                 className={inputClass}
                             />
                         </div>
                     </div>
                 );
+            }
 
-            default:
-                return null;
+            if (subKey === "loginButton") {
+                return (
+                    <div className="space-y-3">
+                        <label className="flex items-center gap-2 text-xs font-medium text-gray-700 cursor-pointer">
+                            <input
+                                type="checkbox"
+                                checked={coreObj.showLoginButton !== false}
+                                onChange={(e) =>
+                                    updateSectionField({ showLoginButton: e.target.checked })
+                                }
+                            />
+                            Show Login Button
+                        </label>
+                        <div>
+                            <label className={labelClass}>Button Text</label>
+                            <input
+                                value={coreObj.loginText || ""}
+                                onChange={(e) => updateSectionField({ loginText: e.target.value })}
+                                className={inputClass}
+                            />
+                        </div>
+                        <div>
+                            <label className={labelClass}>Button Link</label>
+                            <input
+                                value={coreObj.loginLink || "#"}
+                                onChange={(e) => updateSectionField({ loginLink: e.target.value })}
+                                className={inputClass}
+                            />
+                        </div>
+                    </div>
+                );
+            }
+
+            if (subKey === "signUpButton") {
+                return (
+                    <div className="space-y-3">
+                        <label className="flex items-center gap-2 text-xs font-medium text-gray-700 cursor-pointer">
+                            <input
+                                type="checkbox"
+                                checked={coreObj.showSignUpButton !== false}
+                                onChange={(e) =>
+                                    updateSectionField({ showSignUpButton: e.target.checked })
+                                }
+                            />
+                            Show Sign Up Button
+                        </label>
+                        <div>
+                            <label className={labelClass}>Button Text</label>
+                            <input
+                                value={coreObj.signUpText || ""}
+                                onChange={(e) => updateSectionField({ signUpText: e.target.value })}
+                                className={inputClass}
+                            />
+                        </div>
+                        <div>
+                            <label className={labelClass}>Button Link</label>
+                            <input
+                                value={coreObj.signUpLink || "#"}
+                                onChange={(e) => updateSectionField({ signUpLink: e.target.value })}
+                                className={inputClass}
+                            />
+                        </div>
+                    </div>
+                );
+            }
+
+            if (subKey === "announcement") {
+                return (
+                    <div className="space-y-3">
+                        <label className="flex items-center gap-2 text-xs font-medium text-gray-700 cursor-pointer">
+                            <input
+                                type="checkbox"
+                                checked={Boolean(coreObj.enableAnnouncement)}
+                                onChange={(e) =>
+                                    updateSectionField({ enableAnnouncement: e.target.checked })
+                                }
+                            />
+                            Show Announcement Bar
+                        </label>
+                        <div>
+                            <label className={labelClass}>Announcement Text</label>
+                            <input
+                                value={coreObj.announcementText || ""}
+                                onChange={(e) =>
+                                    updateSectionField({ announcementText: e.target.value })
+                                }
+                                className={inputClass}
+                            />
+                        </div>
+                        <div>
+                            <label className={labelClass}>Link URL</label>
+                            <input
+                                value={coreObj.announcementLink || ""}
+                                onChange={(e) =>
+                                    updateSectionField({ announcementLink: e.target.value })
+                                }
+                                className={inputClass}
+                            />
+                        </div>
+                    </div>
+                );
+            }
         }
+
+        // ---- HERO SPECIFIC ELEMENTS ----
+        if (selectedId === "hero") {
+            if (subKey === "title" || subKey === "subtitle" || subKey === "eyebrow") {
+                const labelMap = {
+                    title: "Hero Headline",
+                    subtitle: "Hero Subtitle",
+                    eyebrow: "Eyebrow Label",
+                };
+                return (
+                    <div>
+                        <label className={labelClass}>{labelMap[subKey]}</label>
+                        <textarea
+                            rows={subKey === "subtitle" ? 4 : 3}
+                            value={coreObj[subKey] || ""}
+                            onChange={(e) => updateSectionField({ [subKey]: e.target.value })}
+                            className={inputClass}
+                        />
+                    </div>
+                );
+            }
+
+            if (subKey === "primaryButton") {
+                return (
+                    <div className="space-y-3">
+                        <div>
+                            <label className={labelClass}>Button Text</label>
+                            <input
+                                value={coreObj.buttonText || ""}
+                                onChange={(e) => updateSectionField({ buttonText: e.target.value })}
+                                className={inputClass}
+                            />
+                        </div>
+                        <div>
+                            <label className={labelClass}>Button Link</label>
+                            <input
+                                value={coreObj.buttonLink || ""}
+                                onChange={(e) => updateSectionField({ buttonLink: e.target.value })}
+                                className={inputClass}
+                            />
+                        </div>
+                    </div>
+                );
+            }
+
+            if (subKey === "secondaryButton") {
+                return (
+                    <div className="space-y-3">
+                        <div>
+                            <label className={labelClass}>Secondary Button Text</label>
+                            <input
+                                value={coreObj.secondaryButtonText || ""}
+                                onChange={(e) =>
+                                    updateSectionField({ secondaryButtonText: e.target.value })
+                                }
+                                className={inputClass}
+                            />
+                        </div>
+                        <div>
+                            <label className={labelClass}>Secondary Button Link</label>
+                            <input
+                                value={coreObj.secondaryButtonLink || ""}
+                                onChange={(e) =>
+                                    updateSectionField({ secondaryButtonLink: e.target.value })
+                                }
+                                className={inputClass}
+                            />
+                        </div>
+                    </div>
+                );
+            }
+
+            if (subKey === "tertiaryButton") {
+                return (
+                    <div className="space-y-3">
+                        <div>
+                            <label className={labelClass}>Tertiary Button Text</label>
+                            <input
+                                value={coreObj.tertiaryButtonText || ""}
+                                onChange={(e) =>
+                                    updateSectionField({ tertiaryButtonText: e.target.value })
+                                }
+                                className={inputClass}
+                            />
+                        </div>
+                        <div>
+                            <label className={labelClass}>Tertiary Button Link</label>
+                            <input
+                                value={coreObj.tertiaryButtonLink || ""}
+                                onChange={(e) =>
+                                    updateSectionField({ tertiaryButtonLink: e.target.value })
+                                }
+                                className={inputClass}
+                            />
+                        </div>
+                    </div>
+                );
+            }
+
+            if (["bgImage", "productImg", "avatarSrc", "image"].includes(subKey)) {
+                const labelMap = {
+                    bgImage: "Hero Background Image",
+                    productImg: "Hero Product Image",
+                    avatarSrc: "Profile Avatar Image",
+                    image: "Hero Feature Image",
+                };
+                return (
+                    <ImagePreviewEditor
+                        label={labelMap[subKey]}
+                        value={coreObj[subKey]}
+                        onChange={(val) => updateSectionField({ [subKey]: val })}
+                    />
+                );
+            }
+
+            if (subKey === "tileImage") {
+                const tiles = Array.isArray(coreObj.tiles) ? coreObj.tiles : [];
+                const tile = tiles[itemIndex] || {};
+                const patchTile = (patch) => {
+                    const next = [...tiles];
+                    next[itemIndex] = { ...tile, ...patch };
+                    updateSectionField({ tiles: next });
+                };
+                return (
+                    <div className="space-y-3">
+                        <ImagePreviewEditor
+                            label="Tile Image"
+                            value={tile.image}
+                            onChange={(val) => patchTile({ image: val })}
+                        />
+                        <input
+                            value={tile.name || ""}
+                            onChange={(e) => patchTile({ name: e.target.value })}
+                            placeholder="Tile name"
+                            className={inputClass}
+                        />
+                        <input
+                            value={tile.price || ""}
+                            onChange={(e) => patchTile({ price: e.target.value })}
+                            placeholder="Price"
+                            className={inputClass}
+                        />
+                    </div>
+                );
+            }
+
+            if (subKey === "placeImage") {
+                const places = Array.isArray(coreObj.places) ? coreObj.places : [];
+                const place = places[itemIndex] || {};
+                const patchPlace = (patch) => {
+                    const next = [...places];
+                    next[itemIndex] = { ...place, ...patch };
+                    updateSectionField({ places: next });
+                };
+                return (
+                    <div className="space-y-3">
+                        <ImagePreviewEditor
+                            label="Slide Card Image"
+                            value={place.image}
+                            onChange={(val) => patchPlace({ image: val })}
+                        />
+                        <input
+                            value={place.title || ""}
+                            onChange={(e) => patchPlace({ title: e.target.value })}
+                            placeholder="Card title"
+                            className={inputClass}
+                        />
+                    </div>
+                );
+            }
+        }
+
+        // ---- PRODUCTS SPECIFIC ELEMENTS ----
+        if (selectedId === "products") {
+            if (subKey === "sectionTitle" || subKey === "subtitle") {
+                return (
+                    <div>
+                        <label className={labelClass}>
+                            {subKey === "sectionTitle" ? "Products Heading" : "Products Subtitle"}
+                        </label>
+                        <textarea
+                            rows={subKey === "subtitle" ? 3 : 2}
+                            value={coreObj[subKey] || ""}
+                            onChange={(e) => updateSectionField({ [subKey]: e.target.value })}
+                            className={inputClass}
+                        />
+                    </div>
+                );
+            }
+
+            if (subKey === "productButton") {
+                const items = Array.isArray(coreObj.items) ? coreObj.items : [];
+                const prod = items[itemIndex] || {};
+                const patchProd = (patch) => {
+                    const next = [...items];
+                    next[itemIndex] = { ...prod, ...patch };
+                    updateSectionField({ items: next });
+                };
+                return (
+                    <div className="space-y-3">
+                        <label className="flex items-center gap-2 text-xs font-medium text-gray-700 cursor-pointer">
+                            <input
+                                type="checkbox"
+                                checked={coreObj.showButton !== false}
+                                onChange={(e) =>
+                                    updateSectionField({ showButton: e.target.checked })
+                                }
+                            />
+                            Show Product Card Buttons
+                        </label>
+                        <div>
+                            <label className={labelClass}>Button Label</label>
+                            <input
+                                value={coreObj.buttonText || ""}
+                                onChange={(e) => updateSectionField({ buttonText: e.target.value })}
+                                className={inputClass}
+                            />
+                        </div>
+                        <div>
+                            <label className={labelClass}>This Product Link</label>
+                            <input
+                                value={prod.link || "#"}
+                                onChange={(e) => patchProd({ link: e.target.value })}
+                                className={inputClass}
+                            />
+                        </div>
+                    </div>
+                );
+            }
+
+            if (subKey === "productImage" || subKey === "productItem") {
+                const items = Array.isArray(coreObj.items) ? coreObj.items : [];
+                const prod = items[itemIndex] || {};
+                const patchProd = (patch) => {
+                    const next = [...items];
+                    next[itemIndex] = { ...prod, ...patch };
+                    updateSectionField({ items: next });
+                };
+                return (
+                    <div className="space-y-3">
+                        <ImagePreviewEditor
+                            label="Product Image"
+                            value={prod.image}
+                            onChange={(val) => patchProd({ image: val })}
+                        />
+                        <div>
+                            <label className={labelClass}>Product Name</label>
+                            <input
+                                value={prod.name || ""}
+                                onChange={(e) => patchProd({ name: e.target.value })}
+                                className={inputClass}
+                            />
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                            <div>
+                                <label className={labelClass}>Price</label>
+                                <input
+                                    value={prod.price || ""}
+                                    onChange={(e) => patchProd({ price: e.target.value })}
+                                    className={inputClass}
+                                />
+                            </div>
+                            <div>
+                                <label className={labelClass}>Category</label>
+                                <input
+                                    value={prod.category || ""}
+                                    onChange={(e) => patchProd({ category: e.target.value })}
+                                    className={inputClass}
+                                />
+                            </div>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                            <div>
+                                <label className={labelClass}>Badge</label>
+                                <input
+                                    value={prod.badge || ""}
+                                    onChange={(e) => patchProd({ badge: e.target.value })}
+                                    className={inputClass}
+                                />
+                            </div>
+                            <div>
+                                <label className={labelClass}>Link URL</label>
+                                <input
+                                    value={prod.link || ""}
+                                    onChange={(e) => patchProd({ link: e.target.value })}
+                                    className={inputClass}
+                                />
+                            </div>
+                        </div>
+                    </div>
+                );
+            }
+        }
+
+        // ---- ABOUT SPECIFIC ELEMENTS ----
+        if (selectedId === "about") {
+            if (subKey === "image") {
+                return (
+                    <div className="space-y-3">
+                        <ImagePreviewEditor
+                            label="About Section Image"
+                            value={coreObj.image}
+                            onChange={(val) => updateSectionField({ image: val })}
+                        />
+                        <div>
+                            <label className={labelClass}>Image Position</label>
+                            <select
+                                value={coreObj.layout || "image-left"}
+                                onChange={(e) => updateSectionField({ layout: e.target.value })}
+                                className={inputClass}
+                            >
+                                <option value="image-left">Image Left</option>
+                                <option value="image-right">Image Right</option>
+                                <option value="centered">Centered Top</option>
+                            </select>
+                        </div>
+                    </div>
+                );
+            }
+
+            if (subKey === "button") {
+                return (
+                    <div className="space-y-3">
+                        <div>
+                            <label className={labelClass}>Button Text</label>
+                            <input
+                                value={coreObj.buttonText || ""}
+                                onChange={(e) => updateSectionField({ buttonText: e.target.value })}
+                                placeholder="Learn more"
+                                className={inputClass}
+                            />
+                        </div>
+                        <div>
+                            <label className={labelClass}>Button Link</label>
+                            <input
+                                value={coreObj.buttonLink || "#"}
+                                onChange={(e) => updateSectionField({ buttonLink: e.target.value })}
+                                className={inputClass}
+                            />
+                        </div>
+                    </div>
+                );
+            }
+
+            if (["heading", "description", "eyebrow"].includes(subKey)) {
+                return (
+                    <div>
+                        <label className={labelClass}>
+                            {subKey === "heading"
+                                ? "About Heading"
+                                : subKey === "eyebrow"
+                                  ? "Eyebrow Label"
+                                  : "Story Description"}
+                        </label>
+                        <textarea
+                            rows={subKey === "description" ? 6 : 2}
+                            value={coreObj[subKey] || ""}
+                            onChange={(e) => updateSectionField({ [subKey]: e.target.value })}
+                            className={inputClass}
+                        />
+                    </div>
+                );
+            }
+        }
+
+        // ---- TESTIMONIALS SPECIFIC ELEMENTS ----
+        if (selectedId === "testimonials") {
+            if (subKey === "heading" || subKey === "subtitle") {
+                return (
+                    <div>
+                        <label className={labelClass}>
+                            {subKey === "heading" ? "Reviews Heading" : "Reviews Subtitle"}
+                        </label>
+                        <textarea
+                            rows={2}
+                            value={coreObj[subKey] || ""}
+                            onChange={(e) => updateSectionField({ [subKey]: e.target.value })}
+                            className={inputClass}
+                        />
+                    </div>
+                );
+            }
+
+            if (subKey === "reviewItem") {
+                const items = Array.isArray(coreObj.items) ? coreObj.items : [];
+                const rev = items[itemIndex] || {};
+                const patchRev = (patch) => {
+                    const next = [...items];
+                    next[itemIndex] = { ...rev, ...patch };
+                    updateSectionField({ items: next });
+                };
+                return (
+                    <div className="space-y-3">
+                        <ImagePreviewEditor
+                            label="Reviewer Avatar"
+                            value={rev.avatar}
+                            onChange={(val) => patchRev({ avatar: val })}
+                        />
+                        <div className="grid grid-cols-2 gap-2">
+                            <div>
+                                <label className={labelClass}>Name</label>
+                                <input
+                                    value={rev.name || ""}
+                                    onChange={(e) => patchRev({ name: e.target.value })}
+                                    className={inputClass}
+                                />
+                            </div>
+                            <div>
+                                <label className={labelClass}>Role</label>
+                                <input
+                                    value={rev.role || ""}
+                                    onChange={(e) => patchRev({ role: e.target.value })}
+                                    className={inputClass}
+                                />
+                            </div>
+                        </div>
+                        <div>
+                            <label className={labelClass}>Review Quote</label>
+                            <textarea
+                                rows={3}
+                                value={rev.review || ""}
+                                onChange={(e) => patchRev({ review: e.target.value })}
+                                className={inputClass}
+                            />
+                        </div>
+                    </div>
+                );
+            }
+        }
+
+        // ---- FOOTER SPECIFIC ELEMENTS ----
+        if (selectedId === "footer") {
+            if (subKey === "logo") {
+                return (
+                    <div className="space-y-3">
+                        <label className="flex items-center gap-2 text-xs font-medium text-gray-700 cursor-pointer">
+                            <input
+                                type="checkbox"
+                                checked={coreObj.useNavbarLogo !== false}
+                                onChange={(e) =>
+                                    updateSectionField({ useNavbarLogo: e.target.checked })
+                                }
+                            />
+                            Sync with Navbar Logo
+                        </label>
+                        {coreObj.useNavbarLogo === false && (
+                            <>
+                                <ImagePreviewEditor
+                                    label="Footer Logo Image"
+                                    value={coreObj.logoImg}
+                                    onChange={(val) => updateSectionField({ logoImg: val })}
+                                />
+                                <div>
+                                    <label className={labelClass}>Footer Logo Name</label>
+                                    <input
+                                        value={coreObj.logoName || ""}
+                                        onChange={(e) =>
+                                            updateSectionField({ logoName: e.target.value })
+                                        }
+                                        className={inputClass}
+                                    />
+                                </div>
+                            </>
+                        )}
+                    </div>
+                );
+            }
+            if (subKey === "description") {
+                return (
+                    <div>
+                        <label className={labelClass}>Footer Description</label>
+                        <textarea
+                            rows={3}
+                            value={coreObj.description || ""}
+                            onChange={(e) => updateSectionField({ description: e.target.value })}
+                            className={inputClass}
+                        />
+                    </div>
+                );
+            }
+        }
+
+        // ---- CUSTOM SECTIONS SPECIFIC ELEMENTS ----
+        if (!isCore && customObj) {
+            if (subKey === "bgImage" || subKey === "image") {
+                return (
+                    <ImagePreviewEditor
+                        label="Section Image"
+                        value={customObj[subKey]}
+                        onChange={(val) => updateSectionField({ [subKey]: val })}
+                    />
+                );
+            }
+            if (subKey === "itemImage" && Array.isArray(customObj.items)) {
+                const item = customObj.items[itemIndex] || {};
+                const imgKey = "avatar" in item ? "avatar" : "image";
+                const patchItem = (val) => {
+                    const next = [...customObj.items];
+                    next[itemIndex] = { ...item, [imgKey]: val };
+                    updateSectionField({ items: next });
+                };
+                return (
+                    <ImagePreviewEditor
+                        label={`Item ${itemIndex + 1} Image`}
+                        value={item[imgKey]}
+                        onChange={patchItem}
+                    />
+                );
+            }
+            if (subKey === "button") {
+                return (
+                    <div className="space-y-3">
+                        <div>
+                            <label className={labelClass}>Button Text</label>
+                            <input
+                                value={customObj.buttonText || ""}
+                                onChange={(e) => updateSectionField({ buttonText: e.target.value })}
+                                className={inputClass}
+                            />
+                        </div>
+                        <div>
+                            <label className={labelClass}>Button Link</label>
+                            <input
+                                value={customObj.buttonLink || "#"}
+                                onChange={(e) => updateSectionField({ buttonLink: e.target.value })}
+                                className={inputClass}
+                            />
+                        </div>
+                    </div>
+                );
+            }
+            if (subKey === "secondaryButton") {
+                return (
+                    <div className="space-y-3">
+                        <div>
+                            <label className={labelClass}>Secondary Button Text</label>
+                            <input
+                                value={customObj.secondaryButtonText || ""}
+                                onChange={(e) =>
+                                    updateSectionField({ secondaryButtonText: e.target.value })
+                                }
+                                className={inputClass}
+                            />
+                        </div>
+                        <div>
+                            <label className={labelClass}>Secondary Button Link</label>
+                            <input
+                                value={customObj.secondaryButtonLink || "#"}
+                                onChange={(e) =>
+                                    updateSectionField({ secondaryButtonLink: e.target.value })
+                                }
+                                className={inputClass}
+                            />
+                        </div>
+                    </div>
+                );
+            }
+            if (subKey === "heading") {
+                return (
+                    <div>
+                        <label className={labelClass}>Heading Text</label>
+                        <input
+                            value={customObj.heading || ""}
+                            onChange={(e) => updateSectionField({ heading: e.target.value })}
+                            className={inputClass}
+                        />
+                    </div>
+                );
+            }
+            if (subKey === "subtitle") {
+                const textKey = "body" in customObj ? "body" : "subtitle";
+                return (
+                    <div>
+                        <label className={labelClass}>Text Content</label>
+                        <textarea
+                            rows={4}
+                            value={customObj[textKey] || ""}
+                            onChange={(e) => updateSectionField({ [textKey]: e.target.value })}
+                            className={inputClass}
+                        />
+                    </div>
+                );
+            }
+        }
+
+        return null;
     };
 
-    const renderCustomContent = () => {
-        if (!customObj) return null;
-        const setCustom = (patch) =>
-            setConfig((prev) => ({
-                ...prev,
-                custom: {
-                    ...prev.custom,
-                    [selectedId]: {
-                        ...prev.custom[selectedId],
-                        ...patch,
-                    },
-                },
-            }));
+    const renderSectionContent = () => {
+        if (!targetSectionObj) return null;
 
-        if (customObj.type === "element") {
+        if (isChildSelected && childObj) {
+            const data = childObj.data || {};
+            const setData = (nextData) => updateChildField({ data: nextData });
+
             return (
                 <div className="space-y-4">
                     <div>
                         <label className={labelClass}>Element Type</label>
                         <select
-                            value={customObj.kind || "heading"}
-                            onChange={(e) => updateTarget("root", "kind", e.target.value)}
+                            value={childObj.kind || "heading"}
+                            onChange={(e) => {
+                                const nextKind = e.target.value;
+                                updateChildField({
+                                    kind: nextKind,
+                                    label: ELEMENT_LABELS[nextKind] || childObj.label,
+                                    data: makeElementData(nextKind, data),
+                                });
+                            }}
                             className={inputClass}
                         >
-                            {ELEMENT_KIND_OPTIONS.map((opt) => (
-                                <option key={opt.value} value={opt.value}>
-                                    {opt.label}
+                            {ELEMENT_KIND_OPTIONS.map((o) => (
+                                <option key={o.value} value={o.value}>
+                                    {o.label}
                                 </option>
                             ))}
                         </select>
                     </div>
 
-                    <ElementSpecificFields
-                        kind={customObj.kind || "heading"}
-                        data={customObj.data || {}}
-                        onChangeData={(nextData) => setCustom({ data: nextData })}
-                    />
-
-                    <div className="grid grid-cols-2 gap-2 border-t border-gray-100 pt-3">
-                        <div>
-                            <label className={labelClass}>Background</label>
-                            <select
-                                value={customObj.background || "white"}
-                                onChange={(e) => setCustom({ background: e.target.value })}
-                                className={inputClass}
-                            >
-                                {BACKGROUND_OPTIONS.map((o) => (
-                                    <option key={o.value} value={o.value}>
-                                        {o.label}
-                                    </option>
-                                ))}
-                            </select>
+                    {childObj.kind === "image" ? (
+                        <ImagePreviewEditor
+                            label="Image Source"
+                            value={data.src}
+                            onChange={(val) => setData({ ...data, src: val })}
+                        />
+                    ) : childObj.kind === "button" || childObj.kind === "button_group" ? (
+                        <div className="space-y-3">
+                            <div>
+                                <label className={labelClass}>Button Text</label>
+                                <input
+                                    value={data.text || ""}
+                                    onChange={(e) => setData({ ...data, text: e.target.value })}
+                                    className={inputClass}
+                                />
+                            </div>
+                            <div>
+                                <label className={labelClass}>Button Link</label>
+                                <input
+                                    value={data.link || "#"}
+                                    onChange={(e) => setData({ ...data, link: e.target.value })}
+                                    className={inputClass}
+                                />
+                            </div>
                         </div>
-                        <div>
-                            <label className={labelClass}>Section Padding</label>
-                            <select
-                                value={customObj.spacing || "compact"}
-                                onChange={(e) => setCustom({ spacing: e.target.value })}
-                                className={inputClass}
-                            >
-                                {SPACING_OPTIONS.map((o) => (
-                                    <option key={o.value} value={o.value}>
-                                        {o.label}
-                                    </option>
-                                ))}
-                            </select>
+                    ) : (
+                        <div className="space-y-3">
+                            {"text" in data && (
+                                <div>
+                                    <label className={labelClass}>Text</label>
+                                    <textarea
+                                        rows={3}
+                                        value={data.text || ""}
+                                        onChange={(e) => setData({ ...data, text: e.target.value })}
+                                        className={inputClass}
+                                    />
+                                </div>
+                            )}
+                            {"title" in data && (
+                                <div>
+                                    <label className={labelClass}>Title</label>
+                                    <input
+                                        value={data.title || ""}
+                                        onChange={(e) => setData({ ...data, title: e.target.value })}
+                                        className={inputClass}
+                                    />
+                                </div>
+                            )}
+                            {"subtitle" in data && (
+                                <div>
+                                    <label className={labelClass}>Subtitle</label>
+                                    <textarea
+                                        rows={2}
+                                        value={data.subtitle || ""}
+                                        onChange={(e) =>
+                                            setData({ ...data, subtitle: e.target.value })
+                                        }
+                                        className={inputClass}
+                                    />
+                                </div>
+                            )}
                         </div>
-                    </div>
+                    )}
                 </div>
             );
         }
 
-        if (customObj.type === "container") {
-            const spec = CUSTOM_TYPES.container;
-            const childList = Array.isArray(customObj.elements) ? customObj.elements : [];
+        if (isSubElement) {
+            const subEditor = renderSubElementContent();
+            if (subEditor) return subEditor;
+        }
 
+        if (selectedId === "navbar") {
             return (
-                <div className="space-y-4">
-                    <SchemaForm
-                        fields={spec.fields}
-                        values={customObj}
-                        onChange={(k, v) => setCustom({ [k]: v })}
+                <div className="space-y-3">
+                    <ImagePreviewEditor
+                        label="Navbar Logo Image"
+                        value={coreObj.logoImg}
+                        onChange={(val) => updateSectionField({ logoImg: val })}
                     />
-
-                    <div className="border-t border-gray-100 pt-3 space-y-2.5">
-                        <div className="flex items-center justify-between">
-                            <h4 className="text-xs font-bold text-gray-900">
-                                Child Elements ({childList.length})
-                            </h4>
+                    <div>
+                        <label className={labelClass}>Logo Text</label>
+                        <input
+                            value={coreObj.logoName || ""}
+                            onChange={(e) => updateSectionField({ logoName: e.target.value })}
+                            className={inputClass}
+                        />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                        <div>
+                            <label className={labelClass}>Login Text</label>
+                            <input
+                                value={coreObj.loginText || ""}
+                                onChange={(e) => updateSectionField({ loginText: e.target.value })}
+                                className={inputClass}
+                            />
                         </div>
-
-                        {childList.length > 0 ? (
-                            <div className="space-y-1.5">
-                                {childList.map((child) => (
-                                    <div
-                                        key={child.id}
-                                        className="flex items-center justify-between gap-2 rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-2"
-                                    >
-                                        <button
-                                            type="button"
-                                            onClick={() =>
-                                                onSelectElement?.({
-                                                    type: "child",
-                                                    sectionId: selectedId,
-                                                    elementId: child.id,
-                                                    label: child.label || child.kind,
-                                                })
-                                            }
-                                            className="flex min-w-0 flex-1 items-center justify-between text-left cursor-pointer"
-                                        >
-                                            <span className="truncate text-[11px] font-semibold text-gray-800 hover:text-orange-600">
-                                                {child.label || ELEMENT_LABELS[child.kind] || child.kind}
-                                            </span>
-                                            <ChevronRight size={13} className="shrink-0 text-gray-400" />
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() =>
-                                                onMutateContainerChild?.(selectedId, child.id, "delete")
-                                            }
-                                            className="rounded p-1 text-red-500 hover:bg-red-50 cursor-pointer"
-                                            title="Delete element"
-                                        >
-                                            <Trash2 size={12} />
-                                        </button>
-                                    </div>
-                                ))}
-                            </div>
-                        ) : (
-                            <p className="text-[11px] text-gray-400">
-                                No elements inside yet.
-                            </p>
-                        )}
-
-                        <div className="pt-1">
-                            <label className={labelClass}>Add Element Inside Container</label>
-                            <div className="flex flex-wrap gap-1.5">
-                                {[
-                                    ["heading", "+ Heading"],
-                                    ["paragraph", "+ Paragraph"],
-                                    ["button", "+ Button"],
-                                    ["badge", "+ Badge"],
-                                    ["image", "+ Image"],
-                                    ["card", "+ Card"],
-                                    ["icon_box", "+ Icon Box"],
-                                    ["divider", "+ Divider"],
-                                    ["spacer", "+ Spacer"],
-                                ].map(([kindKey, btnLabel]) => (
-                                    <button
-                                        key={kindKey}
-                                        type="button"
-                                        onClick={() => addChildToActiveContainer(kindKey)}
-                                        className="inline-flex items-center gap-1 rounded-md border border-orange-200 bg-orange-50 px-2 py-1 text-[10px] font-semibold text-orange-700 hover:bg-orange-100 cursor-pointer"
-                                    >
-                                        <Plus size={10} />
-                                        {btnLabel.replace("+ ", "")}
-                                    </button>
-                                ))}
-                            </div>
+                        <div>
+                            <label className={labelClass}>Sign Up Text</label>
+                            <input
+                                value={coreObj.signUpText || ""}
+                                onChange={(e) => updateSectionField({ signUpText: e.target.value })}
+                                className={inputClass}
+                            />
                         </div>
                     </div>
                 </div>
             );
         }
 
-        const spec = CUSTOM_TYPES[customObj.type] || CUSTOM_TYPES.text;
-        return (
-            <SchemaForm
-                fields={spec.fields}
-                values={customObj}
-                onChange={(k, v) => setCustom({ [k]: v })}
-            />
-        );
+        if (selectedId === "hero") {
+            return (
+                <div className="space-y-3">
+                    <div>
+                        <label className={labelClass}>Headline</label>
+                        <textarea
+                            rows={2}
+                            value={coreObj.title || ""}
+                            onChange={(e) => updateSectionField({ title: e.target.value })}
+                            className={inputClass}
+                        />
+                    </div>
+                    <div>
+                        <label className={labelClass}>Subtitle</label>
+                        <textarea
+                            rows={3}
+                            value={coreObj.subtitle || ""}
+                            onChange={(e) => updateSectionField({ subtitle: e.target.value })}
+                            className={inputClass}
+                        />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                        <div>
+                            <label className={labelClass}>Primary Button</label>
+                            <input
+                                value={coreObj.buttonText || ""}
+                                onChange={(e) => updateSectionField({ buttonText: e.target.value })}
+                                className={inputClass}
+                            />
+                        </div>
+                        <div>
+                            <label className={labelClass}>Button Link</label>
+                            <input
+                                value={coreObj.buttonLink || ""}
+                                onChange={(e) => updateSectionField({ buttonLink: e.target.value })}
+                                className={inputClass}
+                            />
+                        </div>
+                    </div>
+                    <ImagePreviewEditor
+                        label="Background Image"
+                        value={coreObj.bgImage}
+                        onChange={(val) => updateSectionField({ bgImage: val })}
+                    />
+                </div>
+            );
+        }
+
+        if (selectedId === "products") {
+            return (
+                <SchemaForm
+                    fields={[
+                        { key: "sectionTitle", label: "Heading", type: "text" },
+                        { key: "subtitle", label: "Subtitle", type: "textarea", rows: 2 },
+                        { key: "buttonText", label: "Card Button Text", type: "text" },
+                        { key: "background", label: "Background", type: "select", options: BACKGROUND_OPTIONS },
+                        { key: "spacing", label: "Spacing", type: "select", options: SPACING_OPTIONS },
+                    ]}
+                    values={coreObj}
+                    onChange={(k, v) => updateSectionField({ [k]: v })}
+                />
+            );
+        }
+
+        if (selectedId === "about") {
+            return (
+                <div className="space-y-3">
+                    <div>
+                        <label className={labelClass}>Heading</label>
+                        <input
+                            value={coreObj.heading || ""}
+                            onChange={(e) => updateSectionField({ heading: e.target.value })}
+                            className={inputClass}
+                        />
+                    </div>
+                    <div>
+                        <label className={labelClass}>Description</label>
+                        <textarea
+                            rows={4}
+                            value={coreObj.description || ""}
+                            onChange={(e) => updateSectionField({ description: e.target.value })}
+                            className={inputClass}
+                        />
+                    </div>
+                    <ImagePreviewEditor
+                        label="About Image"
+                        value={coreObj.image}
+                        onChange={(val) => updateSectionField({ image: val })}
+                    />
+                </div>
+            );
+        }
+
+        if (selectedId === "testimonials") {
+            return (
+                <div className="space-y-3">
+                    <div>
+                        <label className={labelClass}>Heading</label>
+                        <input
+                            value={coreObj.heading || ""}
+                            onChange={(e) => updateSectionField({ heading: e.target.value })}
+                            className={inputClass}
+                        />
+                    </div>
+                    <div>
+                        <label className={labelClass}>Subtitle</label>
+                        <textarea
+                            rows={2}
+                            value={coreObj.subtitle || ""}
+                            onChange={(e) => updateSectionField({ subtitle: e.target.value })}
+                            className={inputClass}
+                        />
+                    </div>
+                </div>
+            );
+        }
+
+        if (selectedId === "footer") {
+            return (
+                <div className="space-y-3">
+                    <div>
+                        <label className={labelClass}>Brand Description</label>
+                        <textarea
+                            rows={3}
+                            value={coreObj.description || ""}
+                            onChange={(e) => updateSectionField({ description: e.target.value })}
+                            className={inputClass}
+                        />
+                    </div>
+                    <div>
+                        <label className={labelClass}>Copyright</label>
+                        <input
+                            value={coreObj.copyright || ""}
+                            onChange={(e) => updateSectionField({ copyright: e.target.value })}
+                            className={inputClass}
+                        />
+                    </div>
+                </div>
+            );
+        }
+
+        // Container section
+        if (customObj?.type === "container") {
+            const elements = Array.isArray(customObj.elements) ? customObj.elements : [];
+            return (
+                <div className="space-y-3">
+                    <div className="space-y-1.5">
+                        {elements.map((child) => (
+                            <div
+                                key={child.id}
+                                className="flex items-center justify-between gap-2 rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-2"
+                            >
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        onSelectElement?.({
+                                            type: "child",
+                                            sectionId: selectedId,
+                                            elementId: child.id,
+                                            label: child.label || child.kind,
+                                        })
+                                    }
+                                    className="flex flex-1 items-center justify-between text-left text-[11px] font-semibold text-gray-800 hover:text-orange-600 cursor-pointer"
+                                >
+                                    <span className="truncate">{child.label || child.kind}</span>
+                                    <ChevronRight size={13} className="text-gray-400" />
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        onMutateContainerChild?.(selectedId, child.id, "delete")
+                                    }
+                                    className="rounded p-1 text-red-500 hover:bg-red-50 cursor-pointer"
+                                >
+                                    <Trash2 size={12} />
+                                </button>
+                            </div>
+                        ))}
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            const child = makeContainerChild("button");
+                            updateSectionField({ elements: [...elements, child] });
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-orange-200 bg-orange-50 px-2.5 py-1.5 text-[11px] font-semibold text-orange-700 hover:bg-orange-100 cursor-pointer"
+                    >
+                        <Plus size={12} /> Add Button
+                    </button>
+                </div>
+            );
+        }
+
+        if (customObj?.type) {
+            const spec = CUSTOM_TYPES[customObj.type] || CUSTOM_TYPES.text;
+            return (
+                <SchemaForm
+                    fields={spec.fields}
+                    values={customObj}
+                    onChange={(k, v) => updateSectionField({ [k]: v })}
+                />
+            );
+        }
+
+        return null;
     };
+
+    const title = isChildSelected
+        ? childObj?.label || ELEMENT_LABELS[childObj?.kind] || "Element"
+        : isSubElement
+          ? selectedElement?.elementLabel || subKey
+          : sectionMeta?.label || selectedId || "Element";
 
     return (
         <aside
@@ -1699,12 +1500,9 @@ export default function PropertiesInspector({
                     </div>
 
                     <div className="min-w-0">
-                        <h3 className="text-sm font-bold text-gray-900">
-                            Properties
-                        </h3>
-
+                        <h3 className="text-sm font-bold text-gray-900">Properties</h3>
                         <p className="truncate text-[11px] text-gray-400">
-                            {targetObj ? `Editing ${title}` : "Select an element"}
+                            {targetSectionObj ? `Editing ${title}` : "Select any element"}
                         </p>
                     </div>
                 </div>
@@ -1718,79 +1516,82 @@ export default function PropertiesInspector({
                 </button>
             </div>
 
-            {!targetObj ? (
-                /* EMPTY STATE */
+            {!targetSectionObj ? (
                 <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
                     <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-gray-100 text-gray-400">
                         <Layers size={25} />
                     </div>
 
                     <h3 className="text-sm font-semibold text-gray-800">
-                        Nothing selected
+                        Click an element
                     </h3>
 
                     <p className="mt-2 max-w-[220px] text-xs leading-5 text-gray-400">
-                        Click any section, card, heading, image, or button in the preview to inspect and customize it.
+                        Click any heading, button, image, card, or section on the storefront to modify its properties.
                     </p>
                 </div>
             ) : (
                 <>
-                    {/* SELECTED ELEMENT HEADER */}
+                    {/* SELECTED ELEMENT SUMMARY */}
                     <div className="shrink-0 border-b border-gray-100 px-4 py-3">
-                        {isChildSelected && (
+                        {(isSubElement || isChildSelected) && (
                             <button
                                 type="button"
                                 onClick={() =>
                                     onSelectElement?.({
                                         type: "section",
                                         id: selectedId,
-                                        label: sectionMeta?.label || "Container",
+                                        label: sectionMeta?.label || selectedId,
+                                        subKey: "section",
+                                        elementKind: "section",
+                                        elementLabel: sectionMeta?.label || selectedId,
                                     })
                                 }
                                 className="mb-2 inline-flex items-center gap-1 text-[10px] font-semibold text-orange-600 hover:underline cursor-pointer"
                             >
                                 <ArrowLeft size={11} />
-                                Back to {sectionMeta?.label || "Container"}
+                                Back to {sectionMeta?.label || selectedId} section
                             </button>
                         )}
 
                         <div className="flex items-center gap-2.5">
                             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-600">
-                                <Type size={16} />
+                                {selectedElement?.elementKind === "image" ? (
+                                    <ImageIcon size={16} />
+                                ) : (
+                                    <Type size={16} />
+                                )}
                             </div>
 
                             <div className="min-w-0 flex-1">
                                 <p className="truncate text-xs font-semibold text-gray-900">
                                     {title}
                                 </p>
-
-                                <p className="mt-0.5 truncate text-[10px] text-gray-400">
-                                    {typeSubtitle}
+                                <p className="mt-0.5 truncate text-[10px] capitalize text-gray-400">
+                                    {selectedElement?.elementKind || "Section"} · {sectionMeta?.label || selectedId}
                                 </p>
                             </div>
 
-                            {(selectedId !== "navbar" || isChildSelected) && (
+                            {selectedId !== "navbar" && !isSubElement && (
                                 <button
                                     type="button"
                                     onClick={() =>
-                                        updateTarget(
-                                            "root",
-                                            "visible",
-                                            targetObj.visible === false
-                                        )
+                                        updateSectionField({
+                                            visible: targetSectionObj.visible === false,
+                                        })
                                     }
                                     title={
-                                        targetObj.visible === false
-                                            ? "Show element"
-                                            : "Hide element"
+                                        targetSectionObj.visible === false
+                                            ? "Show section"
+                                            : "Hide section"
                                     }
                                     className={`flex h-7 w-7 items-center justify-center rounded-md border text-xs transition cursor-pointer ${
-                                        targetObj.visible === false
+                                        targetSectionObj.visible === false
                                             ? "border-amber-200 bg-amber-50 text-amber-600"
                                             : "border-emerald-200 bg-emerald-50 text-emerald-700"
                                     }`}
                                 >
-                                    {targetObj.visible === false ? (
+                                    {targetSectionObj.visible === false ? (
                                         <EyeOff size={13} />
                                     ) : (
                                         <Eye size={13} />
@@ -1800,9 +1601,9 @@ export default function PropertiesInspector({
                         </div>
                     </div>
 
-                    {/* TABS */}
-                    <div className="grid shrink-0 grid-cols-4 gap-1 border-b border-gray-200 px-2 pt-2">
-                        {tabs.map((tab) => {
+                    {/* TABS: Content / Style / Layout (Advanced removed) */}
+                    <div className="grid shrink-0 grid-cols-3 gap-1 border-b border-gray-200 px-2 pt-2">
+                        {TABS.map((tab) => {
                             const Icon = tab.icon;
                             const active = activeTab === tab.id;
 
@@ -1823,123 +1624,67 @@ export default function PropertiesInspector({
                         })}
                     </div>
 
-                    {/* TAB CONTENT */}
+                    {/* TAB BODY */}
                     <div className="flex-1 space-y-5 overflow-y-auto p-4 text-xs [scrollbar-width:thin]">
-                        {/* CONTENT TAB */}
-                        {activeTab === "content" && (
-                            <>
-                                {!isCore && (
-                                    <div>
-                                        <label className={labelClass}>
-                                            {isChildSelected ? "Element Label" : "Section Name"}
-                                        </label>
-                                        <input
-                                            value={
-                                                isChildSelected
-                                                    ? childObj?.label || ""
-                                                    : sectionMeta?.label || ""
-                                            }
-                                            onChange={(e) =>
-                                                updateTarget("root", "label", e.target.value)
-                                            }
-                                            placeholder="Element name"
-                                            className={inputClass}
-                                        />
-                                    </div>
-                                )}
+                        {activeTab === "content" && renderSectionContent()}
 
-                                {isChildSelected ? (
-                                    <div className="space-y-4">
-                                        <div>
-                                            <label className={labelClass}>Element Type</label>
-                                            <select
-                                                value={childObj?.kind || "heading"}
-                                                onChange={(e) =>
-                                                    updateTarget("root", "kind", e.target.value)
-                                                }
-                                                className={inputClass}
-                                            >
-                                                {ELEMENT_KIND_OPTIONS.map((opt) => (
-                                                    <option key={opt.value} value={opt.value}>
-                                                        {opt.label}
-                                                    </option>
-                                                ))}
-                                            </select>
-                                        </div>
-
-                                        <ElementSpecificFields
-                                            kind={childObj?.kind || "heading"}
-                                            data={childObj?.data || {}}
-                                            onChangeData={(nextData) =>
-                                                updateTarget("root", "data", nextData)
-                                            }
-                                        />
-                                    </div>
-                                ) : isCore ? (
-                                    renderCoreContent()
-                                ) : (
-                                    renderCustomContent()
-                                )}
-                            </>
-                        )}
-
-                        {/* STYLE TAB */}
                         {activeTab === "style" && (
                             <>
-                                <div className="space-y-4">
-                                    <div>
-                                        <h4 className="text-xs font-bold text-gray-900">
-                                            Typography
-                                        </h4>
-                                        <p className="mt-1 text-[11px] text-gray-400">
-                                            Overrides apply immediately on the selected {isChildSelected ? "element" : "section"}.
-                                        </p>
-                                    </div>
-
+                                <div className="space-y-3">
+                                    <h4 className="text-xs font-bold text-gray-900">
+                                        Typography
+                                    </h4>
                                     <div>
                                         <label className={labelClass}>Font Family</label>
                                         <select
-                                            value={styles.fontFamily || ""}
+                                            value={activeStyles.fontFamily || ""}
                                             onChange={(e) =>
-                                                updateTarget("styles", "fontFamily", e.target.value)
+                                                updateStyleOrLayout(
+                                                    "styles",
+                                                    "fontFamily",
+                                                    e.target.value
+                                                )
                                             }
                                             className={inputClass}
                                         >
                                             <option value="">Theme Default</option>
                                             <option value="Inter">Inter</option>
-                                            <option value="Arial">Arial</option>
                                             <option value="Roboto">Roboto</option>
                                             <option value="Poppins">Poppins</option>
                                             <option value="Georgia">Georgia</option>
                                             <option value="Playfair Display">Playfair Display</option>
-                                            <option value="monospace">Monospace</option>
                                         </select>
                                     </div>
-
                                     <div className="grid grid-cols-2 gap-2">
                                         <div>
                                             <label className={labelClass}>Font Size</label>
                                             <input
-                                                type="text"
-                                                value={styles.fontSize || ""}
+                                                value={activeStyles.fontSize || ""}
                                                 onChange={(e) =>
-                                                    updateTarget("styles", "fontSize", e.target.value)
+                                                    updateStyleOrLayout(
+                                                        "styles",
+                                                        "fontSize",
+                                                        e.target.value
+                                                    )
                                                 }
-                                                placeholder="e.g. 18px"
+                                                placeholder="16px"
                                                 className={inputClass}
                                             />
                                         </div>
                                         <div>
                                             <label className={labelClass}>Font Weight</label>
                                             <select
-                                                value={styles.fontWeight || ""}
+                                                value={activeStyles.fontWeight || ""}
                                                 onChange={(e) =>
-                                                    updateTarget("styles", "fontWeight", e.target.value)
+                                                    updateStyleOrLayout(
+                                                        "styles",
+                                                        "fontWeight",
+                                                        e.target.value
+                                                    )
                                                 }
                                                 className={inputClass}
                                             >
                                                 <option value="">Default</option>
-                                                <option value="300">Light</option>
                                                 <option value="400">Regular</option>
                                                 <option value="500">Medium</option>
                                                 <option value="600">Semibold</option>
@@ -1950,24 +1695,31 @@ export default function PropertiesInspector({
                                     </div>
                                 </div>
 
-                                <div className="space-y-4 border-t border-gray-100 pt-4">
+                                <div className="space-y-3 border-t border-gray-100 pt-4">
                                     <h4 className="text-xs font-bold text-gray-900">Colors</h4>
-
                                     <div>
                                         <label className={labelClass}>Text Color</label>
                                         <div className="flex items-center gap-2">
                                             <input
                                                 type="color"
-                                                value={styles.color || "#1f2937"}
+                                                value={activeStyles.color || "#1f2937"}
                                                 onChange={(e) =>
-                                                    updateTarget("styles", "color", e.target.value)
+                                                    updateStyleOrLayout(
+                                                        "styles",
+                                                        "color",
+                                                        e.target.value
+                                                    )
                                                 }
                                                 className="h-9 w-10 cursor-pointer rounded-lg border border-gray-200 bg-white p-1"
                                             />
                                             <input
-                                                value={styles.color || ""}
+                                                value={activeStyles.color || ""}
                                                 onChange={(e) =>
-                                                    updateTarget("styles", "color", e.target.value)
+                                                    updateStyleOrLayout(
+                                                        "styles",
+                                                        "color",
+                                                        e.target.value
+                                                    )
                                                 }
                                                 placeholder="Default"
                                                 className={`${inputClass} font-mono`}
@@ -1980,9 +1732,9 @@ export default function PropertiesInspector({
                                         <div className="flex items-center gap-2">
                                             <input
                                                 type="color"
-                                                value={styles.backgroundColor || "#ffffff"}
+                                                value={activeStyles.backgroundColor || "#ffffff"}
                                                 onChange={(e) =>
-                                                    updateTarget(
+                                                    updateStyleOrLayout(
                                                         "styles",
                                                         "backgroundColor",
                                                         e.target.value
@@ -1991,9 +1743,9 @@ export default function PropertiesInspector({
                                                 className="h-9 w-10 cursor-pointer rounded-lg border border-gray-200 bg-white p-1"
                                             />
                                             <input
-                                                value={styles.backgroundColor || ""}
+                                                value={activeStyles.backgroundColor || ""}
                                                 onChange={(e) =>
-                                                    updateTarget(
+                                                    updateStyleOrLayout(
                                                         "styles",
                                                         "backgroundColor",
                                                         e.target.value
@@ -2007,17 +1759,14 @@ export default function PropertiesInspector({
                                 </div>
 
                                 <div className="space-y-3 border-t border-gray-100 pt-4">
-                                    <h4 className="text-xs font-bold text-gray-900">
-                                        Borders & Shadow
-                                    </h4>
-
+                                    <h4 className="text-xs font-bold text-gray-900">Borders</h4>
                                     <div className="grid grid-cols-2 gap-2">
                                         <div>
                                             <label className={labelClass}>Border Radius</label>
                                             <input
-                                                value={styles.borderRadius || ""}
+                                                value={activeStyles.borderRadius || ""}
                                                 onChange={(e) =>
-                                                    updateTarget(
+                                                    updateStyleOrLayout(
                                                         "styles",
                                                         "borderRadius",
                                                         e.target.value
@@ -2028,134 +1777,33 @@ export default function PropertiesInspector({
                                             />
                                         </div>
                                         <div>
-                                            <label className={labelClass}>Opacity (0–1)</label>
+                                            <label className={labelClass}>Border</label>
                                             <input
-                                                value={styles.opacity || ""}
+                                                value={activeStyles.border || ""}
                                                 onChange={(e) =>
-                                                    updateTarget("styles", "opacity", e.target.value)
+                                                    updateStyleOrLayout(
+                                                        "styles",
+                                                        "border",
+                                                        e.target.value
+                                                    )
                                                 }
-                                                placeholder="1"
+                                                placeholder="1px solid #e5e7eb"
                                                 className={inputClass}
                                             />
                                         </div>
-                                    </div>
-
-                                    <div>
-                                        <label className={labelClass}>Border</label>
-                                        <input
-                                            value={styles.border || ""}
-                                            onChange={(e) =>
-                                                updateTarget("styles", "border", e.target.value)
-                                            }
-                                            placeholder="1px solid #e5e7eb"
-                                            className={inputClass}
-                                        />
-                                    </div>
-
-                                    <div>
-                                        <label className={labelClass}>Box Shadow</label>
-                                        <input
-                                            value={styles.boxShadow || ""}
-                                            onChange={(e) =>
-                                                updateTarget("styles", "boxShadow", e.target.value)
-                                            }
-                                            placeholder="0 10px 25px rgba(0,0,0,0.08)"
-                                            className={inputClass}
-                                        />
                                     </div>
                                 </div>
                             </>
                         )}
 
-                        {/* LAYOUT TAB */}
                         {activeTab === "layout" && (
                             <>
-                                <div>
-                                    <h4 className="text-xs font-bold text-gray-900">
-                                        Spacing & Dimensions
-                                    </h4>
-                                    <p className="mt-1 text-[11px] text-gray-400">
-                                        Customize padding, margin, width, and text alignment.
-                                    </p>
-                                </div>
-
-                                <div className="space-y-3">
-                                    <h4 className="text-[11px] font-semibold text-gray-700">
-                                        Padding
-                                    </h4>
-                                    <div className="grid grid-cols-2 gap-2">
-                                        {[
-                                            ["paddingTop", "Top"],
-                                            ["paddingBottom", "Bottom"],
-                                            ["paddingLeft", "Left"],
-                                            ["paddingRight", "Right"],
-                                        ].map(([key, label]) => (
-                                            <div key={key}>
-                                                <label className={labelClass}>{label}</label>
-                                                <input
-                                                    value={layout[key] || ""}
-                                                    onChange={(e) =>
-                                                        updateTarget("layout", key, e.target.value)
-                                                    }
-                                                    placeholder="0px"
-                                                    className={inputClass}
-                                                />
-                                            </div>
-                                        ))}
-                                    </div>
-                                </div>
-
-                                <div className="space-y-3 border-t border-gray-100 pt-4">
-                                    <h4 className="text-[11px] font-semibold text-gray-700">
-                                        Margin
-                                    </h4>
-                                    <div className="grid grid-cols-2 gap-2">
-                                        {[
-                                            ["marginTop", "Top"],
-                                            ["marginBottom", "Bottom"],
-                                            ["marginLeft", "Left"],
-                                            ["marginRight", "Right"],
-                                        ].map(([key, label]) => (
-                                            <div key={key}>
-                                                <label className={labelClass}>{label}</label>
-                                                <input
-                                                    value={layout[key] || ""}
-                                                    onChange={(e) =>
-                                                        updateTarget("layout", key, e.target.value)
-                                                    }
-                                                    placeholder="0px"
-                                                    className={inputClass}
-                                                />
-                                            </div>
-                                        ))}
-                                    </div>
-                                </div>
-
-                                <div className="space-y-3 border-t border-gray-100 pt-4">
-                                    <h4 className="text-[11px] font-semibold text-gray-700">
-                                        Dimensions
-                                    </h4>
-                                    <div className="grid grid-cols-2 gap-2">
-                                        {[
-                                            ["width", "Width"],
-                                            ["height", "Height"],
-                                            ["maxWidth", "Max Width"],
-                                            ["minHeight", "Min Height"],
-                                        ].map(([key, label]) => (
-                                            <div key={key}>
-                                                <label className={labelClass}>{label}</label>
-                                                <input
-                                                    value={layout[key] || ""}
-                                                    onChange={(e) =>
-                                                        updateTarget("layout", key, e.target.value)
-                                                    }
-                                                    placeholder="auto"
-                                                    className={inputClass}
-                                                />
-                                            </div>
-                                        ))}
-                                    </div>
-                                </div>
+                                <DirectionalBoxControl
+                                    layout={activeLayout}
+                                    onChangeKey={(key, val) =>
+                                        updateStyleOrLayout("layout", key, val)
+                                    }
+                                />
 
                                 <div className="space-y-3 border-t border-gray-100 pt-4">
                                     <h4 className="text-[11px] font-semibold text-gray-700">
@@ -2171,10 +1819,14 @@ export default function PropertiesInspector({
                                                 key={value}
                                                 type="button"
                                                 onClick={() =>
-                                                    updateTarget("layout", "textAlign", value)
+                                                    updateStyleOrLayout(
+                                                        "layout",
+                                                        "textAlign",
+                                                        value
+                                                    )
                                                 }
                                                 className={`flex flex-1 items-center justify-center rounded-md py-2 transition cursor-pointer ${
-                                                    (layout.textAlign || "") === value
+                                                    (activeLayout.textAlign || "") === value
                                                         ? "bg-orange-50 text-orange-600"
                                                         : "text-gray-500 hover:bg-gray-50"
                                                 }`}
@@ -2186,110 +1838,20 @@ export default function PropertiesInspector({
                                 </div>
                             </>
                         )}
-
-                        {/* ADVANCED TAB */}
-                        {activeTab === "advanced" && (
-                            <>
-                                <div>
-                                    <h4 className="text-xs font-bold text-gray-900">
-                                        Custom Inline CSS
-                                    </h4>
-                                    <p className="mt-1 text-[11px] text-gray-400">
-                                        Standard CSS declarations (e.g. letter-spacing: 0.05em;). Applied live.
-                                    </p>
-                                </div>
-
-                                <div>
-                                    <label className={labelClass}>CSS Declarations</label>
-                                    <textarea
-                                        rows={9}
-                                        value={customCss}
-                                        onChange={(e) =>
-                                            updateTarget("root", "customCss", e.target.value)
-                                        }
-                                        placeholder={`border-radius: 16px;\nbox-shadow: 0 8px 24px rgba(0,0,0,0.08);`}
-                                        spellCheck={false}
-                                        className="w-full resize-y rounded-lg border border-gray-200 bg-gray-50 p-3 font-mono text-[11px] leading-6 text-gray-700 outline-none transition focus:border-orange-500 focus:ring-2 focus:ring-orange-100"
-                                    />
-                                </div>
-
-                                <div className="space-y-2 border-t border-gray-100 pt-4">
-                                    <h4 className="text-xs font-bold text-gray-900">
-                                        Quick Actions
-                                    </h4>
-
-                                    <div className="flex flex-wrap gap-2">
-                                        {isChildSelected ? (
-                                            <>
-                                                <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                        onMutateContainerChild?.(
-                                                            selectedId,
-                                                            selectedElement.elementId,
-                                                            "duplicate"
-                                                        )
-                                                    }
-                                                    className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-3 py-1.5 text-[11px] font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer"
-                                                >
-                                                    <Copy size={12} /> Duplicate
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                        onMutateContainerChild?.(
-                                                            selectedId,
-                                                            selectedElement.elementId,
-                                                            "delete"
-                                                        )
-                                                    }
-                                                    className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-[11px] font-semibold text-red-600 hover:bg-red-100 cursor-pointer"
-                                                >
-                                                    <Trash2 size={12} /> Delete Element
-                                                </button>
-                                            </>
-                                        ) : !isCore ? (
-                                            <>
-                                                <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                        onMutateSection?.(selectedId, "duplicate")
-                                                    }
-                                                    className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-3 py-1.5 text-[11px] font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer"
-                                                >
-                                                    <Copy size={12} /> Duplicate Section
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                        onMutateSection?.(selectedId, "delete")
-                                                    }
-                                                    className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-[11px] font-semibold text-red-600 hover:bg-red-100 cursor-pointer"
-                                                >
-                                                    <Trash2 size={12} /> Delete Section
-                                                </button>
-                                            </>
-                                        ) : null}
-                                    </div>
-                                </div>
-                            </>
-                        )}
                     </div>
 
                     {/* FOOTER */}
                     <div className="flex shrink-0 items-center justify-between border-t border-gray-200 bg-white px-4 py-3">
                         <button
                             type="button"
-                            onClick={resetStyle}
+                            onClick={resetStyles}
                             className="flex items-center gap-1.5 rounded-lg px-2 py-2 text-[11px] font-medium text-gray-500 transition hover:bg-gray-100 hover:text-gray-900 cursor-pointer"
                         >
                             <RotateCcw size={13} />
                             Reset styles
                         </button>
 
-                        <span className="text-[10px] text-gray-400">
-                            Auto-save enabled
-                        </span>
+                        <span className="text-[10px] text-gray-400">Auto-save enabled</span>
                     </div>
                 </>
             )}

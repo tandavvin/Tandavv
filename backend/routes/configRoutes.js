@@ -8,6 +8,7 @@ const {
   updateConfig,
   deleteStore,
   duplicateStore,
+  checkSlugAvailability,
   publishStore,
   setPrimaryStore,
   exportStoreData,
@@ -19,6 +20,7 @@ const router = express.Router();
 router.use(verifyToken);
 
 router.get("/all", getAllStores);
+router.get("/check-slug", checkSlugAvailability);
 router.get("/export", exportStoreData);
 router.get("/", getConfig);
 router.post("/create", createStore);

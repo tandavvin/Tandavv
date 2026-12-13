@@ -36,7 +36,17 @@ export function resolvePlanStoreUrls(store, entitlements = null, domains = []) {
         : plan === "business_growth";
 
     const slug = store.slug ? String(store.slug).trim() : "";
-    const slugUrl = slug ? `${window.location.origin}/s/${slug}` : null;
+    const hostname =
+        typeof window !== "undefined" ? window.location.hostname.toLowerCase() : "";
+    const isTandavvHost =
+        hostname === "tandavv.in" || hostname.endsWith(".tandavv.in");
+    const slugOrigin = isTandavvHost
+        ? "https://tandavv.in"
+        : typeof window !== "undefined"
+          ? window.location.origin
+          : "https://tandavv.in";
+
+    const slugUrl = slug ? `${slugOrigin}/s/${slug}` : null;
     const subdomainHost =
         allowSubdomain && slug ? `${slug}.tandavv.in` : null;
 
@@ -55,9 +65,9 @@ export function resolvePlanStoreUrls(store, entitlements = null, domains = []) {
 
     let displayUrl = slugUrl;
     if (eligiblePrimaryDomain?.domain) {
-        displayUrl = eligiblePrimaryDomain.domain;
+        displayUrl = `https://${eligiblePrimaryDomain.domain}`;
     } else if (subdomainHost) {
-        displayUrl = subdomainHost;
+        displayUrl = `https://${subdomainHost}`;
     }
 
     const liveUrl =
@@ -65,7 +75,9 @@ export function resolvePlanStoreUrls(store, entitlements = null, domains = []) {
         eligiblePrimaryDomain?.isRoutingReady &&
         eligiblePrimaryDomain?.domain
             ? `https://${eligiblePrimaryDomain.domain}`
-            : slugUrl;
+            : subdomainHost && isTandavvHost
+              ? `https://${subdomainHost}`
+              : slugUrl;
 
     return {
         plan,

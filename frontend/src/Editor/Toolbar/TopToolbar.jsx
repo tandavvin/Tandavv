@@ -6,12 +6,12 @@ import {
     Smartphone,
     Undo2,
     Redo2,
-    Plus,
     Check,
     LoaderCircle,
     Globe,
-    ChevronDown,
+    ExternalLink,
 } from "lucide-react";
+import { resolvePlanStoreUrls } from "../../utils/storeUrl";
 
 export default function TopToolbar({
     config,
@@ -26,7 +26,6 @@ export default function TopToolbar({
     viewport,
     setViewport,
     onPublish,
-    onNewStore,
     navigate,
 }) {
     const isDirty = savedConfig !== configState;
@@ -44,16 +43,20 @@ export default function TopToolbar({
         { id: "mobile", label: "Mobile", icon: Smartphone },
     ];
 
+    const planUrls = resolvePlanStoreUrls(
+        { slug: meta?.slug, plan: meta?.plan || "starter" },
+        null,
+        meta?.domains || []
+    );
+
     return (
         <header className="relative z-30 flex h-16 shrink-0 items-center justify-between gap-4 border-b border-gray-200 bg-white px-4 shadow-sm">
-
             {/* LEFT: BRANDING & STORE */}
             <div className="flex min-w-0 items-center gap-3">
-
                 <button
                     onClick={() => navigate("/dashboard")}
                     title="Back to Dashboard"
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-gray-200 text-gray-600 transition hover:bg-gray-100 hover:text-gray-900"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-gray-200 text-gray-600 transition hover:bg-gray-100 hover:text-gray-900 cursor-pointer"
                 >
                     <ArrowLeft size={17} />
                 </button>
@@ -102,7 +105,7 @@ export default function TopToolbar({
                             key={item.id}
                             onClick={() => setViewport(item.id)}
                             title={`${item.label} preview`}
-                            className={`flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition ${
+                            className={`flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition cursor-pointer ${
                                 active
                                     ? "bg-white text-orange-600 shadow-sm"
                                     : "text-gray-500 hover:bg-gray-200 hover:text-gray-900"
@@ -116,15 +119,14 @@ export default function TopToolbar({
             </div>
 
             {/* RIGHT: HISTORY, STATUS & ACTIONS */}
-            <div className="ml-auto flex shrink-0 items-center gap-1">
-
+            <div className="ml-auto flex shrink-0 items-center gap-2">
                 {/* UNDO / REDO */}
                 <div className="flex items-center rounded-lg border border-gray-200 bg-white p-1">
                     <button
                         onClick={undo}
                         disabled={!canUndo}
                         title="Undo (Ctrl + Z)"
-                        className="flex h-8 w-8 items-center justify-center rounded-md text-gray-600 transition hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-30"
+                        className="flex h-8 w-8 items-center justify-center rounded-md text-gray-600 transition hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-30 cursor-pointer"
                     >
                         <Undo2 size={17} />
                     </button>
@@ -133,7 +135,7 @@ export default function TopToolbar({
                         onClick={redo}
                         disabled={!canRedo}
                         title="Redo (Ctrl + Y)"
-                        className="flex h-8 w-8 items-center justify-center rounded-md text-gray-600 transition hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-30"
+                        className="flex h-8 w-8 items-center justify-center rounded-md text-gray-600 transition hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-30 cursor-pointer"
                     >
                         <Redo2 size={17} />
                     </button>
@@ -158,38 +160,36 @@ export default function TopToolbar({
                     <span>{statusText}</span>
                 </div>
 
-                {/* NEW STORE */}
-                <button
-                    onClick={onNewStore}
-                    className="flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-xs font-semibold text-gray-700 transition hover:border-gray-300 hover:bg-gray-50"
-                >
-                    <Plus size={15} />
-                    <span className="hidden sm:inline">New Store</span>
-                </button>
+                {/* PLAN-BASED LIVE SITE LINK */}
+                {meta?.published && planUrls.liveUrl && (
+                    <a
+                        href={planUrls.liveUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={planUrls.liveUrl}
+                        className="hidden sm:inline-flex h-9 max-w-[230px] items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100"
+                    >
+                        <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
+                        <span className="truncate">
+                            {planUrls.liveUrl.replace(/^https?:\/\//i, "")}
+                        </span>
+                        <ExternalLink size={12} className="shrink-0" />
+                    </a>
+                )}
 
-                {/* PUBLISH */}
+                {/* PUBLISH / LIVE SITE SETTINGS */}
                 <button
                     onClick={onPublish}
-                    className={`flex h-9 items-center gap-2 rounded-lg px-4 text-xs font-semibold text-white shadow-sm transition ${
+                    className={`flex h-9 items-center gap-2 rounded-lg px-4 text-xs font-semibold text-white shadow-sm transition cursor-pointer ${
                         meta?.published
                             ? "bg-emerald-600 hover:bg-emerald-700"
                             : "bg-orange-600 hover:bg-orange-700"
                     }`}
                 >
-                    {meta?.published ? (
-                        <>
-                            <Globe size={15} />
-                            <span>Live Site</span>
-                        </>
-                    ) : (
-                        <>
-                            <Globe size={15} />
-                            <span>Publish</span>
-                        </>
-                    )}
+                    <Globe size={15} />
+                    <span>{meta?.published ? "Live Site" : "Publish"}</span>
                 </button>
             </div>
         </header>
     );
 }
-

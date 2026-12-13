@@ -2390,6 +2390,122 @@ async function test(name, fn) {
         }
     });
 
+    await test("19. GET /api/config/check-slug verifies uniqueness against existing stores and subdomains", async () => {
+        const jwt = require("jsonwebtoken");
+        const prevSecret = process.env.JWT_SECRET;
+        process.env.JWT_SECRET = "phase1-test-secret-phase1-test-secret";
+
+        const ownerA = await User.create({
+            name: "Owner A",
+            email: "ownera-slug@tandavv.in",
+            username: "owneraslug",
+            password: "hashed-password",
+            role: "user",
+            status: "active",
+        });
+        const ownerB = await User.create({
+            name: "Owner B",
+            email: "ownerb-slug@tandavv.in",
+            username: "ownerbslug",
+            password: "hashed-password",
+            role: "user",
+            status: "active",
+        });
+
+        const storeA = await StoreConfig.create({
+            userId: ownerA._id,
+            storeName: "Alpha Craft",
+            slug: "alpha-craft",
+            plan: "starter",
+            published: true,
+        });
+        const storeB = await StoreConfig.create({
+            userId: ownerB._id,
+            storeName: "Beta Shop",
+            plan: "starter",
+            published: false,
+        });
+        await StoreDomain.create({
+            userId: ownerA._id,
+            storeId: storeA._id,
+            plan: "pro",
+            domain: "reserved-shop.tandavv.in",
+            domainType: "subdomain",
+            status: "pending",
+        });
+
+        const app = require("../app");
+        const server = app.listen(0);
+        const port = server.address().port;
+        const base = `http://127.0.0.1:${port}/api`;
+        const tokenA = jwt.sign({ id: String(ownerA._id), role: "user" }, process.env.JWT_SECRET);
+        const tokenB = jwt.sign({ id: String(ownerB._id), role: "user" }, process.env.JWT_SECRET);
+
+        try {
+            // Taken slug should be unavailable for Store B
+            const takenRes = await fetch(
+                `${base}/config/check-slug?slug=alpha-craft&storeId=${storeB._id}`,
+                { headers: { Cookie: `token=${tokenB}` } }
+            );
+            assert.equal(takenRes.status, 200);
+            const takenJson = await takenRes.json();
+            assert.equal(takenJson.available, false);
+
+            // Same slug remains available for Store A itself
+            const ownRes = await fetch(
+                `${base}/config/check-slug?slug=alpha-craft&storeId=${storeA._id}`,
+                { headers: { Cookie: `token=${tokenA}` } }
+            );
+            const ownJson = await ownRes.json();
+            assert.equal(ownJson.available, true);
+
+            // Subdomain claimed in StoreDomain blocks another store
+            const domainTakenRes = await fetch(
+                `${base}/config/check-slug?slug=reserved-shop&storeId=${storeB._id}`,
+                { headers: { Cookie: `token=${tokenB}` } }
+            );
+            const domainTakenJson = await domainTakenRes.json();
+            assert.equal(domainTakenJson.available, false);
+
+            // Free slug is available
+            const freeRes = await fetch(
+                `${base}/config/check-slug?slug=fresh-brand-2026&storeId=${storeB._id}`,
+                { headers: { Cookie: `token=${tokenB}` } }
+            );
+            const freeJson = await freeRes.json();
+            assert.equal(freeJson.available, true);
+
+            // Publishing Store B with taken slug rejects with 409
+            const conflictPub = await fetch(`${base}/config/${storeB._id}/publish`, {
+                method: "PATCH",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `token=${tokenB}`,
+                },
+                body: JSON.stringify({ published: true, slug: "alpha-craft" }),
+            });
+            assert.equal(conflictPub.status, 409);
+
+            // Publishing Store B with available slug succeeds
+            const okPub = await fetch(`${base}/config/${storeB._id}/publish`, {
+                method: "PATCH",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `token=${tokenB}`,
+                },
+                body: JSON.stringify({ published: true, slug: "fresh-brand-2026" }),
+            });
+            assert.equal(okPub.status, 200);
+            const okPubJson = await okPub.json();
+            assert.equal(okPubJson.data.slug, "fresh-brand-2026");
+            assert.equal(okPubJson.data.published, true);
+        } finally {
+            await new Promise((resolve) => server.close(resolve));
+            if (prevSecret === undefined) delete process.env.JWT_SECRET;
+            else process.env.JWT_SECRET = prevSecret;
+        }
+    });
+
     console.log(results.join("\n"));
     console.log(`\n${passed}/${results.length} Phase 1 checks passed`);
 })();

@@ -7,7 +7,7 @@ import Storefront from "../Templates/Storefront";
 import EditorSidebar from "./Sidebar/EditorSidebar";
 import PropertiesInspector from "./Properties/PropertiesInspector";
 import TopToolbar from "./Toolbar/TopToolbar";
-import { AddSectionModal, NewStoreModal, PublishModal } from "./modals";
+import { AddSectionModal, PublishModal } from "./modals";
 import { configFromDoc, configToPayload, CORE_IDS, createPage } from "./storeConfig";
 import { CUSTOM_TYPES, makeCustomSection, nextSectionId } from "./customSectionsConfig";
 import { makeContainerChild, makeElementData } from "./elementCatalog";
@@ -83,7 +83,13 @@ export default function TemplateEditor() {
     } = useHistoryState(EMPTY_CONFIG);
 
     const [loaded, setLoaded] = useState({ id: null, error: "" });
-    const [meta, setMeta] = useState({ published: false, slug: "" });
+    const [meta, setMeta] = useState({
+        storeId: storeId || "",
+        published: false,
+        slug: "",
+        plan: "starter",
+        domains: [],
+    });
     const [savedConfig, setSavedConfig] = useState(null);
     const [saving, setSaving] = useState(false);
 
@@ -446,9 +452,33 @@ export default function TemplateEditor() {
                 setSavedConfig(initialConfig);
 
                 setMeta({
+                    storeId: res.data._id || storeId || "",
                     published: !!res.data.published,
                     slug: res.data.slug || "",
+                    plan: res.data.plan || "starter",
+                    domains: [],
                 });
+
+                apiFetch("/domains/overview")
+                    .then((domainRes) => {
+                        if (cancelled) return;
+                        const storesList = Array.isArray(domainRes?.data?.stores)
+                            ? domainRes.data.stores
+                            : [];
+                        const match = storesList.find(
+                            (s) => String(s._id) === String(res.data._id || storeId)
+                        );
+                        if (match) {
+                            setMeta((prev) => ({
+                                ...prev,
+                                plan: match.effectivePlan || match.plan || prev.plan,
+                                domains: Array.isArray(match.domains) ? match.domains : [],
+                            }));
+                        }
+                    })
+                    .catch(() => {
+                        // Optional domain overview fetch; fallback plan URL still applies
+                    });
 
                 if (!window.location.hash) {
                     const firstSection =
@@ -909,10 +939,12 @@ export default function TemplateEditor() {
                 body: { published, slug },
             });
 
-            setMeta({
+            setMeta((prev) => ({
+                ...prev,
                 published: !!res.data.published,
                 slug: res.data.slug || "",
-            });
+                plan: res.data.plan || prev.plan,
+            }));
 
             setModal(null);
         } catch (err) {
@@ -1025,16 +1057,26 @@ export default function TemplateEditor() {
                                 editor
                                 activeSection={hashId}
                                 selectedElement={selectedElement}
-                                onSelectSection={(id, subTarget = "section") => {
+                                onSelectSection={(id, targetInfo = {}) => {
                                     setActiveSection(id);
                                     const sectionLabel =
                                         (config.sections || []).find((s) => s.id === id)?.label ||
                                         id;
+                                    const subInfo =
+                                        typeof targetInfo === "string"
+                                            ? { subKey: targetInfo }
+                                            : targetInfo || {};
                                     setSelectedElement({
                                         type: "section",
                                         id,
                                         label: sectionLabel,
-                                        subTarget,
+                                        subKey: subInfo.subKey || "section",
+                                        elementKind: subInfo.kind || "section",
+                                        elementLabel: subInfo.label || sectionLabel,
+                                        itemIndex:
+                                            typeof subInfo.itemIndex === "number"
+                                                ? subInfo.itemIndex
+                                                : null,
                                     });
                                     setIsPropertiesOpen(true);
                                 }}
@@ -1090,15 +1132,6 @@ export default function TemplateEditor() {
                     />
                 )}
             </div>
-
-            {modal === "newStore" && (
-                <NewStoreModal
-                    onClose={() => setModal(null)}
-                    onCreate={() => setModal(null)}
-                    busy={modalBusy}
-                    error={modalError}
-                />
-            )}
 
             {modal === "addSection" && (
                 <AddSectionModal

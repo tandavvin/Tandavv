@@ -202,6 +202,28 @@ const addOrUpdatePage = async (req, res) => {
     }
 };
 
+// GET /check-slug?slug=<slug>&storeId=<id>
+const checkSlugAvailability = async (req, res) => {
+    try {
+        const result = await configService.checkSlugAvailability({
+            slug: req.query.slug,
+            storeId: req.query.storeId,
+        });
+
+        return res.status(200).json({
+            success: true,
+            ...result,
+        });
+    } catch (error) {
+        return handleServiceError(
+            res,
+            error,
+            "Check slug error:",
+            "Failed to verify website address"
+        );
+    }
+};
+
 // PATCH /:id/primary
 const setPrimaryStore = async (req, res) => {
     try {
@@ -232,6 +254,7 @@ module.exports = {
     updateConfig,
     deleteStore,
     duplicateStore,
+    checkSlugAvailability,
     publishStore,
     setPrimaryStore,
     exportStoreData,

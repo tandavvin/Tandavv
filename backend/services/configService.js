@@ -2,6 +2,7 @@
 
 const mongoose = require("mongoose");
 const StoreConfig = require("../models/StoreConfig");
+const StoreDomain = require("../models/StoreDomain");
 const {
     buildStoreUpdate,
     slugify,
@@ -340,6 +341,61 @@ const duplicateStore = async (userId, id) => {
 };
 
 /**
+ * Check whether a sitename/slug is valid and unclaimed in MongoDB (StoreConfig + StoreDomain).
+ */
+const checkSlugAvailability = async ({ slug, storeId } = {}) => {
+    const cleanSlug = String(slug || "").trim().toLowerCase();
+    const problem = validateSlug(cleanSlug);
+    if (problem) {
+        return {
+            available: false,
+            valid: false,
+            slug: cleanSlug,
+            message: problem,
+        };
+    }
+
+    const excludeFilter = isValidId(storeId) ? { _id: { $ne: storeId } } : {};
+    const takenStore = await StoreConfig.findOne({
+        slug: cleanSlug,
+        ...excludeFilter,
+    }).select("_id");
+
+    if (takenStore) {
+        return {
+            available: false,
+            valid: true,
+            slug: cleanSlug,
+            message: "That address is already taken by another website",
+        };
+    }
+
+    const domainExcludeFilter = isValidId(storeId)
+        ? { storeId: { $ne: storeId } }
+        : {};
+    const takenDomain = await StoreDomain.findOne({
+        domain: `${cleanSlug}.tandavv.in`,
+        ...domainExcludeFilter,
+    }).select("_id");
+
+    if (takenDomain) {
+        return {
+            available: false,
+            valid: true,
+            slug: cleanSlug,
+            message: "That address is already taken by another store domain",
+        };
+    }
+
+    return {
+        available: true,
+        valid: true,
+        slug: cleanSlug,
+        message: "This website address is available",
+    };
+};
+
+/**
  * Publish or unpublish a store, validating or generating its public slug.
  */
 const publishStore = async (userId, id, { published, slug } = {}) => {
@@ -359,22 +415,20 @@ const publishStore = async (userId, id, { published, slug } = {}) => {
 
     if (typeof slug === "string" && slug.trim()) {
         const cleanSlug = slug.trim().toLowerCase();
-        const problem = validateSlug(cleanSlug);
-
-        if (problem) {
-            throw new AppError(400, problem);
-        }
-
-        const taken = await StoreConfig.findOne({
+        const availability = await checkSlugAvailability({
             slug: cleanSlug,
-            _id: { $ne: store._id },
-        }).select("_id");
+            storeId: String(store._id),
+        });
 
-        if (taken) {
-            throw new AppError(409, "That address is already taken");
+        if (!availability.valid) {
+            throw new AppError(400, availability.message);
         }
 
-        store.slug = cleanSlug;
+        if (!availability.available) {
+            throw new AppError(409, availability.message);
+        }
+
+        store.slug = availability.slug;
     }
 
     if (published) {
@@ -551,6 +605,7 @@ module.exports = {
     updateConfig,
     deleteStore,
     duplicateStore,
+    checkSlugAvailability,
     publishStore,
     exportStoreData,
     addOrUpdatePage,
