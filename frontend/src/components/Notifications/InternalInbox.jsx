@@ -19,6 +19,7 @@ import {
     PenSquare,
     RefreshCw,
     Reply,
+    RotateCcw,
     Search,
     Send,
     ShieldCheck,
@@ -266,6 +267,7 @@ export default function InternalInbox({
         unread: 0,
         inboxTotal: 0,
         sentTotal: 0,
+        binTotal: 0,
         domainAlerts: 0,
     });
     const [pagination, setPagination] = useState({
@@ -280,6 +282,9 @@ export default function InternalInbox({
     const [actionMessage, setActionMessage] = useState("");
     const [processingId, setProcessingId] = useState("");
     const [deletingId, setDeletingId] = useState("");
+    const [recoveringId, setRecoveringId] = useState("");
+    const [selectedIds, setSelectedIds] = useState([]);
+    const [bulkBusy, setBulkBusy] = useState(false);
     const [markingAll, setMarkingAll] = useState(false);
     const [storage, setStorage] = useState(() => {
         const limitMb = Number(currentUser?.inboxStorageLimitMb || 2048);
@@ -324,7 +329,13 @@ export default function InternalInbox({
     const [sending, setSending] = useState(false);
     const [composeError, setComposeError] = useState("");
 
-    const box = activeFolder === "sent" ? "sent" : "inbox";
+    const box =
+        activeFolder === "sent"
+            ? "sent"
+            : activeFolder === "bin"
+                ? "bin"
+                : "inbox";
+    const isBinFolder = activeFolder === "bin";
     const statusFilter = activeFolder === "unread" ? "unread" : "all";
     const effectiveTypeFilter =
         activeFolder === "domains" ? "domain_alerts" : typeFilter;
@@ -557,16 +568,19 @@ export default function InternalInbox({
         }
     };
 
-    const handleDeleteNotification = async (item, e) => {
+    const handleDeleteNotification = async (item, e, { permanent = false } = {}) => {
         if (e) e.stopPropagation();
-        if (!item?._id || deletingId) return;
+        if (!item?._id || deletingId || bulkBusy) return;
 
         const targetId = item._id;
+        const isPermanentDelete = permanent || isBinFolder;
         try {
             setDeletingId(targetId);
             setError("");
             const res = await apiFetch(
-                `/notifications/${targetId}?box=${encodeURIComponent(box)}`,
+                `/notifications/${targetId}?box=${encodeURIComponent(box)}${
+                    isPermanentDelete ? "&permanent=true" : ""
+                }`,
                 { method: "DELETE" }
             );
 
@@ -578,11 +592,18 @@ export default function InternalInbox({
                 }
                 return next;
             });
+            setSelectedIds((prev) => prev.filter((id) => id !== targetId));
 
-            if (box === "inbox") {
+            if (isBinFolder) {
+                setStatistics((prev) => ({
+                    ...prev,
+                    binTotal: Math.max(0, Number(prev.binTotal || 0) - 1),
+                }));
+            } else if (box === "inbox") {
                 setStatistics((prev) => ({
                     ...prev,
                     inboxTotal: Math.max(0, Number(prev.inboxTotal || 0) - 1),
+                    binTotal: Number(prev.binTotal || 0) + 1,
                     unread: !item.readAt
                         ? Math.max(0, Number(prev.unread || 0) - 1)
                         : prev.unread,
@@ -591,17 +612,140 @@ export default function InternalInbox({
                 setStatistics((prev) => ({
                     ...prev,
                     sentTotal: Math.max(0, Number(prev.sentTotal || 0) - 1),
+                    binTotal: Number(prev.binTotal || 0) + 1,
                 }));
             }
 
             if (res?.storage) {
                 setStorage(res.storage);
             }
-            setActionMessage("Message deleted from your TANDAVV Inbox.");
+            setActionMessage(
+                isPermanentDelete
+                    ? "Message permanently deleted from database."
+                    : "Message moved to Bin."
+            );
         } catch (err) {
             setError(err.message || "Failed to delete message.");
         } finally {
             setDeletingId("");
+        }
+    };
+
+    const handleRecoverNotification = async (item, e) => {
+        if (e) e.stopPropagation();
+        if (!item?._id || recoveringId || bulkBusy) return;
+
+        const targetId = item._id;
+        try {
+            setRecoveringId(targetId);
+            setError("");
+            const res = await apiFetch(`/notifications/${targetId}/recover`, {
+                method: "POST",
+            });
+
+            setNotifications((prev) => {
+                const next = prev.filter((row) => row._id !== targetId);
+                if (selectedId === targetId) {
+                    setSelectedId(next[0]?._id || "");
+                    if (next.length === 0) setMobileShowReading(false);
+                }
+                return next;
+            });
+            setSelectedIds((prev) => prev.filter((id) => id !== targetId));
+            setStatistics((prev) => ({
+                ...prev,
+                binTotal: Math.max(0, Number(prev.binTotal || 0) - 1),
+            }));
+            if (res?.storage) {
+                setStorage(res.storage);
+            }
+            setActionMessage("Message recovered from Bin.");
+        } catch (err) {
+            setError(err.message || "Failed to recover message.");
+        } finally {
+            setRecoveringId("");
+        }
+    };
+
+    const toggleSelectOne = (id, e) => {
+        if (e) e.stopPropagation();
+        setSelectedIds((prev) =>
+            prev.includes(id) ? prev.filter((itemId) => itemId !== id) : [...prev, id]
+        );
+    };
+
+    const allVisibleSelected =
+        notifications.length > 0 &&
+        notifications.every((row) => selectedIds.includes(row._id));
+
+    const toggleSelectAll = () => {
+        if (allVisibleSelected) {
+            setSelectedIds([]);
+        } else {
+            setSelectedIds(notifications.map((row) => row._id));
+        }
+    };
+
+    const handleBulkDelete = async ({ permanent = false } = {}) => {
+        if (selectedIds.length === 0 || bulkBusy) return;
+        const isPermanentDelete = permanent || isBinFolder;
+
+        try {
+            setBulkBusy(true);
+            setError("");
+            const res = await apiFetch("/notifications/bulk-delete", {
+                method: "POST",
+                body: {
+                    ids: selectedIds,
+                    box,
+                    permanent: isPermanentDelete,
+                },
+            });
+
+            setSelectedIds([]);
+            setSelectedId("");
+            setMobileShowReading(false);
+            if (res?.storage) {
+                setStorage(res.storage);
+            }
+            setActionMessage(
+                isPermanentDelete
+                    ? `${res?.count || 0} selected message(s) permanently deleted.`
+                    : `${res?.count || 0} selected message(s) moved to Bin.`
+            );
+            triggerReload();
+        } catch (err) {
+            setError(err.message || "Failed to delete selected messages.");
+        } finally {
+            setBulkBusy(false);
+        }
+    };
+
+    const handleBulkRecover = async () => {
+        if (selectedIds.length === 0 || bulkBusy) return;
+
+        try {
+            setBulkBusy(true);
+            setError("");
+            const res = await apiFetch("/notifications/bulk-recover", {
+                method: "POST",
+                body: { ids: selectedIds },
+            });
+
+            setSelectedIds([]);
+            setSelectedId("");
+            setMobileShowReading(false);
+            if (res?.storage) {
+                setStorage(res.storage);
+            }
+            setActionMessage(
+                `${res?.count || 0} selected message(s) recovered from Bin.`
+            );
+            triggerReload();
+        } catch (err) {
+            setError(err.message || "Failed to recover selected messages.");
+        } finally {
+            setBulkBusy(false);
         }
     };
 
@@ -620,6 +764,7 @@ export default function InternalInbox({
         setActiveFolder(nextFolder);
         setPage(1);
         setSelectedId("");
+        setSelectedIds([]);
         setMobileShowReading(false);
         setInlineReplyOpen(false);
         if (nextFolder !== "domains") {
@@ -997,6 +1142,13 @@ export default function InternalInbox({
                 },
             ]
             : []),
+        {
+            id: "bin",
+            label: "Bin",
+            icon: Trash2,
+            count: statistics.binTotal || 0,
+            highlightUnread: false,
+        },
     ];
 
     const folderTitle =
@@ -1006,9 +1158,12 @@ export default function InternalInbox({
                 ? "Unread"
                 : activeFolder === "domains"
                     ? "Domain Alerts"
-                    : "Inbox";
+                    : activeFolder === "bin"
+                        ? "Bin"
+                        : "Inbox";
 
     const selectedCanReply =
+        !isBinFolder &&
         box === "inbox" &&
         selectedItem?.senderId?._id &&
         String(selectedItem.senderId._id) !== currentUserId;
@@ -1331,68 +1486,141 @@ export default function InternalInbox({
                                 </div>
                             )}
 
-                            {/* FILTER ROW */}
-                            <div className="mt-2.5 flex items-center gap-2">
-                                {[
-                                    { id: "inbox", label: "All" },
-                                    { id: "unread", label: "Unread" },
-                                ].map((tab) => {
-                                    const isTabActive =
-                                        (tab.id === "unread" && activeFolder === "unread") ||
-                                        (tab.id === "inbox" &&
-                                            (activeFolder === "inbox" ||
-                                                activeFolder === "domains"));
-                                    if (activeFolder === "sent") return null;
-                                    return (
-                                        <button
-                                            key={tab.id}
-                                            type="button"
-                                            onClick={() => handleFolderChange(tab.id)}
-                                            className={`relative px-2 pb-1.5 text-xs font-semibold transition ${isTabActive
-                                                ? "text-gray-950"
-                                                : "text-gray-500 hover:text-gray-800"
-                                                }`}
-                                        >
-                                            {tab.label}
-                                            {isTabActive && (
-                                                <span className="absolute inset-x-1 -bottom-px h-[2px] rounded bg-[#EA580C]" />
-                                            )}
-                                        </button>
-                                    );
-                                })}
+                            {/* FILTER & SELECT ALL ROW */}
+                            <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-2">
+                                {notifications.length > 0 && (
+                                    <label className="inline-flex cursor-pointer select-none items-center gap-1.5 text-xs font-medium text-gray-600">
+                                        <input
+                                            type="checkbox"
+                                            checked={allVisibleSelected}
+                                            onChange={toggleSelectAll}
+                                            className="h-3.5 w-3.5 rounded accent-[#EA580C]"
+                                        />
+                                        <span>Select all</span>
+                                    </label>
+                                )}
 
-                                {activeFolder !== "domains" && (
-                                    <select
-                                        value={typeFilter}
-                                        onChange={(e) => {
-                                            setTypeFilter(e.target.value);
-                                            setPage(1);
-                                        }}
-                                        className="ml-auto h-7 max-w-[160px] rounded-md border border-gray-200 bg-white px-2 text-xs font-medium text-gray-700 outline-none focus:border-[#EA580C]"
-                                        aria-label="Filter by category"
-                                    >
-                                        <option value="all">All categories</option>
-                                        <option value="internal_mail">TANDAVV Mail</option>
-                                        {mode === "admin" && (
+                                {selectedIds.length > 0 ? (
+                                    <div className="ml-auto flex flex-wrap items-center gap-1.5">
+                                        <span className="text-[11px] font-semibold text-gray-500">
+                                            {selectedIds.length} selected
+                                        </span>
+
+                                        {isBinFolder ? (
                                             <>
-                                                <option value="subdomain_requested">
-                                                    Subdomain Requests
-                                                </option>
-                                                <option value="domain_requested">
-                                                    Custom Domains
-                                                </option>
+                                                <button
+                                                    type="button"
+                                                    onClick={handleBulkRecover}
+                                                    disabled={bulkBusy}
+                                                    className="inline-flex h-7 items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
+                                                >
+                                                    <RotateCcw size={12} />
+                                                    Recover
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        handleBulkDelete({ permanent: true })
+                                                    }
+                                                    disabled={bulkBusy}
+                                                    className="inline-flex h-7 items-center gap-1 rounded-md border border-red-200 bg-red-50 px-2.5 text-[11px] font-semibold text-red-600 hover:bg-red-100 disabled:opacity-50"
+                                                >
+                                                    <Trash2 size={12} />
+                                                    Delete forever
+                                                </button>
                                             </>
+                                        ) : (
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    handleBulkDelete({ permanent: false })
+                                                }
+                                                disabled={bulkBusy}
+                                                className="inline-flex h-7 items-center gap-1 rounded-md border border-red-200 bg-red-50 px-2.5 text-[11px] font-semibold text-red-600 hover:bg-red-100 disabled:opacity-50"
+                                            >
+                                                <Trash2 size={12} />
+                                                Delete
+                                            </button>
                                         )}
-                                        <option value="custom_admin_notification">
-                                            Admin Notice
-                                        </option>
-                                        <option value="domain_update">Domain Update</option>
-                                        <option value="system_alert">System Alert</option>
-                                        <option value="store_suspended">Store Suspended</option>
-                                        <option value="store_reactivated">
-                                            Store Reactivated
-                                        </option>
-                                    </select>
+
+                                        <button
+                                            type="button"
+                                            onClick={() => setSelectedIds([])}
+                                            className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+                                            title="Clear selection"
+                                            aria-label="Clear selection"
+                                        >
+                                            <X size={13} />
+                                        </button>
+                                    </div>
+                                ) : (
+                                    <>
+                                        {[
+                                            { id: "inbox", label: "All" },
+                                            { id: "unread", label: "Unread" },
+                                        ].map((tab) => {
+                                            const isTabActive =
+                                                (tab.id === "unread" &&
+                                                    activeFolder === "unread") ||
+                                                (tab.id === "inbox" &&
+                                                    (activeFolder === "inbox" ||
+                                                        activeFolder === "domains"));
+                                            if (activeFolder === "sent" || isBinFolder) return null;
+                                            return (
+                                                <button
+                                                    key={tab.id}
+                                                    type="button"
+                                                    onClick={() => handleFolderChange(tab.id)}
+                                                    className={`relative px-2 pb-1 text-xs font-semibold transition ${
+                                                        isTabActive
+                                                            ? "text-gray-950"
+                                                            : "text-gray-500 hover:text-gray-800"
+                                                    }`}
+                                                >
+                                                    {tab.label}
+                                                    {isTabActive && (
+                                                        <span className="absolute inset-x-1 -bottom-px h-[2px] rounded bg-[#EA580C]" />
+                                                    )}
+                                                </button>
+                                            );
+                                        })}
+
+                                        {activeFolder !== "domains" && (
+                                            <select
+                                                value={typeFilter}
+                                                onChange={(e) => {
+                                                    setTypeFilter(e.target.value);
+                                                    setPage(1);
+                                                }}
+                                                className="ml-auto h-7 max-w-[160px] rounded-md border border-gray-200 bg-white px-2 text-xs font-medium text-gray-700 outline-none focus:border-[#EA580C]"
+                                                aria-label="Filter by category"
+                                            >
+                                                <option value="all">All categories</option>
+                                                <option value="internal_mail">TANDAVV Mail</option>
+                                                {mode === "admin" && (
+                                                    <>
+                                                        <option value="subdomain_requested">
+                                                            Subdomain Requests
+                                                        </option>
+                                                        <option value="domain_requested">
+                                                            Custom Domains
+                                                        </option>
+                                                    </>
+                                                )}
+                                                <option value="custom_admin_notification">
+                                                    Admin Notice
+                                                </option>
+                                                <option value="domain_update">Domain Update</option>
+                                                <option value="system_alert">System Alert</option>
+                                                <option value="store_suspended">
+                                                    Store Suspended
+                                                </option>
+                                                <option value="store_reactivated">
+                                                    Store Reactivated
+                                                </option>
+                                            </select>
+                                        )}
+                                    </>
                                 )}
                             </div>
                         </div>
@@ -1447,6 +1675,7 @@ export default function InternalInbox({
                                         {group.items.map((item) => {
                                             const isUnread = box === "inbox" && !item.readAt;
                                             const isSelected = selectedItem?._id === item._id;
+                                            const isChecked = selectedIds.includes(item._id);
                                             const peer =
                                                 box === "sent" ? item.userId : item.senderId;
                                             const peerName =
@@ -1490,6 +1719,21 @@ export default function InternalInbox({
                                                             }`}
                                                     />
 
+                                                    <label
+                                                        onClick={(e) => e.stopPropagation()}
+                                                        className="mt-2.5 flex shrink-0 cursor-pointer items-center"
+                                                        aria-label={`Select ${item.title}`}
+                                                    >
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={isChecked}
+                                                            onChange={(e) =>
+                                                                toggleSelectOne(item._id, e)
+                                                            }
+                                                            className="h-3.5 w-3.5 rounded accent-[#EA580C]"
+                                                        />
+                                                    </label>
+
                                                     <div
                                                         className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${avatarTone}`}
                                                     >
@@ -1532,7 +1776,7 @@ export default function InternalInbox({
                                                                 {item.message}
                                                             </p>
 
-                                                            {isUnread && (
+                                                            {isUnread && !isBinFolder && (
                                                                 <button
                                                                     type="button"
                                                                     onClick={(e) => {
@@ -1546,15 +1790,51 @@ export default function InternalInbox({
                                                                     <Check size={13} />
                                                                 </button>
                                                             )}
+                                                            {isBinFolder && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={(e) =>
+                                                                        handleRecoverNotification(
+                                                                            item,
+                                                                            e
+                                                                        )
+                                                                    }
+                                                                    disabled={recoveringId === item._id}
+                                                                    className="shrink-0 rounded p-1 text-gray-400 opacity-0 transition hover:bg-emerald-50 hover:text-emerald-600 group-hover:opacity-100 disabled:opacity-50"
+                                                                    title="Recover message"
+                                                                    aria-label="Recover message"
+                                                                >
+                                                                    {recoveringId === item._id ? (
+                                                                        <Loader2
+                                                                            size={13}
+                                                                            className="animate-spin"
+                                                                        />
+                                                                    ) : (
+                                                                        <RotateCcw size={13} />
+                                                                    )}
+                                                                </button>
+                                                            )}
                                                             <button
                                                                 type="button"
                                                                 onClick={(e) =>
-                                                                    handleDeleteNotification(item, e)
+                                                                    handleDeleteNotification(
+                                                                        item,
+                                                                        e,
+                                                                        { permanent: isBinFolder }
+                                                                    )
                                                                 }
                                                                 disabled={deletingId === item._id}
                                                                 className="shrink-0 rounded p-1 text-gray-400 opacity-0 transition hover:bg-red-50 hover:text-red-600 group-hover:opacity-100 disabled:opacity-50"
-                                                                title="Delete message"
-                                                                aria-label="Delete message"
+                                                                title={
+                                                                    isBinFolder
+                                                                        ? "Delete permanently"
+                                                                        : "Move to Bin"
+                                                                }
+                                                                aria-label={
+                                                                    isBinFolder
+                                                                        ? "Delete permanently"
+                                                                        : "Move to Bin"
+                                                                }
                                                             >
                                                                 {deletingId === item._id ? (
                                                                     <Loader2
@@ -1713,10 +1993,30 @@ export default function InternalInbox({
                                             </button>
                                         )}
 
+                                        {isBinFolder && (
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    handleRecoverNotification(selectedItem)
+                                                }
+                                                disabled={recoveringId === selectedItem._id}
+                                                className="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-50 disabled:opacity-50"
+                                            >
+                                                {recoveringId === selectedItem._id ? (
+                                                    <Loader2 size={14} className="animate-spin" />
+                                                ) : (
+                                                    <RotateCcw size={14} />
+                                                )}
+                                                Recover
+                                            </button>
+                                        )}
+
                                         <button
                                             type="button"
                                             onClick={() =>
-                                                handleDeleteNotification(selectedItem)
+                                                handleDeleteNotification(selectedItem, null, {
+                                                    permanent: isBinFolder,
+                                                })
                                             }
                                             disabled={deletingId === selectedItem._id}
                                             className="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-semibold text-red-600 transition hover:bg-red-50 disabled:opacity-50"
@@ -1726,7 +2026,7 @@ export default function InternalInbox({
                                             ) : (
                                                 <Trash2 size={14} />
                                             )}
-                                            Delete
+                                            {isBinFolder ? "Delete permanently" : "Move to Bin"}
                                         </button>
                                     </div>
 

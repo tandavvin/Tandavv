@@ -180,7 +180,7 @@ const AdminSidebar = ({ onNavigate, onClose, currentUser: propUser }) => {
                     visible: hasPermission("View Coupons"),
                 },
                 {
-                    name: "Notification Inbox",
+                    name: "Inbox",
                     icon: Bell,
                     path: "/admin/notifications",
                     visible:

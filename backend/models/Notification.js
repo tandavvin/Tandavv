@@ -77,13 +77,23 @@ const notificationSchema = new mongoose.Schema(
             min: 0,
         },
 
-        // Soft deletion timestamps per mailbox owner
+        // Bin (soft delete) and permanent purge timestamps per mailbox owner
         deletedByRecipientAt: {
             type: Date,
             default: null,
         },
 
         deletedBySenderAt: {
+            type: Date,
+            default: null,
+        },
+
+        purgedByRecipientAt: {
+            type: Date,
+            default: null,
+        },
+
+        purgedBySenderAt: {
             type: Date,
             default: null,
         },

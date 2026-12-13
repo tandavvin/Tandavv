@@ -103,6 +103,10 @@ function installPhase1InMemoryDb() {
                 if (!cond.some((sub) => matches(doc, sub))) return false;
                 continue;
             }
+            if (key === "$and") {
+                if (!cond.every((sub) => matches(doc, sub))) return false;
+                continue;
+            }
             const val = doc[key];
             if (cond instanceof RegExp) {
                 if (!cond.test(String(val || ""))) return false;
@@ -394,6 +398,8 @@ function installPhase1InMemoryDb() {
         readAt: null,
         deletedByRecipientAt: null,
         deletedBySenderAt: null,
+        purgedByRecipientAt: null,
+        purgedBySenderAt: null,
         sizeBytes: 0,
         metadata: {},
     }));
@@ -2185,12 +2191,13 @@ async function test(name, fn) {
             assert.equal(sentMatches.length, 1);
             assert.equal(sentMatches[0].metadata.cc.length, 1);
 
-            // 8. Delete mail (per-side soft delete, physical cleanup, storage updates)
+            // 8. Delete to Bin, search Bin, recover, bulk delete/recover, and permanent delete from Bin
             assert.ok(userSentAfterCcJson.storage);
             assert.equal(userSentAfterCcJson.storage.limitMb, 2048);
             const usedBeforeDelete = userSentAfterCcJson.storage.usedBytes;
             assert.ok(usedBeforeDelete > 0);
 
+            // Moving a message out of Inbox transfers it into Bin rather than purging immediately
             const deleteInboxRes = await fetch(
                 `${base}/notifications/${received._id}?box=inbox`,
                 {
@@ -2199,30 +2206,111 @@ async function test(name, fn) {
                 }
             );
             assert.equal(deleteInboxRes.status, 200);
+            const deleteInboxJson = await deleteInboxRes.json();
+            assert.equal(deleteInboxJson.movedToBin, true);
+            assert.equal(deleteInboxJson.purged, false);
+
             const subInboxAfterDelete = await fetch(`${base}/notifications?box=inbox`, {
                 headers: { Cookie: `token=${subToken}` },
             });
             const subInboxAfterJson = await subInboxAfterDelete.json();
             assert.ok(!subInboxAfterJson.data.some((n) => String(n._id) === String(received._id)));
+            assert.ok((subInboxAfterJson.statistics?.binTotal || 0) >= 1);
 
-            // Sender still sees message in Sent until sender also deletes it
+            const subBinList = await fetch(`${base}/notifications?box=bin&search=${encodeURIComponent(received.title)}`, {
+                headers: { Cookie: `token=${subToken}` },
+            });
+            assert.equal(subBinList.status, 200);
+            const subBinJson = await subBinList.json();
+            assert.ok(subBinJson.data.some((n) => String(n._id) === String(received._id)));
+
+            // Sender still sees message in Sent until sender deletes it
             const senderSentStillHas = await fetch(`${base}/notifications?box=sent`, {
                 headers: { Cookie: `token=${userToken}` },
             });
             const senderSentStillJson = await senderSentStillHas.json();
             assert.ok(senderSentStillJson.data.some((n) => String(n._id) === String(received._id)));
 
-            const deleteSentRes = await fetch(
+            // Recover specific message from Bin back to Inbox
+            const recoverSingleRes = await fetch(
+                `${base}/notifications/${received._id}/recover`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Cookie: `token=${subToken}`,
+                    },
+                    body: JSON.stringify({ box: "inbox" }),
+                }
+            );
+            assert.equal(recoverSingleRes.status, 200);
+            const subInboxAfterRecover = await fetch(`${base}/notifications?box=inbox`, {
+                headers: { Cookie: `token=${subToken}` },
+            });
+            const subInboxRecoveredJson = await subInboxAfterRecover.json();
+            assert.ok(subInboxRecoveredJson.data.some((n) => String(n._id) === String(received._id)));
+
+            // Bulk delete selected messages from Inbox to Bin, then bulk recover them
+            const bulkDeleteInboxRes = await fetch(`${base}/notifications/bulk-delete`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `token=${subToken}`,
+                },
+                body: JSON.stringify({ ids: [received._id], box: "inbox" }),
+            });
+            assert.equal(bulkDeleteInboxRes.status, 200);
+            const bulkDeleteInboxJson = await bulkDeleteInboxRes.json();
+            assert.equal(bulkDeleteInboxJson.movedToBinCount, 1);
+
+            const bulkRecoverRes = await fetch(`${base}/notifications/bulk-recover`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `token=${subToken}`,
+                },
+                body: JSON.stringify({ ids: [received._id] }),
+            });
+            assert.equal(bulkRecoverRes.status, 200);
+            const bulkRecoverJson = await bulkRecoverRes.json();
+            assert.equal(bulkRecoverJson.count, 1);
+
+            // Move both sides into Bin, then permanently delete from Bin to remove from DB and free quota
+            await fetch(`${base}/notifications/${received._id}?box=inbox`, {
+                method: "DELETE",
+                headers: { Cookie: `token=${subToken}` },
+            });
+            await fetch(`${base}/notifications/bulk-delete`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `token=${subToken}`,
+                },
+                body: JSON.stringify({ ids: [received._id], box: "bin", permanent: true }),
+            });
+
+            const deleteSentToBinRes = await fetch(
                 `${base}/notifications/${received._id}?box=sent`,
                 {
                     method: "DELETE",
                     headers: { Cookie: `token=${userToken}` },
                 }
             );
-            assert.equal(deleteSentRes.status, 200);
-            const deleteSentJson = await deleteSentRes.json();
+            assert.equal(deleteSentToBinRes.status, 200);
+
+            const deleteSentPermanentRes = await fetch(
+                `${base}/notifications/${received._id}?box=bin&permanent=true`,
+                {
+                    method: "DELETE",
+                    headers: { Cookie: `token=${userToken}` },
+                }
+            );
+            assert.equal(deleteSentPermanentRes.status, 200);
+            const deleteSentJson = await deleteSentPermanentRes.json();
             assert.equal(deleteSentJson.purged, true);
             assert.ok(deleteSentJson.storage.usedBytes < usedBeforeDelete);
+            const purgedRecord = await Notification.findById(received._id);
+            assert.equal(purgedRecord, null);
 
             // 9. Sub-Admin without "Use Tandavv Inbox" is blocked; Super Admin and Manage-Inbox Sub-Admin can change quota (up to 2 GB) and inbox permission
             const noInboxSub = await User.create({

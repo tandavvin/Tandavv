@@ -46,14 +46,14 @@ const getUserInboxStorageSummary = async (userId) => {
     const [inboxRows, sentRows] = await Promise.all([
         Notification.find({
             userId,
-            deletedByRecipientAt: null,
+            purgedByRecipientAt: null,
         })
             .select("_id sizeBytes title message metadata")
             .lean(),
         Notification.find({
             senderId: userId,
             deliveryRole: { $ne: "cc" },
-            deletedBySenderAt: null,
+            purgedBySenderAt: null,
             type: { $in: SENT_MAIL_TYPES },
         })
             .select("_id sizeBytes title message metadata")
@@ -100,17 +100,39 @@ const getNotifications = async (
     const perPage = Math.min(50, Math.max(1, Number.parseInt(limit, 10) || 10));
     const skip = (currentPage - 1) * perPage;
 
-    const cleanBox = String(box || "inbox").trim().toLowerCase() === "sent" ? "sent" : "inbox";
+    const rawBox = String(box || "inbox").trim().toLowerCase();
+    const cleanBox = rawBox === "sent" ? "sent" : rawBox === "bin" ? "bin" : "inbox";
     const filter = {};
+
+    const binOwnershipFilter = {
+        $or: [
+            {
+                userId,
+                deletedByRecipientAt: { $ne: null },
+                purgedByRecipientAt: null,
+            },
+            {
+                senderId: userId,
+                deliveryRole: { $ne: "cc" },
+                deletedBySenderAt: { $ne: null },
+                purgedBySenderAt: null,
+                type: { $in: SENT_MAIL_TYPES },
+            },
+        ],
+    };
 
     if (cleanBox === "sent") {
         filter.senderId = userId;
         filter.deliveryRole = { $ne: "cc" };
         filter.deletedBySenderAt = null;
+        filter.purgedBySenderAt = null;
         filter.type = { $in: SENT_MAIL_TYPES };
+    } else if (cleanBox === "bin") {
+        filter.$or = binOwnershipFilter.$or;
     } else {
         filter.userId = userId;
         filter.deletedByRecipientAt = null;
+        filter.purgedByRecipientAt = null;
     }
 
     const cleanType = String(type || "all").trim();
@@ -133,7 +155,14 @@ const getNotifications = async (
     if (cleanSearch) {
         const escaped = cleanSearch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         const regex = new RegExp(escaped, "i");
-        filter.$or = [{ title: regex }, { message: regex }];
+        const searchOr = [{ title: regex }, { message: regex }];
+        if (filter.$or) {
+            const existingOr = filter.$or;
+            delete filter.$or;
+            filter.$and = [{ $or: existingOr }, { $or: searchOr }];
+        } else {
+            filter.$or = searchOr;
+        }
     }
 
     const [
@@ -142,6 +171,7 @@ const getNotifications = async (
         unreadCount,
         inboxTotal,
         sentTotal,
+        binTotal,
         domainAlertsCount,
         storage,
     ] = await Promise.all([
@@ -160,23 +190,29 @@ const getNotifications = async (
             userId,
             readAt: null,
             deletedByRecipientAt: null,
+            purgedByRecipientAt: null,
         }),
 
         Notification.countDocuments({
             userId,
             deletedByRecipientAt: null,
+            purgedByRecipientAt: null,
         }),
 
         Notification.countDocuments({
             senderId: userId,
             deliveryRole: { $ne: "cc" },
             deletedBySenderAt: null,
+            purgedBySenderAt: null,
             type: { $in: SENT_MAIL_TYPES },
         }),
+
+        Notification.countDocuments(binOwnershipFilter),
 
         Notification.countDocuments({
             userId,
             deletedByRecipientAt: null,
+            purgedByRecipientAt: null,
             type: { $in: ["subdomain_requested", "domain_requested"] },
         }),
 
@@ -197,6 +233,7 @@ const getNotifications = async (
             unread: unreadCount,
             inboxTotal,
             sentTotal,
+            binTotal,
             domainAlerts: domainAlertsCount,
         },
     };
@@ -515,6 +552,7 @@ const getUnreadCount = async (userId) => {
         userId,
         readAt: null,
         deletedByRecipientAt: null,
+        purgedByRecipientAt: null,
     });
 };
 
@@ -527,7 +565,7 @@ const markAsRead = async (userId, notificationId) => {
     }
 
     const notification = await Notification.findOneAndUpdate(
-        { _id: notificationId, userId, deletedByRecipientAt: null },
+        { _id: notificationId, userId, deletedByRecipientAt: null, purgedByRecipientAt: null },
         { $set: { readAt: new Date() } },
         { returnDocument: "after" }
     ).lean();
@@ -544,38 +582,35 @@ const markAsRead = async (userId, notificationId) => {
  */
 const markAllAsRead = async (userId) => {
     const result = await Notification.updateMany(
-        { userId, readAt: null, deletedByRecipientAt: null },
+        { userId, readAt: null, deletedByRecipientAt: null, purgedByRecipientAt: null },
         { $set: { readAt: new Date() } }
     );
 
     return result.modifiedCount;
 };
 
-/**
- * Soft-delete a message for the current user's mailbox (Inbox or Sent).
- * Physically deletes the document when both sides have deleted it (freeing DB space).
- */
-const deleteNotification = async (userId, notificationId, { box = "" } = {}) => {
-    if (!isValidId(notificationId)) {
-        throw new AppError(400, "Invalid notification ID");
-    }
-
-    const doc = await Notification.findById(notificationId);
-    if (!doc) {
-        throw new AppError(404, "Notification not found");
-    }
-
+const applyDeleteForDoc = async (doc, userId, { box = "", permanent = false } = {}) => {
     const isRecipient = String(doc.userId) === String(userId);
     const isSender = Boolean(doc.senderId && String(doc.senderId) === String(userId));
 
     if (!isRecipient && !isSender) {
-        throw new AppError(404, "Notification not found");
+        return { handled: false, purged: false };
     }
 
     const cleanBox = String(box || "").trim().toLowerCase();
+    const isPermanent = Boolean(permanent) || cleanBox === "bin";
     const now = new Date();
 
-    if (cleanBox === "sent" && isSender) {
+    if (isPermanent) {
+        if (isRecipient && (doc.deletedByRecipientAt || cleanBox === "bin" || permanent)) {
+            doc.deletedByRecipientAt = doc.deletedByRecipientAt || now;
+            doc.purgedByRecipientAt = now;
+        }
+        if (isSender && (doc.deletedBySenderAt || cleanBox === "bin" || permanent)) {
+            doc.deletedBySenderAt = doc.deletedBySenderAt || now;
+            doc.purgedBySenderAt = now;
+        }
+    } else if (cleanBox === "sent" && isSender) {
         doc.deletedBySenderAt = now;
     } else if (cleanBox === "inbox" && isRecipient) {
         doc.deletedByRecipientAt = now;
@@ -585,8 +620,8 @@ const deleteNotification = async (userId, notificationId, { box = "" } = {}) => 
     }
 
     const shouldPurge =
-        Boolean(doc.deletedByRecipientAt) &&
-        (!doc.senderId || Boolean(doc.deletedBySenderAt));
+        Boolean(doc.purgedByRecipientAt) &&
+        (!doc.senderId || Boolean(doc.purgedBySenderAt));
 
     if (shouldPurge) {
         await Notification.deleteOne({ _id: doc._id });
@@ -594,13 +629,143 @@ const deleteNotification = async (userId, notificationId, { box = "" } = {}) => 
         await doc.save();
     }
 
+    return { handled: true, purged: shouldPurge };
+};
+
+/**
+ * Move a message to Bin (when deleted from Inbox/Sent) or permanently delete from database (when deleted from Bin).
+ */
+const deleteNotification = async (
+    userId,
+    notificationId,
+    { box = "", permanent = false } = {}
+) => {
+    if (!isValidId(notificationId)) {
+        throw new AppError(400, "Invalid notification ID");
+    }
+
+    const doc = await Notification.findById(notificationId);
+    if (!doc) {
+        throw new AppError(404, "Notification not found");
+    }
+
+    const result = await applyDeleteForDoc(doc, userId, { box, permanent });
+    if (!result.handled) {
+        throw new AppError(404, "Notification not found");
+    }
+
     const storage = await getUserInboxStorageSummary(userId);
 
     return {
         notificationId: String(doc._id),
-        purged: shouldPurge,
+        purged: result.purged,
+        movedToBin: !result.purged,
         storage,
     };
+};
+
+/**
+ * Bulk move messages to Bin OR permanently delete them from Bin.
+ */
+const bulkDeleteNotifications = async (
+    userId,
+    { ids = [], box = "inbox", permanent = false } = {}
+) => {
+    const cleanIds = Array.isArray(ids)
+        ? [...new Set(ids.map((id) => String(id || "").trim()).filter(isValidId))].slice(0, 100)
+        : [];
+
+    if (cleanIds.length === 0) {
+        throw new AppError(400, "Please select at least one valid message");
+    }
+
+    const docs = await Notification.find({ _id: { $in: cleanIds } });
+    let count = 0;
+    let purgedCount = 0;
+
+    for (const doc of docs) {
+        const res = await applyDeleteForDoc(doc, userId, { box, permanent });
+        if (res.handled) {
+            count += 1;
+            if (res.purged) purgedCount += 1;
+        }
+    }
+
+    const storage = await getUserInboxStorageSummary(userId);
+    return {
+        count,
+        purgedCount,
+        movedToBinCount: count - purgedCount,
+        storage,
+    };
+};
+
+/**
+ * Recover a single message from Bin back to Inbox / Sent.
+ */
+const recoverNotification = async (userId, notificationId) => {
+    if (!isValidId(notificationId)) {
+        throw new AppError(400, "Invalid notification ID");
+    }
+
+    const doc = await Notification.findById(notificationId);
+    if (!doc) {
+        throw new AppError(404, "Notification not found");
+    }
+
+    const isRecipient = String(doc.userId) === String(userId) && !doc.purgedByRecipientAt;
+    const isSender = Boolean(
+        doc.senderId && String(doc.senderId) === String(userId) && !doc.purgedBySenderAt
+    );
+
+    if (!isRecipient && !isSender) {
+        throw new AppError(404, "Notification cannot be recovered");
+    }
+
+    if (isRecipient) doc.deletedByRecipientAt = null;
+    if (isSender) doc.deletedBySenderAt = null;
+
+    await doc.save();
+
+    const storage = await getUserInboxStorageSummary(userId);
+
+    return {
+        notificationId: String(doc._id),
+        recovered: true,
+        storage,
+    };
+};
+
+/**
+ * Recover multiple selected messages from Bin back to Inbox / Sent.
+ */
+const bulkRecoverNotifications = async (userId, { ids = [] } = {}) => {
+    const cleanIds = Array.isArray(ids)
+        ? [...new Set(ids.map((id) => String(id || "").trim()).filter(isValidId))].slice(0, 100)
+        : [];
+
+    if (cleanIds.length === 0) {
+        throw new AppError(400, "Please select at least one valid message to recover");
+    }
+
+    const docs = await Notification.find({ _id: { $in: cleanIds } });
+    let count = 0;
+
+    for (const doc of docs) {
+        const isRecipient = String(doc.userId) === String(userId) && !doc.purgedByRecipientAt;
+        const isSender = Boolean(
+            doc.senderId && String(doc.senderId) === String(userId) && !doc.purgedBySenderAt
+        );
+        if (!isRecipient && !isSender) continue;
+
+        if (isRecipient) doc.deletedByRecipientAt = null;
+        if (isSender) doc.deletedBySenderAt = null;
+        await doc.save();
+        count += 1;
+    }
+
+    const storage = await getUserInboxStorageSummary(userId);
+    return { count, storage };
 };
 
 module.exports = {
@@ -615,4 +780,7 @@ module.exports = {
     markAsRead,
     markAllAsRead,
     deleteNotification,
+    bulkDeleteNotifications,
+    recoverNotification,
+    bulkRecoverNotifications,
 };

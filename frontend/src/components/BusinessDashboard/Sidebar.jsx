@@ -38,7 +38,7 @@ const groups = [
         Icon: LayoutDashboard,
       },
       {
-        label: "Notification Inbox",
+        label: "Inbox",
         to: "/dashboard/notifications",
         Icon: Inbox,
       },
