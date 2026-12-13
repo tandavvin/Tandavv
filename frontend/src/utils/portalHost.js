@@ -23,13 +23,13 @@ export function getHostType(
 ) {
     const cleanHost = String(hostname || "").trim().toLowerCase();
 
-    if (cleanHost === "dashboard.tandavv.in" || cleanHost === "dashboard.localhost") {
+    if (cleanHost === "dashboard.tandavv.in") {
         return "dashboard";
     }
-    if (cleanHost === "admin.tandavv.in" || cleanHost === "admin.localhost") {
+    if (cleanHost === "admin.tandavv.in") {
         return "admin";
     }
-    if (cleanHost === "inbox.tandavv.in" || cleanHost === "inbox.localhost") {
+    if (cleanHost === "inbox.tandavv.in") {
         return "inbox";
     }
 

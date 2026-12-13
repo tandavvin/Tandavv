@@ -1,6 +1,6 @@
 // src/components/Notifications/InternalInbox.jsx
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
     AlertCircle,
@@ -8,13 +8,10 @@ import {
     Check,
     CheckCheck,
     CheckCircle2,
-    ChevronLeft,
-    ChevronRight,
     Globe,
     Inbox,
     Loader2,
     Mail,
-    MailOpen,
     Maximize2,
     Minimize2,
     Minus,
@@ -32,6 +29,54 @@ import { apiFetch, getStoredUser } from "../../utils/api";
 import { buildPortalUrl, isSubdomainPortalsEnabled } from "../../utils/portalHost";
 
 const ITEMS_PER_PAGE = 25;
+
+// Logo served from your /public folder. Change this one line to the right file.
+const LOGO_SRC = "/logo.png";
+
+const LS_SIDEBAR_W = "tandavv_inbox_sidebar_w";
+const LS_LIST_W = "tandavv_inbox_list_w";
+const LS_COMPOSE_W = "tandavv_inbox_compose_w";
+const LS_COMPOSE_H = "tandavv_inbox_compose_h";
+const DEFAULT_SIDEBAR_W = 232;
+const DEFAULT_LIST_W = 380;
+const DEFAULT_COMPOSE = { w: 560, h: 560 };
+
+const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
+
+const readStoredNumber = (key, fallback) => {
+    try {
+        const v = Number(localStorage.getItem(key));
+        return Number.isFinite(v) && v > 0 ? v : fallback;
+    } catch {
+        return fallback;
+    }
+};
+
+export function BrandLogo({ size = 36, className = "" }) {
+    const [failed, setFailed] = useState(false);
+
+    if (failed) {
+        return (
+            <div
+                style={{ height: size, width: size }}
+                className={`flex shrink-0 items-center justify-center rounded-lg bg-[#EA580C] text-white ${className}`}
+            >
+                <Mail size={Math.round(size * 0.5)} />
+            </div>
+        );
+    }
+
+    return (
+        <img
+            src={LOGO_SRC}
+            alt="TANDAVV"
+            style={{ height: size }}
+            onError={() => setFailed(true)}
+            className={`w-auto shrink-0 select-none object-contain ${className}`}
+            draggable={false}
+        />
+    );
+}
 
 const TYPE_META = {
     internal_mail: {
@@ -179,12 +224,26 @@ export default function InternalInbox({
 
     const searchIsControlled = typeof onSearchChange === "function";
 
-    const [activeFolder, setActiveFolder] = useState("inbox"); // inbox | unread | sent | domains
+    const [activeFolder, setActiveFolder] = useState("inbox");
     const [typeFilter, setTypeFilter] = useState("all");
     const [internalSearch, setInternalSearch] = useState("");
     const [debouncedSearch, setDebouncedSearch] = useState("");
     const [page, setPage] = useState(1);
     const [refreshKey, setRefreshKey] = useState(0);
+    const [loadingMore, setLoadingMore] = useState(false);
+    const listScrollRef = useRef(null);
+
+    // Resizable layout (remembered between visits)
+    const [sidebarWidth, setSidebarWidth] = useState(() =>
+        readStoredNumber(LS_SIDEBAR_W, DEFAULT_SIDEBAR_W)
+    );
+    const [listWidth, setListWidth] = useState(() =>
+        readStoredNumber(LS_LIST_W, DEFAULT_LIST_W)
+    );
+    const [composeSize, setComposeSize] = useState(() => ({
+        w: readStoredNumber(LS_COMPOSE_W, DEFAULT_COMPOSE.w),
+        h: readStoredNumber(LS_COMPOSE_H, DEFAULT_COMPOSE.h),
+    }));
 
     const search = searchIsControlled ? externalSearch || "" : internalSearch;
 
@@ -253,6 +312,8 @@ export default function InternalInbox({
     const triggerReload = () => {
         setLoading(true);
         setError("");
+        setPage(1);
+        if (listScrollRef.current) listScrollRef.current.scrollTop = 0;
         setRefreshKey((k) => k + 1);
     };
 
@@ -269,6 +330,7 @@ export default function InternalInbox({
 
     useEffect(() => {
         const controller = new AbortController();
+        if (page > 1) setLoadingMore(true);
         const params = new URLSearchParams({
             box,
             page: String(page),
@@ -284,7 +346,11 @@ export default function InternalInbox({
             .then((res) => {
                 setError("");
                 const rows = Array.isArray(res?.data) ? res.data : [];
-                setNotifications(rows);
+                setNotifications((prev) => {
+                    if (page === 1) return rows;
+                    const seen = new Set(prev.map((row) => row._id));
+                    return [...prev, ...rows.filter((row) => !seen.has(row._id))];
+                });
                 if (res?.statistics) setStatistics(res.statistics);
                 if (res?.pagination) setPagination(res.pagination);
             })
@@ -296,6 +362,7 @@ export default function InternalInbox({
             .finally(() => {
                 if (!controller.signal.aborted) {
                     setLoading(false);
+                    setLoadingMore(false);
                 }
             });
 
@@ -336,6 +403,95 @@ export default function InternalInbox({
             controller.abort();
         };
     }, [showCompose, recipientSearch, recipientRoleFilter]);
+
+    useEffect(() => {
+        try {
+            localStorage.setItem(LS_SIDEBAR_W, String(sidebarWidth));
+            localStorage.setItem(LS_LIST_W, String(listWidth));
+            localStorage.setItem(LS_COMPOSE_W, String(composeSize.w));
+            localStorage.setItem(LS_COMPOSE_H, String(composeSize.h));
+        } catch {
+            // storage unavailable, sizes simply won't be remembered
+        }
+    }, [sidebarWidth, listWidth, composeSize]);
+
+    const hasMore = pagination.page < pagination.totalPages;
+
+    const loadMore = () => {
+        if (loading || loadingMore || !hasMore || pagination.page !== page) return;
+        setPage((p) => p + 1);
+    };
+
+    const handleListScroll = (e) => {
+        const el = e.currentTarget;
+        if (el.scrollHeight - el.scrollTop - el.clientHeight < 240) loadMore();
+    };
+
+    const startPaneResize = (e, kind) => {
+        e.preventDefault();
+        const startX = e.clientX;
+        const startW = kind === "sidebar" ? sidebarWidth : listWidth;
+
+        const onMove = (ev) => {
+            const next = startW + (ev.clientX - startX);
+            if (kind === "sidebar") setSidebarWidth(clamp(next, 200, 360));
+            else setListWidth(clamp(next, 300, 620));
+        };
+        const onUp = () => {
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            document.body.style.cursor = "";
+            document.body.style.userSelect = "";
+        };
+
+        document.body.style.cursor = "col-resize";
+        document.body.style.userSelect = "none";
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+    };
+
+    // Compose window is docked bottom-right, so it grows up and to the left
+    const startComposeResize = (e, axis = "both") => {
+        e.preventDefault();
+        e.stopPropagation();
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const startW = composeSize.w;
+        const startH = composeSize.h;
+
+        const onMove = (ev) => {
+            setComposeSize({
+                w:
+                    axis === "y"
+                        ? startW
+                        : clamp(
+                            startW + (startX - ev.clientX),
+                            420,
+                            Math.min(980, window.innerWidth - 48)
+                        ),
+                h:
+                    axis === "x"
+                        ? startH
+                        : clamp(
+                            startH + (startY - ev.clientY),
+                            380,
+                            Math.floor(window.innerHeight * 0.92)
+                        ),
+            });
+        };
+        const onUp = () => {
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            document.body.style.cursor = "";
+            document.body.style.userSelect = "";
+        };
+
+        document.body.style.cursor =
+            axis === "x" ? "ew-resize" : axis === "y" ? "ns-resize" : "nwse-resize";
+        document.body.style.userSelect = "none";
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+    };
 
     const selectedItem =
         notifications.find((n) => n._id === selectedId) ||
@@ -680,7 +836,7 @@ export default function InternalInbox({
     return (
         <div
             className={`flex w-full flex-col overflow-hidden bg-white text-gray-900 ${fullViewport
-                ? "min-h-[calc(100vh-4rem)] flex-1"
+                ? "h-full min-h-0 flex-1"
                 : "min-h-[700px] rounded-xl border border-gray-200 shadow-sm"
                 }`}
         >
@@ -688,9 +844,7 @@ export default function InternalInbox({
             {!hideHeader && (
                 <header className="grid grid-cols-[auto_1fr_auto] items-center gap-4 border-b border-gray-200 bg-white px-4 py-2.5 sm:px-5">
                     <div className="flex min-w-0 items-center gap-2.5">
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#EA580C] text-white">
-                            <Mail size={18} />
-                        </div>
+                        <BrandLogo size={34} />
                         <div className="hidden min-w-0 sm:block">
                             <h1 className="text-sm font-bold leading-tight text-gray-950">
                                 TANDAVV Mail
@@ -778,19 +932,20 @@ export default function InternalInbox({
             {/* MAIN WORKSPACE */}
             <div
                 className={`flex flex-1 flex-col overflow-hidden lg:flex-row ${fullViewport
-                    ? "min-h-[calc(100vh-68px)] lg:h-[calc(100vh-68px)]"
+                    ? "min-h-0"
                     : "min-h-[640px] lg:h-[calc(100vh-175px)]"
                     }`}
             >
                 {/* LEFT FOLDER PANE */}
                 <aside
-                    className={`w-full shrink-0 flex-col border-b border-gray-200 bg-[#F5F5F4] p-2.5 lg:flex lg:w-[232px] lg:border-b-0 lg:border-r ${mobileShowReading ? "hidden" : "flex"
+                    style={{ "--sw": `${sidebarWidth}px` }}
+                    className={`relative w-full shrink-0 flex-col border-b border-gray-200 bg-[#FAFAF9] p-3 lg:flex lg:w-[var(--sw)] lg:border-b-0 lg:border-r ${mobileShowReading ? "hidden" : "flex"
                         }`}
                 >
                     <button
                         type="button"
                         onClick={() => openComposeModal(null)}
-                        className="mb-3 inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#EA580C] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-orange-700 active:scale-[0.99]"
+                        className="mb-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#EA580C] px-4 text-sm font-semibold text-white shadow-sm shadow-orange-600/20 transition hover:bg-orange-700 active:scale-[0.99]"
                     >
                         <PenSquare size={15} />
                         New mail
@@ -811,8 +966,8 @@ export default function InternalInbox({
                                     type="button"
                                     onClick={() => handleFolderChange(folder.id)}
                                     className={`relative flex min-w-0 items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm transition ${active
-                                        ? "bg-white font-semibold text-gray-950 shadow-[inset_0_0_0_1px_rgba(0,0,0,0.06)]"
-                                        : "text-gray-700 hover:bg-gray-200/60"
+                                        ? "bg-orange-50 font-semibold text-[#C2410C]"
+                                        : "text-gray-700 hover:bg-gray-100"
                                         }`}
                                 >
                                     {active && (
@@ -851,12 +1006,23 @@ export default function InternalInbox({
                             Merchants. External recipients are not supported.
                         </p>
                     </div>
+
+                    {/* sidebar resize handle */}
+                    <div
+                        onPointerDown={(e) => startPaneResize(e, "sidebar")}
+                        onDoubleClick={() => setSidebarWidth(DEFAULT_SIDEBAR_W)}
+                        title="Drag to resize, double-click to reset"
+                        className="group absolute right-0 top-0 z-20 hidden h-full w-2 translate-x-1/2 cursor-col-resize touch-none lg:block"
+                    >
+                        <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-transparent transition group-hover:w-[3px] group-hover:bg-orange-400 group-active:w-[3px] group-active:bg-[#EA580C]" />
+                    </div>
                 </aside>
 
                 <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
                     {/* MESSAGE LIST */}
                     <section
-                        className={`flex w-full shrink-0 flex-col border-r border-gray-200 bg-white md:w-[340px] lg:w-[360px] xl:w-[410px] ${mobileShowReading ? "hidden md:flex" : "flex"
+                        style={{ "--lw": `${listWidth}px` }}
+                        className={`relative flex min-h-0 w-full shrink-0 flex-col border-r border-gray-200 bg-white md:w-[var(--lw)] ${mobileShowReading ? "hidden md:flex" : "flex"
                             }`}
                     >
                         {/* LIST HEADER */}
@@ -989,16 +1155,26 @@ export default function InternalInbox({
                         </div>
 
                         {/* MESSAGE ROWS */}
-                        <div className="flex-1 overflow-y-auto">
+                        <div
+                            ref={listScrollRef}
+                            onScroll={handleListScroll}
+                            className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+                        >
                             {loading ? (
-                                <div className="flex flex-col items-center justify-center gap-3 py-24 text-center">
-                                    <Loader2
-                                        size={22}
-                                        className="animate-spin text-[#EA580C]"
-                                    />
-                                    <p className="text-xs font-medium text-gray-500">
-                                        Loading messages...
-                                    </p>
+                                <div aria-busy="true" aria-label="Loading messages">
+                                    {Array.from({ length: 8 }).map((_, i) => (
+                                        <div
+                                            key={i}
+                                            className="flex gap-3 border-b border-gray-100 px-4 py-3"
+                                        >
+                                            <div className="h-9 w-9 shrink-0 animate-pulse rounded-full bg-gray-200" />
+                                            <div className="flex-1 space-y-2">
+                                                <div className="h-3 w-1/2 animate-pulse rounded bg-gray-200" />
+                                                <div className="h-3 w-3/4 animate-pulse rounded bg-gray-200" />
+                                                <div className="h-2.5 w-full animate-pulse rounded bg-gray-100" />
+                                            </div>
+                                        </div>
+                                    ))}
                                 </div>
                             ) : notifications.length === 0 ? (
                                 <div className="px-6 py-24 text-center">
@@ -1149,49 +1325,51 @@ export default function InternalInbox({
                                     </div>
                                 ))
                             )}
+
+                            {!loading && notifications.length > 0 && (
+                                <div className="flex items-center justify-center gap-2 px-4 py-5 text-[11px] text-gray-400">
+                                    {loadingMore ? (
+                                        <>
+                                            <Loader2
+                                                size={13}
+                                                className="animate-spin text-[#EA580C]"
+                                            />
+                                            Loading more...
+                                        </>
+                                    ) : hasMore ? (
+                                        <button
+                                            type="button"
+                                            onClick={loadMore}
+                                            className="font-semibold text-[#EA580C] hover:underline"
+                                        >
+                                            Load more
+                                        </button>
+                                    ) : (
+                                        "You're all caught up"
+                                    )}
+                                </div>
+                            )}
                         </div>
 
-                        {/* PAGINATION */}
-                        <div className="flex items-center justify-between border-t border-gray-200 bg-white px-4 py-2">
-                            <span className="text-[11px] text-gray-500">
-                                Page {pagination.page} of {pagination.totalPages}
-                            </span>
-
-                            <div className="flex items-center gap-1">
-                                <button
-                                    type="button"
-                                    disabled={page <= 1}
-                                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                                    className="rounded-md p-1.5 text-gray-600 transition hover:bg-gray-100 disabled:opacity-30"
-                                    title="Previous page"
-                                    aria-label="Previous page"
-                                >
-                                    <ChevronLeft size={16} />
-                                </button>
-                                <button
-                                    type="button"
-                                    disabled={page >= pagination.totalPages}
-                                    onClick={() => setPage((p) => p + 1)}
-                                    className="rounded-md p-1.5 text-gray-600 transition hover:bg-gray-100 disabled:opacity-30"
-                                    title="Next page"
-                                    aria-label="Next page"
-                                >
-                                    <ChevronRight size={16} />
-                                </button>
-                            </div>
+                        {/* list resize handle */}
+                        <div
+                            onPointerDown={(e) => startPaneResize(e, "list")}
+                            onDoubleClick={() => setListWidth(DEFAULT_LIST_W)}
+                            title="Drag to resize, double-click to reset"
+                            className="group absolute right-0 top-0 z-20 hidden h-full w-2 translate-x-1/2 cursor-col-resize touch-none md:block"
+                        >
+                            <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-transparent transition group-hover:w-[3px] group-hover:bg-orange-400 group-active:w-[3px] group-active:bg-[#EA580C]" />
                         </div>
                     </section>
 
                     {/* READING PANE */}
                     <main
-                        className={`min-w-0 flex-1 flex-col bg-white ${mobileShowReading ? "flex" : "hidden md:flex"
+                        className={`min-h-0 min-w-0 flex-1 flex-col bg-white md:min-w-[300px] ${mobileShowReading ? "flex" : "hidden md:flex"
                             }`}
                     >
                         {!selectedItem ? (
                             <div className="flex flex-1 flex-col items-center justify-center bg-[#FAFAF9] px-6 text-center">
-                                <div className="flex h-20 w-20 items-center justify-center rounded-full bg-gray-100 text-gray-300">
-                                    <MailOpen size={36} />
-                                </div>
+                                <BrandLogo size={64} className="opacity-70" />
                                 <h3 className="mt-5 text-base font-semibold text-gray-800">
                                     Select an item to read
                                 </h3>
@@ -1258,7 +1436,7 @@ export default function InternalInbox({
                                 </div>
 
                                 {/* MESSAGE */}
-                                <div className="w-full px-5 py-5 sm:px-8">
+                                <div className="mx-auto w-full max-w-4xl px-5 py-6 sm:px-8">
                                     <h2 className="text-xl font-semibold leading-snug text-gray-950 sm:text-[22px]">
                                         {selectedItem.title}
                                     </h2>
@@ -1462,13 +1640,34 @@ export default function InternalInbox({
                     )}
 
                     <div
-                        className={`fixed z-50 flex flex-col overflow-hidden border border-orange-200 bg-white shadow-[0_8px_30px_rgba(234,88,12,0.25)] sm:rounded-t-lg ${composeMaximized && !composeMinimized
-                            ? "inset-0 sm:inset-x-[8%] sm:bottom-[6%] sm:top-[6%] sm:rounded-lg"
+                        style={{
+                            "--cw": `${composeSize.w}px`,
+                            "--ch": `${composeSize.h}px`,
+                        }}
+                        className={`fixed z-50 flex flex-col overflow-hidden border border-orange-200 bg-white shadow-[0_12px_40px_rgba(234,88,12,0.28)] sm:rounded-t-xl ${composeMaximized && !composeMinimized
+                            ? "inset-0 sm:inset-x-[8%] sm:bottom-[6%] sm:top-[6%] sm:rounded-xl"
                             : composeMinimized
                                 ? "bottom-0 right-0 w-full sm:right-6 sm:w-[300px]"
-                                : "inset-0 sm:inset-auto sm:bottom-0 sm:right-6 sm:h-[560px] sm:max-h-[88vh] sm:w-[560px]"
+                                : "inset-0 sm:inset-auto sm:bottom-0 sm:right-6 sm:h-[var(--ch)] sm:max-h-[92vh] sm:w-[var(--cw)] sm:max-w-[calc(100vw-3rem)]"
                             }`}
                     >
+                        {!composeMaximized && !composeMinimized && (
+                            <>
+                                <div
+                                    onPointerDown={(e) => startComposeResize(e, "y")}
+                                    className="absolute inset-x-3 top-0 z-20 hidden h-1.5 cursor-ns-resize touch-none sm:block"
+                                />
+                                <div
+                                    onPointerDown={(e) => startComposeResize(e, "x")}
+                                    className="absolute inset-y-3 left-0 z-20 hidden w-1.5 cursor-ew-resize touch-none sm:block"
+                                />
+                                <div
+                                    onPointerDown={(e) => startComposeResize(e, "both")}
+                                    title="Drag to resize"
+                                    className="absolute left-0 top-0 z-30 hidden h-3.5 w-3.5 cursor-nwse-resize touch-none sm:block"
+                                />
+                            </>
+                        )}
                         {/* TITLE BAR */}
                         <div
                             className="flex shrink-0 cursor-pointer items-center justify-between bg-[#EA580C] px-3 py-2 text-white"

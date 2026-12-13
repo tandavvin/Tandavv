@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, LogOut, Mail, Search, ShieldCheck, X } from "lucide-react";
-import InternalInbox from "../components/Notifications/InternalInbox";
+import { ArrowLeft, LogOut, Search, X } from "lucide-react";
+import InternalInbox, { BrandLogo } from "../components/Notifications/InternalInbox";
 import { apiFetch, clearSession, getStoredUser } from "../utils/api";
 import { buildPortalUrl } from "../utils/portalHost";
 
@@ -71,15 +71,13 @@ export default function InboxPortal() {
     );
 
     return (
-        <div className="flex min-h-screen w-full flex-col bg-[#F8F8F7] text-[#171717]">
+        <div className="flex h-screen w-full flex-col overflow-hidden bg-[#F8F8F7] text-[#171717]">
             {/* Portal Header */}
-            <header className="sticky top-0 z-30 border-b border-gray-200 bg-white shadow-sm">
+            <header className="relative z-30 shrink-0 border-b border-gray-200 bg-white shadow-sm">
                 <div className="grid min-h-[68px] grid-cols-[auto_1fr_auto] items-center gap-3 px-3 sm:px-6 md:grid-cols-[1fr_minmax(0,40rem)_1fr] lg:px-8">
                     {/* Brand */}
                     <div className="flex min-w-0 items-center gap-3">
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#EA580C] text-white shadow-sm">
-                            <Mail size={19} strokeWidth={2.2} />
-                        </div>
+                        <BrandLogo size={38} />
 
                         <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
@@ -145,7 +143,7 @@ export default function InboxPortal() {
             </header>
 
             {/* Inbox Content */}
-            <main className="flex w-full flex-1 flex-col p-0">
+            <main className="flex min-h-0 w-full flex-1 flex-col p-0">
                 <InternalInbox
                     mode={isAdmin ? "admin" : "business"}
                     currentUser={currentUser}
