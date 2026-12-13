@@ -2103,6 +2103,66 @@ async function test(name, fn) {
                     (n) => n.title === "Re: Need Domain Verification Help"
                 )
             );
+
+            // 7. CC (Carbon Copy) sends copy to internal CC recipients without duplicating Sent folder and rejects external CC
+            const ccExternalBlocked = await fetch(`${base}/notifications/send`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `token=${userToken}`,
+                },
+                body: JSON.stringify({
+                    recipientId: String(regularSubAdmin._id),
+                    ccIdentifiers: ["external-cc@gmail.com"],
+                    subject: "Blocked CC Test",
+                    message: "External CC must fail",
+                }),
+            });
+            assert.equal(ccExternalBlocked.status, 400);
+
+            const ccSendRes = await fetch(`${base}/notifications/send`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `token=${userToken}`,
+                },
+                body: JSON.stringify({
+                    recipientId: String(regularSubAdmin._id),
+                    ccIds: [String(superAdmin._id)],
+                    subject: "CC Escalation Check",
+                    message: "Looping in Super Admin via CC.",
+                }),
+            });
+            assert.equal(ccSendRes.status, 201);
+            const ccSendJson = await ccSendRes.json();
+            assert.equal(ccSendJson.data.metadata.cc.length, 1);
+            assert.equal(String(ccSendJson.data.metadata.cc[0]._id), String(superAdmin._id));
+
+            const [superCcInboxRes, userSentAfterCcRes] = await Promise.all([
+                fetch(`${base}/notifications?box=inbox`, {
+                    headers: { Cookie: `token=${superToken}` },
+                }),
+                fetch(`${base}/notifications?box=sent`, {
+                    headers: { Cookie: `token=${userToken}` },
+                }),
+            ]);
+            assert.equal(superCcInboxRes.status, 200);
+            assert.equal(userSentAfterCcRes.status, 200);
+
+            const superCcInboxJson = await superCcInboxRes.json();
+            const ccDelivered = superCcInboxJson.data.find(
+                (n) => n.title === "CC Escalation Check"
+            );
+            assert.ok(ccDelivered);
+            assert.equal(ccDelivered.deliveryRole, "cc");
+            assert.equal(ccDelivered.metadata.recipientEmail, regularSubAdmin.email);
+
+            const userSentAfterCcJson = await userSentAfterCcRes.json();
+            const sentMatches = userSentAfterCcJson.data.filter(
+                (n) => n.title === "CC Escalation Check"
+            );
+            assert.equal(sentMatches.length, 1);
+            assert.equal(sentMatches[0].metadata.cc.length, 1);
         } finally {
             await new Promise((resolve) => server.close(resolve));
             if (prevSecret === undefined) delete process.env.JWT_SECRET;

@@ -272,6 +272,7 @@ export default function InternalInbox({
 
     // Inline Quick Reply inside Reading Pane
     const [inlineReplyOpen, setInlineReplyOpen] = useState(false);
+    const [inlineReplyAll, setInlineReplyAll] = useState(false);
     const [inlineReplyMessage, setInlineReplyMessage] = useState("");
     const [sendingInlineReply, setSendingInlineReply] = useState(false);
     const [inlineReplyError, setInlineReplyError] = useState("");
@@ -286,6 +287,11 @@ export default function InternalInbox({
     const [recipients, setRecipients] = useState([]);
     const [loadingRecipients, setLoadingRecipients] = useState(false);
     const [selectedRecipient, setSelectedRecipient] = useState(null);
+    const [showCcField, setShowCcField] = useState(false);
+    const [ccRecipients, setCcRecipients] = useState([]);
+    const [ccInput, setCcInput] = useState("");
+    const [ccFocused, setCcFocused] = useState(false);
+    const [ccSearch, setCcSearch] = useState("");
     const [composeForm, setComposeForm] = useState({
         recipientId: "",
         recipientIdentifier: "",
@@ -330,7 +336,6 @@ export default function InternalInbox({
 
     useEffect(() => {
         const controller = new AbortController();
-        if (page > 1) setLoadingMore(true);
         const params = new URLSearchParams({
             box,
             page: String(page),
@@ -372,11 +377,12 @@ export default function InternalInbox({
     useEffect(() => {
         if (!showCompose) return undefined;
 
+        const activeSearch = ccFocused ? ccSearch : recipientSearch;
         const controller = new AbortController();
         const timer = setTimeout(() => {
             setLoadingRecipients(true);
             const params = new URLSearchParams({
-                search: recipientSearch,
+                search: activeSearch,
                 role: recipientRoleFilter,
                 limit: "30",
             });
@@ -402,7 +408,7 @@ export default function InternalInbox({
             clearTimeout(timer);
             controller.abort();
         };
-    }, [showCompose, recipientSearch, recipientRoleFilter]);
+    }, [showCompose, ccFocused, ccSearch, recipientSearch, recipientRoleFilter]);
 
     useEffect(() => {
         try {
@@ -419,6 +425,7 @@ export default function InternalInbox({
 
     const loadMore = () => {
         if (loading || loadingMore || !hasMore || pagination.page !== page) return;
+        setLoadingMore(true);
         setPage((p) => p + 1);
     };
 
@@ -566,6 +573,35 @@ export default function InternalInbox({
         }
     };
 
+    const getReplyAllCcUsers = (item) => {
+        if (!item) return [];
+        const candidates = [];
+        const senderIdStr = String(item.senderId?._id || "");
+        if (Array.isArray(item.metadata?.cc)) {
+            candidates.push(...item.metadata.cc);
+        }
+        if (
+            (item.deliveryRole === "cc" || item.metadata?.deliveryRole === "cc") &&
+            item.metadata?.recipientId
+        ) {
+            candidates.push({
+                _id: item.metadata.recipientId,
+                name: item.metadata.recipientName || "",
+                email: item.metadata.recipientEmail || "",
+                role: item.metadata.recipientRole || "user",
+            });
+        }
+        const seen = new Set();
+        return candidates.filter((c) => {
+            const idStr = String(c._id || "");
+            if (!idStr || idStr === currentUserId || idStr === senderIdStr || seen.has(idStr)) {
+                return false;
+            }
+            seen.add(idStr);
+            return true;
+        });
+    };
+
     const handleSendInlineReply = async (e) => {
         e.preventDefault();
         if (sendingInlineReply || !selectedItem?.senderId) return;
@@ -580,6 +616,8 @@ export default function InternalInbox({
             ? baseTitle
             : `Re: ${baseTitle || "TANDAVV Message"}`.slice(0, 160);
 
+        const ccUsersForReply = inlineReplyAll ? getReplyAllCcUsers(selectedItem) : [];
+
         try {
             setSendingInlineReply(true);
             setInlineReplyError("");
@@ -587,6 +625,7 @@ export default function InternalInbox({
                 method: "POST",
                 body: {
                     recipientId: String(selectedItem.senderId._id),
+                    ccIds: ccUsersForReply.map((u) => String(u._id)),
                     storeId: selectedItem.storeId?._id
                         ? String(selectedItem.storeId._id)
                         : undefined,
@@ -597,6 +636,7 @@ export default function InternalInbox({
             });
 
             setInlineReplyOpen(false);
+            setInlineReplyAll(false);
             setInlineReplyMessage("");
             setActionMessage(
                 `Reply sent via TANDAVV Mail to ${selectedItem.senderId.name ||
@@ -617,6 +657,7 @@ export default function InternalInbox({
         setComposeMinimized(false);
         setComposeMaximized(false);
         setRecipientFocused(false);
+        setCcFocused(false);
     };
 
     const clearRecipient = () => {
@@ -629,13 +670,73 @@ export default function InternalInbox({
         }));
     };
 
-    const openComposeModal = (replyItem = null) => {
+    const addCcRecipient = (userObj) => {
+        if (!userObj) return;
+        const uid = String(userObj._id || "");
+        const ident = String(userObj.identifier || userObj.email || "").trim().toLowerCase();
+        if (uid && uid === currentUserId) return;
+        if (uid && selectedRecipient?._id && uid === String(selectedRecipient._id)) {
+            setComposeError("This user is already set in the To field.");
+            return;
+        }
+        setCcRecipients((prev) => {
+            const exists = prev.some(
+                (item) =>
+                    (uid && item._id && String(item._id) === uid) ||
+                    (ident && (item.email || item.identifier || "").toLowerCase() === ident)
+            );
+            if (exists) return prev;
+            return [...prev, userObj];
+        });
+        setCcInput("");
+        setCcSearch("");
+        setComposeError("");
+        setShowCcField(true);
+    };
+
+    const removeCcRecipient = (keyToRemove) => {
+        setCcRecipients((prev) =>
+            prev.filter(
+                (item, idx) => String(item._id || item.identifier || idx) !== keyToRemove
+            )
+        );
+    };
+
+    const handleCcKeyDown = (e) => {
+        if (e.key === "Enter" || e.key === ",") {
+            e.preventDefault();
+            const raw = ccInput.replace(/,/g, "").trim();
+            if (!raw) return;
+
+            const exactMatch = recipients.find(
+                (u) =>
+                    (u.email || "").toLowerCase() === raw.toLowerCase() ||
+                    (u.username || "").toLowerCase() === raw.toLowerCase()
+            );
+            if (exactMatch) {
+                addCcRecipient(exactMatch);
+            } else {
+                addCcRecipient({
+                    identifier: raw.toLowerCase(),
+                    name: raw,
+                    email: raw.toLowerCase(),
+                });
+            }
+        } else if (e.key === "Backspace" && !ccInput && ccRecipients.length > 0) {
+            setCcRecipients((prev) => prev.slice(0, -1));
+        }
+    };
+
+    const openComposeModal = (replyItem = null, { replyAll = false } = {}) => {
         setComposeMinimized(false);
         setComposeMaximized(false);
         setRecipientFocused(false);
+        setCcFocused(false);
         setComposeError("");
         setActionMessage("");
         setRecipientSearch("");
+        setCcInput("");
+        setCcSearch("");
         setRecipientRoleFilter("all");
 
         if (replyItem?.senderId) {
@@ -645,6 +746,10 @@ export default function InternalInbox({
             const replySubject = baseTitle.toLowerCase().startsWith("re:")
                 ? baseTitle
                 : `Re: ${baseTitle || "TANDAVV Message"}`.slice(0, 160);
+
+            const prefilledCc = replyAll ? getReplyAllCcUsers(replyItem) : [];
+            setCcRecipients(prefilledCc);
+            setShowCcField(prefilledCc.length > 0);
 
             setComposeForm({
                 recipientId: String(target._id || ""),
@@ -657,6 +762,8 @@ export default function InternalInbox({
             });
         } else {
             setSelectedRecipient(null);
+            setCcRecipients([]);
+            setShowCcField(false);
             setComposeForm({
                 recipientId: "",
                 recipientIdentifier: "",
@@ -674,6 +781,9 @@ export default function InternalInbox({
     const handleSelectRecipient = (userObj) => {
         setSelectedRecipient(userObj);
         setComposeError("");
+        setCcRecipients((prev) =>
+            prev.filter((c) => !c._id || String(c._id) !== String(userObj._id))
+        );
         setComposeForm((prev) => ({
             ...prev,
             recipientId: String(userObj._id),
@@ -693,6 +803,18 @@ export default function InternalInbox({
             setComposeError("Both subject and message are required.");
             return;
         }
+
+        const pendingTypedCc = ccInput
+            .split(",")
+            .map((v) => v.trim())
+            .filter(Boolean);
+        const ccIds = ccRecipients
+            .filter((u) => u._id)
+            .map((u) => String(u._id));
+        const ccIdentifiers = [
+            ...ccRecipients.filter((u) => !u._id && u.identifier).map((u) => u.identifier),
+            ...pendingTypedCc,
+        ];
 
         try {
             setSending(true);
@@ -715,6 +837,8 @@ export default function InternalInbox({
                     method: "POST",
                     body: {
                         targetUserId: composeForm.recipientId,
+                        ccIds,
+                        ccIdentifiers,
                         storeId: composeForm.storeId || undefined,
                         type: composeForm.type,
                         title: composeForm.subject.trim(),
@@ -729,6 +853,8 @@ export default function InternalInbox({
                         recipientIdentifier: composeForm.recipientId
                             ? undefined
                             : composeForm.recipientIdentifier.trim(),
+                        ccIds,
+                        ccIdentifiers,
                         storeId: composeForm.storeId || undefined,
                         subject: composeForm.subject.trim(),
                         message: composeForm.message.trim(),
@@ -828,10 +954,16 @@ export default function InternalInbox({
         return acc;
     }, []);
 
-    const openReply = () => {
+    const openReply = (replyAll = false) => {
+        setInlineReplyAll(Boolean(replyAll));
         setInlineReplyOpen(true);
         setInlineReplyError("");
     };
+
+    const selectedCcList = Array.isArray(selectedItem?.metadata?.cc)
+        ? selectedItem.metadata.cc
+        : [];
+    const selectedHasCc = selectedCcList.length > 0;
 
     return (
         <div
@@ -939,23 +1071,23 @@ export default function InternalInbox({
                 {/* LEFT FOLDER PANE */}
                 <aside
                     style={{ "--sw": `${sidebarWidth}px` }}
-                    className={`relative w-full shrink-0 flex-col border-b border-gray-200 bg-[#FAFAF9] p-3 lg:flex lg:w-[var(--sw)] lg:border-b-0 lg:border-r ${mobileShowReading ? "hidden" : "flex"
+                    className={`relative w-full shrink-0 items-center gap-2 overflow-x-auto border-b border-gray-200 bg-[#FAFAF9] px-3 py-2 [scrollbar-width:none] lg:w-[var(--sw)] lg:flex-col lg:items-stretch lg:gap-0 lg:overflow-visible lg:border-b-0 lg:border-r lg:p-3 ${mobileShowReading ? "hidden md:flex" : "flex"
                         }`}
                 >
                     <button
                         type="button"
                         onClick={() => openComposeModal(null)}
-                        className="mb-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#EA580C] px-4 text-sm font-semibold text-white shadow-sm shadow-orange-600/20 transition hover:bg-orange-700 active:scale-[0.99]"
+                        className="inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#EA580C] px-3.5 text-sm font-semibold text-white shadow-sm shadow-orange-600/20 transition hover:bg-orange-700 active:scale-[0.99] lg:mb-4 lg:h-10 lg:w-full lg:px-4"
                     >
                         <PenSquare size={15} />
                         New mail
                     </button>
 
-                    <p className="mb-1 px-2 pt-1 text-[11px] font-semibold uppercase tracking-wider text-gray-500">
+                    <p className="mb-1 hidden px-2 pt-1 text-[11px] font-semibold uppercase tracking-wider text-gray-500 lg:block">
                         Folders
                     </p>
 
-                    <nav className="grid grid-cols-2 gap-1 sm:grid-cols-4 lg:grid-cols-1">
+                    <nav className="flex items-center gap-1.5 lg:grid lg:grid-cols-1 lg:gap-1">
                         {folderItems.map((folder) => {
                             const Icon = folder.icon;
                             const active = activeFolder === folder.id;
@@ -965,13 +1097,13 @@ export default function InternalInbox({
                                     key={folder.id}
                                     type="button"
                                     onClick={() => handleFolderChange(folder.id)}
-                                    className={`relative flex min-w-0 items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm transition ${active
+                                    className={`relative flex shrink-0 items-center justify-between gap-2 whitespace-nowrap rounded-lg px-3 py-1.5 text-left text-sm transition lg:min-w-0 lg:py-2 ${active
                                         ? "bg-orange-50 font-semibold text-[#C2410C]"
                                         : "text-gray-700 hover:bg-gray-100"
                                         }`}
                                 >
                                     {active && (
-                                        <span className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r bg-[#EA580C]" />
+                                        <span className="absolute left-0 top-1/2 hidden h-5 w-[3px] -translate-y-1/2 rounded-r bg-[#EA580C] lg:block" />
                                     )}
                                     <span className="flex min-w-0 items-center gap-2.5">
                                         <Icon
@@ -1022,7 +1154,7 @@ export default function InternalInbox({
                     {/* MESSAGE LIST */}
                     <section
                         style={{ "--lw": `${listWidth}px` }}
-                        className={`relative flex min-h-0 w-full shrink-0 flex-col border-r border-gray-200 bg-white md:w-[var(--lw)] ${mobileShowReading ? "hidden md:flex" : "flex"
+                        className={`relative flex min-h-0 w-full shrink-0 flex-col border-r border-gray-200 bg-white md:w-[var(--lw)] md:max-w-[55%] ${mobileShowReading ? "hidden md:flex" : "flex"
                             }`}
                     >
                         {/* LIST HEADER */}
@@ -1311,6 +1443,19 @@ export default function InternalInbox({
                                                             >
                                                                 {meta.label}
                                                             </span>
+                                                            {(item.deliveryRole === "cc" ||
+                                                                item.metadata?.deliveryRole === "cc") && (
+                                                                <span className="inline-flex rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
+                                                                    CC
+                                                                </span>
+                                                            )}
+                                                            {box === "sent" &&
+                                                                Array.isArray(item.metadata?.cc) &&
+                                                                item.metadata.cc.length > 0 && (
+                                                                    <span className="inline-flex rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+                                                                        Cc: +{item.metadata.cc.length}
+                                                                    </span>
+                                                                )}
                                                             {item.metadata?.domain && (
                                                                 <span className="inline-flex max-w-full items-center gap-1 truncate rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-600">
                                                                     <Globe size={10} />
@@ -1396,15 +1541,29 @@ export default function InternalInbox({
                                             <>
                                                 <button
                                                     type="button"
-                                                    onClick={openReply}
+                                                    onClick={() => openReply(false)}
                                                     className="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-semibold text-gray-800 transition hover:bg-orange-50 hover:text-[#EA580C]"
                                                 >
                                                     <Reply size={15} className="text-[#EA580C]" />
                                                     Reply
                                                 </button>
+                                                {selectedHasCc && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => openReply(true)}
+                                                        className="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-semibold text-gray-800 transition hover:bg-orange-50 hover:text-[#EA580C]"
+                                                    >
+                                                        <Reply size={15} className="text-[#EA580C]" />
+                                                        Reply all
+                                                    </button>
+                                                )}
                                                 <button
                                                     type="button"
-                                                    onClick={() => openComposeModal(selectedItem)}
+                                                    onClick={() =>
+                                                        openComposeModal(selectedItem, {
+                                                            replyAll: selectedHasCc,
+                                                        })
+                                                    }
                                                     className="hidden h-8 items-center gap-1.5 rounded-md px-3 text-xs font-semibold text-gray-800 transition hover:bg-gray-100 sm:inline-flex"
                                                 >
                                                     <PenSquare size={14} className="text-gray-500" />
@@ -1478,16 +1637,42 @@ export default function InternalInbox({
                                                     </p>
                                                 )}
 
-                                                {selectedItem.userId && (
+                                                {(selectedItem.userId || selectedItem.metadata?.recipientEmail) && (
                                                     <p className="mt-0.5 text-xs text-gray-500">
                                                         To:{" "}
                                                         <span className="font-medium text-gray-700">
-                                                            {selectedItem.userId.name ||
-                                                                selectedItem.userId.username ||
-                                                                selectedItem.userId.email}
+                                                            {(selectedItem.deliveryRole === "cc" ||
+                                                                selectedItem.metadata?.deliveryRole === "cc") &&
+                                                            selectedItem.metadata?.recipientEmail
+                                                                ? selectedItem.metadata.recipientName ||
+                                                                  selectedItem.metadata.recipientEmail
+                                                                : selectedItem.userId?.name ||
+                                                                  selectedItem.userId?.username ||
+                                                                  selectedItem.userId?.email}
                                                         </span>
-                                                        {selectedItem.userId.email &&
-                                                            ` (${selectedItem.userId.email})`}
+                                                        {(selectedItem.deliveryRole === "cc" ||
+                                                            selectedItem.metadata?.deliveryRole === "cc") &&
+                                                        selectedItem.metadata?.recipientEmail
+                                                            ? ` (${selectedItem.metadata.recipientEmail})`
+                                                            : selectedItem.userId?.email
+                                                                ? ` (${selectedItem.userId.email})`
+                                                                : ""}
+                                                    </p>
+                                                )}
+
+                                                {selectedCcList.length > 0 && (
+                                                    <p className="mt-0.5 text-xs text-gray-500">
+                                                        Cc:{" "}
+                                                        <span className="font-medium text-gray-700">
+                                                            {selectedCcList
+                                                                .map((c) =>
+                                                                    c.email
+                                                                        ? `${c.name || c.username || c.email} (${c.email})`
+                                                                        : c.name || c.username
+                                                                )
+                                                                .filter(Boolean)
+                                                                .join(", ")}
+                                                        </span>
                                                     </p>
                                                 )}
                                             </div>
@@ -1544,15 +1729,25 @@ export default function InternalInbox({
 
                                     {/* QUICK REPLY */}
                                     {selectedCanReply && !inlineReplyOpen && (
-                                        <div className="mt-5 flex gap-2">
+                                        <div className="mt-5 flex flex-wrap gap-2">
                                             <button
                                                 type="button"
-                                                onClick={openReply}
+                                                onClick={() => openReply(false)}
                                                 className="inline-flex items-center gap-2 rounded-md border border-gray-300 bg-white px-4 py-2 text-xs font-semibold text-gray-800 transition hover:border-[#EA580C] hover:bg-orange-50 hover:text-[#EA580C]"
                                             >
                                                 <Reply size={14} />
                                                 Reply
                                             </button>
+                                            {selectedHasCc && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => openReply(true)}
+                                                    className="inline-flex items-center gap-2 rounded-md border border-gray-300 bg-white px-4 py-2 text-xs font-semibold text-gray-800 transition hover:border-[#EA580C] hover:bg-orange-50 hover:text-[#EA580C]"
+                                                >
+                                                    <Reply size={14} />
+                                                    Reply all
+                                                </button>
+                                            )}
                                         </div>
                                     )}
 
@@ -1563,13 +1758,25 @@ export default function InternalInbox({
                                             className="mt-5 overflow-hidden rounded-lg border border-gray-300 bg-white shadow-sm focus-within:border-[#EA580C]"
                                         >
                                             <div className="flex items-center justify-between border-b border-gray-200 bg-gray-50 px-4 py-2">
-                                                <div className="flex items-center gap-2 text-xs text-gray-700">
-                                                    <Reply size={14} className="text-[#EA580C]" />
-                                                    <span className="font-semibold">To:</span>
-                                                    <span className="truncate">
-                                                        {selectedItem.senderId.name ||
-                                                            selectedItem.senderId.email}
-                                                    </span>
+                                                <div className="min-w-0 space-y-0.5 text-xs text-gray-700">
+                                                    <div className="flex items-center gap-2">
+                                                        <Reply size={14} className="shrink-0 text-[#EA580C]" />
+                                                        <span className="font-semibold">To:</span>
+                                                        <span className="truncate">
+                                                            {selectedItem.senderId.name ||
+                                                                selectedItem.senderId.email}
+                                                        </span>
+                                                    </div>
+                                                    {inlineReplyAll && getReplyAllCcUsers(selectedItem).length > 0 && (
+                                                        <div className="flex items-center gap-2 pl-5 text-[11px] text-gray-500">
+                                                            <span className="font-semibold">Cc:</span>
+                                                            <span className="truncate">
+                                                                {getReplyAllCcUsers(selectedItem)
+                                                                    .map((u) => u.name || u.email)
+                                                                    .join(", ")}
+                                                            </span>
+                                                        </div>
+                                                    )}
                                                 </div>
                                                 <button
                                                     type="button"
@@ -1778,7 +1985,10 @@ export default function InternalInbox({
                                                         recipientIdentifier: v,
                                                     }));
                                                 }}
-                                                onFocus={() => setRecipientFocused(true)}
+                                                onFocus={() => {
+                                                    setRecipientFocused(true);
+                                                    setCcFocused(false);
+                                                }}
                                                 onBlur={() => setRecipientFocused(false)}
                                                 placeholder="Recipients"
                                                 autoComplete="off"
@@ -1786,6 +1996,16 @@ export default function InternalInbox({
                                             />
                                         )}
                                     </div>
+
+                                    {!showCcField && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowCcField(true)}
+                                            className="shrink-0 rounded px-2 py-1 text-xs font-semibold text-gray-500 transition hover:bg-orange-50 hover:text-[#EA580C]"
+                                        >
+                                            Cc
+                                        </button>
+                                    )}
                                 </div>
 
                                 {/* SUGGESTIONS */}
@@ -1864,6 +2084,190 @@ export default function InternalInbox({
                                     </div>
                                 )}
                             </div>
+
+                            {/* CC (CARBON COPY) */}
+                            {showCcField && (
+                                <div className="relative border-b border-orange-100">
+                                    <div className="flex items-start gap-2 px-4 py-1.5">
+                                        <span className="w-14 shrink-0 pt-1.5 text-sm text-gray-500">
+                                            Cc
+                                        </span>
+
+                                        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                                            {ccRecipients.map((ccUser, idx) => {
+                                                const keyVal = String(
+                                                    ccUser._id || ccUser.identifier || idx
+                                                );
+                                                return (
+                                                    <span
+                                                        key={keyVal}
+                                                        className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-orange-200 bg-orange-50 py-0.5 pl-0.5 pr-2 text-xs text-gray-800"
+                                                    >
+                                                        <span
+                                                            className={`flex h-5 w-5 items-center justify-center rounded-full text-[9px] font-semibold ${getAvatarTone(
+                                                                ccUser.email || ccUser.name
+                                                            )}`}
+                                                        >
+                                                            {getInitials(ccUser, "CC")}
+                                                        </span>
+                                                        <span className="truncate font-medium">
+                                                            {ccUser.name ||
+                                                                ccUser.username ||
+                                                                ccUser.email}
+                                                        </span>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => removeCcRecipient(keyVal)}
+                                                            className="rounded-full p-0.5 text-orange-600 hover:bg-orange-100"
+                                                            aria-label="Remove CC recipient"
+                                                        >
+                                                            <X size={11} />
+                                                        </button>
+                                                    </span>
+                                                );
+                                            })}
+
+                                            <input
+                                                type="text"
+                                                value={ccInput}
+                                                onChange={(e) => {
+                                                    const v = e.target.value;
+                                                    setCcInput(v);
+                                                    setCcSearch(v);
+                                                }}
+                                                onKeyDown={handleCcKeyDown}
+                                                onFocus={() => {
+                                                    setCcFocused(true);
+                                                    setRecipientFocused(false);
+                                                }}
+                                                onBlur={() => setCcFocused(false)}
+                                                placeholder={
+                                                    ccRecipients.length > 0
+                                                        ? "Add more..."
+                                                        : "Add Cc recipients (TANDAVV accounts)"
+                                                }
+                                                autoComplete="off"
+                                                className="h-8 min-w-[140px] flex-1 border-0 bg-transparent text-sm text-gray-900 outline-none placeholder:text-gray-400 focus:ring-0"
+                                            />
+                                        </div>
+
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setCcRecipients([]);
+                                                setCcInput("");
+                                                setCcSearch("");
+                                                setShowCcField(false);
+                                            }}
+                                            className="mt-1 shrink-0 rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+                                            title="Clear Cc"
+                                            aria-label="Clear Cc"
+                                        >
+                                            <X size={13} />
+                                        </button>
+                                    </div>
+
+                                    {ccFocused && (
+                                        <div className="absolute inset-x-3 top-full z-20 mt-0.5 overflow-hidden rounded-lg border border-orange-200 bg-white shadow-xl">
+                                            <div className="flex flex-wrap gap-1 border-b border-orange-100 bg-orange-50/50 px-2 py-1.5">
+                                                {[
+                                                    { key: "all", label: "All" },
+                                                    { key: "superadmin", label: "Super Admin" },
+                                                    { key: "subadmin", label: "Sub Admins" },
+                                                    { key: "user", label: "Merchants" },
+                                                ].map((tab) => (
+                                                    <button
+                                                        key={tab.key}
+                                                        type="button"
+                                                        onMouseDown={(e) => {
+                                                            e.preventDefault();
+                                                            setRecipientRoleFilter(tab.key);
+                                                        }}
+                                                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${recipientRoleFilter === tab.key
+                                                            ? "bg-[#EA580C] text-white"
+                                                            : "text-gray-600 hover:bg-orange-100"
+                                                            }`}
+                                                    >
+                                                        {tab.label}
+                                                    </button>
+                                                ))}
+                                            </div>
+
+                                            <div className="max-h-52 overflow-y-auto">
+                                                {loadingRecipients ? (
+                                                    <div className="flex items-center justify-center gap-2 py-5 text-xs text-gray-500">
+                                                        <Loader2 size={14} className="animate-spin" />
+                                                        Loading accounts...
+                                                    </div>
+                                                ) : (
+                                                    recipients
+                                                        .filter((u) => {
+                                                            const uid = String(u._id);
+                                                            if (
+                                                                selectedRecipient?._id &&
+                                                                uid === String(selectedRecipient._id)
+                                                            ) {
+                                                                return false;
+                                                            }
+                                                            return !ccRecipients.some(
+                                                                (c) => c._id && String(c._id) === uid
+                                                            );
+                                                        })
+                                                        .map((u) => (
+                                                            <button
+                                                                key={u._id}
+                                                                type="button"
+                                                                onMouseDown={(e) => {
+                                                                    e.preventDefault();
+                                                                    addCcRecipient(u);
+                                                                }}
+                                                                className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left transition hover:bg-orange-50"
+                                                            >
+                                                                <div className="flex min-w-0 items-center gap-2.5">
+                                                                    <div
+                                                                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold ${getAvatarTone(
+                                                                            u.email || u.name
+                                                                        )}`}
+                                                                    >
+                                                                        {getInitials(u, "TD")}
+                                                                    </div>
+                                                                    <div className="min-w-0">
+                                                                        <p className="truncate text-xs font-semibold text-gray-800">
+                                                                            {u.name || u.username}
+                                                                        </p>
+                                                                        <p className="truncate text-[11px] text-gray-500">
+                                                                            {u.email}
+                                                                        </p>
+                                                                    </div>
+                                                                </div>
+                                                                <span className="shrink-0 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-600">
+                                                                    {formatRoleBadge(u)}
+                                                                </span>
+                                                            </button>
+                                                        ))
+                                                )}
+                                                {!loadingRecipients &&
+                                                    recipients.filter((u) => {
+                                                        const uid = String(u._id);
+                                                        if (
+                                                            selectedRecipient?._id &&
+                                                            uid === String(selectedRecipient._id)
+                                                        ) {
+                                                            return false;
+                                                        }
+                                                        return !ccRecipients.some(
+                                                            (c) => c._id && String(c._id) === uid
+                                                        );
+                                                    }).length === 0 && (
+                                                        <p className="px-4 py-5 text-center text-xs text-gray-500">
+                                                            No more matching TANDAVV accounts.
+                                                        </p>
+                                                    )}
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
 
                             {/* ADMIN CATEGORY */}
                             {mode === "admin" &&

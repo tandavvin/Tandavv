@@ -55,6 +55,21 @@ const notificationSchema = new mongoose.Schema(
             maxlength: 1000,
         },
 
+        // Delivery role for inbox vs carbon copy recipients
+        deliveryRole: {
+            type: String,
+            enum: ["to", "cc"],
+            default: "to",
+        },
+
+        // Internal CC recipients associated with this message
+        ccUsers: [
+            {
+                type: mongoose.Schema.Types.ObjectId,
+                ref: "User",
+            },
+        ],
+
         // Optional additional information
         metadata: {
             type: mongoose.Schema.Types.Mixed,

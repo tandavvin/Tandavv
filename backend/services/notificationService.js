@@ -31,6 +31,7 @@ const getNotifications = async (
 
     if (cleanBox === "sent") {
         filter.senderId = userId;
+        filter.deliveryRole = { $ne: "cc" };
         filter.type = { $in: SENT_MAIL_TYPES };
     } else {
         filter.userId = userId;
@@ -84,6 +85,7 @@ const getNotifications = async (
 
         Notification.countDocuments({
             senderId: userId,
+            deliveryRole: { $ne: "cc" },
             type: { $in: SENT_MAIL_TYPES },
         }),
 
@@ -151,8 +153,75 @@ const listInternalRecipients = async (
     return users;
 };
 
+const resolveCcRecipients = async ({
+    ccIds = [],
+    ccIdentifiers = [],
+    senderId,
+    primaryRecipientId,
+} = {}) => {
+    const cleanIds = Array.isArray(ccIds)
+        ? [...new Set(ccIds.map((id) => String(id || "").trim()).filter(Boolean))]
+        : [];
+    const cleanIdentifiers = Array.isArray(ccIdentifiers)
+        ? [
+              ...new Set(
+                  ccIdentifiers
+                      .map((ident) => String(ident || "").trim().toLowerCase())
+                      .filter(Boolean)
+              ),
+          ]
+        : [];
+
+    if (cleanIds.length + cleanIdentifiers.length > 20) {
+        throw new AppError(400, "Maximum 20 CC recipients allowed per message");
+    }
+
+    const resolvedMap = new Map();
+
+    for (const id of cleanIds) {
+        if (!isValidId(id)) {
+            throw new AppError(400, "Invalid TANDAVV CC recipient ID");
+        }
+        const user = await User.findOne({ _id: id, status: "active" })
+            .select("_id name email username role adminTitle")
+            .lean();
+        if (!user) {
+            throw new AppError(
+                400,
+                "One or more CC recipients were not found on TANDAVV. External emails are not allowed."
+            );
+        }
+        const uid = String(user._id);
+        if (uid !== String(senderId) && uid !== String(primaryRecipientId)) {
+            resolvedMap.set(uid, user);
+        }
+    }
+
+    for (const identifier of cleanIdentifiers) {
+        const user = await User.findOne({
+            status: "active",
+            $or: [{ email: identifier }, { username: identifier }],
+        })
+            .select("_id name email username role adminTitle")
+            .lean();
+        if (!user) {
+            throw new AppError(
+                400,
+                `CC recipient "${identifier}" was not found on TANDAVV. External emails are not allowed.`
+            );
+        }
+        const uid = String(user._id);
+        if (uid !== String(senderId) && uid !== String(primaryRecipientId)) {
+            resolvedMap.set(uid, user);
+        }
+    }
+
+    return [...resolvedMap.values()];
+};
+
 /**
- * Send an internal TANDAVV system mail to a verified internal TANDAVV user account.
+ * Send an internal TANDAVV system mail to a verified internal TANDAVV user account
+ * with optional CC (Carbon Copy) TANDAVV recipients.
  * Rejects any external / unregistered email address.
  */
 const sendInternalMail = async (
@@ -160,6 +229,8 @@ const sendInternalMail = async (
     {
         recipientId,
         recipientIdentifier,
+        ccIds = [],
+        ccIdentifiers = [],
         subject,
         title,
         message,
@@ -217,6 +288,13 @@ const sendInternalMail = async (
         throw new AppError(400, "You cannot send an internal message to your own account");
     }
 
+    const ccRecipients = await resolveCcRecipients({
+        ccIds,
+        ccIdentifiers,
+        senderId,
+        primaryRecipientId: recipient._id,
+    });
+
     let resolvedStore = null;
     if (storeId) {
         if (!isValidId(storeId)) {
@@ -238,25 +316,66 @@ const sendInternalMail = async (
         .select("_id name email username role adminTitle")
         .lean();
 
+    const ccSnapshots = ccRecipients.map((u) => ({
+        _id: u._id,
+        name: u.name || u.username || u.email || "TANDAVV Member",
+        email: u.email || "",
+        username: u.username || "",
+        role: u.role || "user",
+        adminTitle: u.adminTitle || "",
+    }));
+    const ccUserIds = ccRecipients.map((u) => u._id);
+
+    const sharedMetadata = {
+        channel: "tandavv_internal_mail",
+        senderName: sender?.name || sender?.username || sender?.email || "TANDAVV Member",
+        senderEmail: sender?.email || "",
+        senderRole: sender?.role || "user",
+        recipientId: recipient._id,
+        recipientName:
+            recipient.name || recipient.username || recipient.email || "TANDAVV Member",
+        recipientEmail: recipient.email || "",
+        recipientRole: recipient.role || "user",
+        cc: ccSnapshots,
+        replyToNotificationId: replyToNotificationId || null,
+    };
+
     const created = await Notification.create({
         userId: recipient._id,
         storeId: resolvedStore ? resolvedStore._id : null,
         senderId,
         type: "internal_mail",
+        deliveryRole: "to",
+        ccUsers: ccUserIds,
         title: cleanSubject,
         message: cleanMessage,
         metadata: {
-            channel: "tandavv_internal_mail",
-            senderName: sender?.name || sender?.username || sender?.email || "TANDAVV Member",
-            senderEmail: sender?.email || "",
-            senderRole: sender?.role || "user",
-            recipientName:
-                recipient.name || recipient.username || recipient.email || "TANDAVV Member",
-            recipientEmail: recipient.email || "",
-            recipientRole: recipient.role || "user",
-            replyToNotificationId: replyToNotificationId || null,
+            ...sharedMetadata,
+            deliveryRole: "to",
         },
     });
+
+    if (ccRecipients.length > 0) {
+        await Promise.all(
+            ccRecipients.map((ccUser) =>
+                Notification.create({
+                    userId: ccUser._id,
+                    storeId: resolvedStore ? resolvedStore._id : null,
+                    senderId,
+                    type: "internal_mail",
+                    deliveryRole: "cc",
+                    ccUsers: ccUserIds,
+                    title: cleanSubject,
+                    message: cleanMessage,
+                    metadata: {
+                        ...sharedMetadata,
+                        deliveryRole: "cc",
+                        parentMailId: created._id,
+                    },
+                })
+            )
+        );
+    }
 
     const populated = await Notification.findById(created._id)
         .populate("userId", "name email username role adminTitle")
@@ -313,6 +432,7 @@ const markAllAsRead = async (userId) => {
 module.exports = {
     getNotifications,
     listInternalRecipients,
+    resolveCcRecipients,
     sendInternalMail,
     getUnreadCount,
     markAsRead,

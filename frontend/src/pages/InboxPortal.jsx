@@ -71,10 +71,10 @@ export default function InboxPortal() {
     );
 
     return (
-        <div className="flex h-screen w-full flex-col overflow-hidden bg-[#F8F8F7] text-[#171717]">
+        <div className="flex h-dvh w-full flex-col overflow-hidden bg-[#F8F8F7] text-[#171717]">
             {/* Portal Header */}
             <header className="relative z-30 shrink-0 border-b border-gray-200 bg-white shadow-sm">
-                <div className="grid min-h-[68px] grid-cols-[auto_1fr_auto] items-center gap-3 px-3 sm:px-6 md:grid-cols-[1fr_minmax(0,40rem)_1fr] lg:px-8">
+                <div className="grid min-h-[68px] grid-cols-[auto_1fr_auto] items-center gap-3 px-3 sm:px-6 md:grid-cols-[auto_minmax(0,1fr)_auto] lg:px-8 xl:grid-cols-[1fr_minmax(0,40rem)_1fr]">
                     {/* Brand */}
                     <div className="flex min-w-0 items-center gap-3">
                         <BrandLogo size={38} />
@@ -89,7 +89,7 @@ export default function InboxPortal() {
                     </div>
 
                     {/* Centered search (md and up) */}
-                    <div className="hidden md:block">{searchInput}</div>
+                    <div className="mx-auto hidden w-full max-w-xl md:block xl:max-w-none">{searchInput}</div>
 
                     {/* Account Actions */}
                     <div className="col-start-3 flex shrink-0 items-center justify-end gap-2 sm:gap-3 md:col-start-auto">
@@ -113,7 +113,7 @@ export default function InboxPortal() {
 
                         <a
                             href={dashboardUrl}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-md border border-gray-200 bg-white px-2.5 text-xs font-semibold text-gray-700 transition-all hover:border-gray-300 hover:bg-gray-50 sm:px-3"
+                            className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-gray-200 bg-white px-2.5 text-xs font-semibold text-gray-700 transition-all hover:border-gray-300 hover:bg-gray-50 sm:px-3"
                         >
                             <ArrowLeft size={14} />
                             <span className="hidden lg:inline">

@@ -5,6 +5,7 @@ const Notification = require("../models/Notification");
 const User = require("../models/User");
 const StoreConfig = require("../models/StoreConfig");
 const { AppError } = require("../utils/AppError");
+const { resolveCcRecipients } = require("./notificationService");
 
 const isValidId = (id) =>
     typeof id === "string" ? mongoose.isValidObjectId(id) : Boolean(id && mongoose.isValidObjectId(id));
@@ -41,6 +42,7 @@ const getAdminNotifications = async (
 
     if (cleanBox === "sent") {
         filter.senderId = { $ne: null };
+        filter.deliveryRole = { $ne: "cc" };
         filter.type = { $in: ADMIN_SENT_TYPES };
     } else {
         filter.userId = adminUserId;
@@ -87,6 +89,7 @@ const getAdminNotifications = async (
         }),
         Notification.countDocuments({
             senderId: { $ne: null },
+            deliveryRole: { $ne: "cc" },
             type: { $in: CUSTOM_SEND_TYPES },
         }),
     ]);
@@ -196,7 +199,15 @@ const getTargetUsers = async ({ search = "", limit = 25 } = {}) => {
  */
 const sendNotificationToUser = async (
     senderUser,
-    { targetUserId, storeId = null, type = "custom_admin_notification", title, message } = {}
+    {
+        targetUserId,
+        ccIds = [],
+        ccIdentifiers = [],
+        storeId = null,
+        type = "custom_admin_notification",
+        title,
+        message,
+    } = {}
 ) => {
     if (!targetUserId || !isValidId(targetUserId)) {
         throw new AppError(400, "A valid target user ID is required.");
@@ -243,24 +254,74 @@ const sendNotificationToUser = async (
         }
     }
 
+    const ccRecipients = await resolveCcRecipients({
+        ccIds,
+        ccIdentifiers,
+        senderId: senderUser?.id || null,
+        primaryRecipientId: targetUser._id,
+    });
+
+    const ccSnapshots = ccRecipients.map((u) => ({
+        _id: u._id,
+        name: u.name || u.username || u.email || "TANDAVV Member",
+        email: u.email || "",
+        username: u.username || "",
+        role: u.role || "user",
+        adminTitle: u.adminTitle || "",
+    }));
+    const ccUserIds = ccRecipients.map((u) => u._id);
+
+    const baseMetadata = {
+        sentById: senderUser?.id || null,
+        sentByRole: senderUser?.role || "superadmin",
+        recipientId: targetUser._id,
+        recipientName: targetUser.name || targetUser.username || targetUser.email || "",
+        recipientEmail: targetUser.email || "",
+        cc: ccSnapshots,
+        ...(targetStore
+            ? {
+                  storeName: targetStore.storeName,
+                  slug: targetStore.slug,
+              }
+            : {}),
+    };
+
     const created = await Notification.create({
         userId: targetUser._id,
         storeId: targetStore?._id || null,
         senderId: senderUser?.id || null,
         type: cleanType,
+        deliveryRole: "to",
+        ccUsers: ccUserIds,
         title: cleanTitle,
         message: cleanMessage,
         metadata: {
-            sentById: senderUser?.id || null,
-            sentByRole: senderUser?.role || "superadmin",
-            ...(targetStore
-                ? {
-                      storeName: targetStore.storeName,
-                      slug: targetStore.slug,
-                  }
-                : {}),
+            ...baseMetadata,
+            deliveryRole: "to",
         },
     });
+
+    if (ccRecipients.length > 0) {
+        await Promise.all(
+            ccRecipients.map((ccUser) =>
+                Notification.create({
+                    userId: ccUser._id,
+                    storeId: targetStore?._id || null,
+                    senderId: senderUser?.id || null,
+                    type: cleanType,
+                    deliveryRole: "cc",
+                    ccUsers: ccUserIds,
+                    title: cleanTitle,
+                    message: cleanMessage,
+                    metadata: {
+                        ...baseMetadata,
+                        deliveryRole: "cc",
+                        parentMailId: created._id,
+                    },
+                })
+            )
+        );
+    }
 
     const plain = created.toObject ? created.toObject() : created;
 
