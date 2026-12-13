@@ -64,6 +64,13 @@ function RequireAuth({ children, allowedRoles }) {
     }
 
     if (!user) {
+        const hostType = getHostType();
+        if (hostType === "dashboard" || hostType === "admin" || hostType === "inbox") {
+            const loginUrl = buildPortalUrl("main", "/login");
+            if (typeof loginUrl === "string" && /^https?:\/\//i.test(loginUrl)) {
+                return <ExternalRedirect to={loginUrl} />;
+            }
+        }
         return (
             <Navigate
                 to="/login"

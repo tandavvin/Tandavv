@@ -333,13 +333,10 @@ export default function App() {
     if (hostType === "inbox") {
         return (
             <Routes>
-                <Route path="/login" element={<Login />} />
-                <Route path="/signup" element={<Signup />} />
-                <Route path="/forgot-password" element={<ForgotPassword />} />
-                <Route
-                    path="/auth/google/callback"
-                    element={<GoogleCallback />}
-                />
+                <Route path="/login" element={<PortalPathRedirect portal="main" />} />
+                <Route path="/signup" element={<PortalPathRedirect portal="main" />} />
+                <Route path="/forgot-password" element={<PortalPathRedirect portal="main" />} />
+                <Route path="/auth/google/callback" element={<PortalPathRedirect portal="main" />} />
                 <Route
                     path="/"
                     element={
@@ -357,12 +354,10 @@ export default function App() {
     if (hostType === "admin") {
         return (
             <Routes>
-                <Route path="/login" element={<Login />} />
-                <Route path="/forgot-password" element={<ForgotPassword />} />
-                <Route
-                    path="/auth/google/callback"
-                    element={<GoogleCallback />}
-                />
+                <Route path="/login" element={<PortalPathRedirect portal="main" />} />
+                <Route path="/signup" element={<PortalPathRedirect portal="main" />} />
+                <Route path="/forgot-password" element={<PortalPathRedirect portal="main" />} />
+                <Route path="/auth/google/callback" element={<PortalPathRedirect portal="main" />} />
 
                 <Route
                     path="/admin/notifications"
@@ -408,13 +403,10 @@ export default function App() {
     if (hostType === "dashboard") {
         return (
             <Routes>
-                <Route path="/login" element={<Login />} />
-                <Route path="/signup" element={<Signup />} />
-                <Route path="/forgot-password" element={<ForgotPassword />} />
-                <Route
-                    path="/auth/google/callback"
-                    element={<GoogleCallback />}
-                />
+                <Route path="/login" element={<PortalPathRedirect portal="main" />} />
+                <Route path="/signup" element={<PortalPathRedirect portal="main" />} />
+                <Route path="/forgot-password" element={<PortalPathRedirect portal="main" />} />
+                <Route path="/auth/google/callback" element={<PortalPathRedirect portal="main" />} />
 
                 <Route
                     path="/dashboard/notifications"
