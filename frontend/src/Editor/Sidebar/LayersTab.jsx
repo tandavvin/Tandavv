@@ -1,7 +1,7 @@
 //Editor/Sidebar/LayersTab.jsx
 
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
     ChevronDown,
     ChevronRight,
@@ -24,7 +24,9 @@ import {
 export default function LayersTab({
     config,
     selectedSectionId,
+    selectedElement,
     onSelectSection,
+    onSelectElement,
 }) {
     const [expandedSections, setExpandedSections] = useState([
         "navbar",
@@ -34,11 +36,11 @@ export default function LayersTab({
 
     const [searchTerm, setSearchTerm] = useState("");
 
-    const sections = config?.sections || [];
+    const sections = useMemo(() => config?.sections || [], [config?.sections]);
     const storeName = config?.storeName || "My Store";
 
     // Section-specific child elements with dynamic counts
-    const getChildren = (section) => {
+    const getChildren = useCallback((section) => {
         switch (section.id) {
             case "navbar":
                 return [
@@ -119,13 +121,66 @@ export default function LayersTab({
                         { id: "cta-content", label: "Banner Content & Buttons", icon: MousePointerClick }
                     ];
                 }
+                if (type === "container") {
+                    const els = Array.isArray(customCfg?.elements) ? customCfg.elements : [];
+                    return els.map((child) => ({
+                        id: child.id,
+                        label: child.label || child.kind,
+                        icon: Columns2,
+                        childSelection: {
+                            type: "child",
+                            sectionId: section.id,
+                            elementId: child.id,
+                            label: child.label || child.kind,
+                        },
+                    }));
+                }
+                if (type === "element") {
+                    return [
+                        {
+                            id: `el-${section.id}`,
+                            label: `${customCfg?.kind || "element"} block`,
+                            icon: MousePointerClick,
+                        },
+                    ];
+                }
+                if (type === "cards") {
+                    return [
+                        { id: "cards-items", label: `Cards (${customCfg?.items?.length || 0})`, icon: Grid3X3 },
+                    ];
+                }
+                if (type === "stats") {
+                    return [
+                        { id: "stats-items", label: `Metrics (${customCfg?.items?.length || 0})`, icon: Zap },
+                    ];
+                }
+                if (type === "team") {
+                    return [
+                        { id: "team-items", label: `Members (${customCfg?.items?.length || 0})`, icon: Columns2 },
+                    ];
+                }
+                if (type === "logos") {
+                    return [
+                        { id: "logos-items", label: `Logos (${customCfg?.items?.length || 0})`, icon: Image },
+                    ];
+                }
+                if (type === "form") {
+                    return [
+                        { id: "form-fields", label: `${customCfg?.variant || "contact"} form`, icon: FileText },
+                    ];
+                }
+                if (type === "countdown") {
+                    return [
+                        { id: "countdown-timer", label: "Countdown Timer & CTA", icon: Zap },
+                    ];
+                }
 
                 return [
                     { id: "text-content", label: "Text Block Content", icon: FileText }
                 ];
             }
         }
-    };
+    }, [config]);
 
     const toggleExpand = (id, e) => {
         e?.stopPropagation();
@@ -147,7 +202,7 @@ export default function LayersTab({
                 children.some((child) => child.label.toLowerCase().includes(search))
             );
         });
-    }, [sections, searchTerm, config]);
+    }, [sections, searchTerm, getChildren]);
 
     const getSectionIcon = (id) => {
         switch (id) {
@@ -241,14 +296,30 @@ export default function LayersTab({
                                             <div className="ml-[22px] border-l border-gray-200 py-1 pl-3 space-y-1">
                                                 {children.map((child) => {
                                                     const ChildIcon = child.icon;
+                                                    const childActive =
+                                                        child.childSelection &&
+                                                        selectedElement?.type === "child" &&
+                                                        selectedElement?.elementId === child.id;
                                                     return (
-                                                        <div
+                                                        <button
                                                             key={child.id}
-                                                            className="flex items-center gap-2 rounded-md px-2 py-1 text-gray-500 hover:bg-gray-50 transition"
+                                                            type="button"
+                                                            onClick={() => {
+                                                                if (child.childSelection && onSelectElement) {
+                                                                    onSelectElement(child.childSelection);
+                                                                } else {
+                                                                    onSelectSection?.(section.id);
+                                                                }
+                                                            }}
+                                                            className={`flex w-full items-center gap-2 rounded-md px-2 py-1 text-left transition cursor-pointer ${
+                                                                childActive
+                                                                    ? "bg-orange-50 font-semibold text-orange-600"
+                                                                    : "text-gray-500 hover:bg-gray-50 hover:text-gray-800"
+                                                            }`}
                                                         >
-                                                            <ChildIcon size={12} className="shrink-0 text-gray-400" />
+                                                            <ChildIcon size={12} className="shrink-0" />
                                                             <span className="truncate text-[10px]">{child.label}</span>
-                                                        </div>
+                                                        </button>
                                                     );
                                                 })}
                                             </div>

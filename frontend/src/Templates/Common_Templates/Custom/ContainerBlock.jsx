@@ -1,0 +1,230 @@
+// src/Templates/Common_Templates/Custom/ContainerBlock.jsx
+import { useState } from "react";
+import { ArrowDown, ArrowUp, Copy, Plus, Trash2 } from "lucide-react";
+import SectionHeader from "../../shared/SectionHeader";
+import { gridCols, sectionTheme, spacingClass } from "../../shared/sectionStyles";
+import ElementRenderer from "./ElementRenderer";
+
+const LAYOUT_CLASSES = {
+    stack: "flex flex-col gap-5",
+    flex: "flex flex-wrap items-center gap-5",
+    "grid-2": `grid gap-6 ${gridCols(2)}`,
+    "grid-3": `grid gap-6 ${gridCols(3)}`,
+    "grid-4": `grid gap-6 ${gridCols(4)}`,
+};
+
+export default function ContainerBlock({
+    sectionId,
+    eyebrow,
+    heading,
+    subtitle,
+    layoutMode = "stack",
+    gap = "20px",
+    maxWidth = "max-w-6xl",
+    elements = [],
+    background = "white",
+    spacing = "compact",
+    editor = false,
+    selectedElement = null,
+    onSelectChildElement,
+    onMutateContainerChild,
+    onDropComponentInContainer,
+}) {
+    const theme = sectionTheme(background);
+    const [dragOver, setDragOver] = useState(false);
+
+    const visibleElements = (Array.isArray(elements) ? elements : []).filter((el) =>
+        editor ? true : el?.visible !== false
+    );
+
+    const containerClass = LAYOUT_CLASSES[layoutMode] || LAYOUT_CLASSES.stack;
+
+    const handleDragOver = (e) => {
+        if (!editor) return;
+        if (e.dataTransfer?.types?.includes("application/tandav-component")) {
+            e.preventDefault();
+            e.stopPropagation();
+            setDragOver(true);
+        }
+    };
+
+    const handleDragLeave = () => {
+        if (dragOver) setDragOver(false);
+    };
+
+    const handleDrop = (e) => {
+        if (!editor) return;
+        const raw = e.dataTransfer?.getData("application/tandav-component");
+        if (!raw) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setDragOver(false);
+        try {
+            const payload = JSON.parse(raw);
+            onDropComponentInContainer?.(sectionId, payload);
+        } catch {
+            // ignore invalid payload
+        }
+    };
+
+    return (
+        <section
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
+            className={`@container ${theme.wrap} ${
+                dragOver ? "ring-2 ring-inset ring-orange-500 bg-orange-50/30" : ""
+            }`}
+        >
+            <div className={`mx-auto ${maxWidth || "max-w-6xl"} px-6 ${spacingClass(spacing)}`}>
+                {(eyebrow || heading || subtitle) && (
+                    <div className="mb-8">
+                        <SectionHeader
+                            eyebrow={eyebrow}
+                            heading={heading}
+                            subtitle={subtitle}
+                            theme={theme}
+                        />
+                    </div>
+                )}
+
+                {visibleElements.length > 0 ? (
+                    <div
+                        className={containerClass}
+                        style={gap ? { gap } : undefined}
+                    >
+                        {visibleElements.map((child, idx) => {
+                            const isSelected =
+                                editor &&
+                                selectedElement?.type === "child" &&
+                                selectedElement?.sectionId === sectionId &&
+                                selectedElement?.elementId === child.id;
+
+                            const isHidden = child.visible === false;
+
+                            return (
+                                <div
+                                    key={child.id}
+                                    onClick={
+                                        editor
+                                            ? (e) => {
+                                                  e.stopPropagation();
+                                                  onSelectChildElement?.(sectionId, child);
+                                              }
+                                            : undefined
+                                    }
+                                    className={`relative transition ${
+                                        layoutMode === "flex" ? "min-w-[180px] flex-1" : "w-full"
+                                    } ${
+                                        editor
+                                            ? `group/child cursor-pointer rounded-xl p-2 ${
+                                                  isSelected
+                                                      ? "ring-2 ring-orange-500 bg-orange-50/15"
+                                                      : "hover:ring-1 hover:ring-orange-300"
+                                              } ${isHidden ? "opacity-45" : ""}`
+                                            : ""
+                                    }`}
+                                >
+                                    {editor && (
+                                        <div
+                                            className={`absolute -top-3 right-2 z-30 flex items-center gap-1 rounded-md border border-orange-200 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-gray-700 shadow-sm ${
+                                                isSelected
+                                                    ? "flex"
+                                                    : "hidden group-hover/child:flex"
+                                            }`}
+                                            onClick={(e) => e.stopPropagation()}
+                                        >
+                                            <span className="text-orange-600">
+                                                {child.label || child.kind}
+                                            </span>
+                                            <button
+                                                type="button"
+                                                disabled={idx === 0}
+                                                onClick={() =>
+                                                    onMutateContainerChild?.(
+                                                        sectionId,
+                                                        child.id,
+                                                        "up"
+                                                    )
+                                                }
+                                                title="Move up"
+                                                className="rounded p-0.5 hover:bg-gray-100 disabled:opacity-30"
+                                            >
+                                                <ArrowUp size={11} />
+                                            </button>
+                                            <button
+                                                type="button"
+                                                disabled={idx === visibleElements.length - 1}
+                                                onClick={() =>
+                                                    onMutateContainerChild?.(
+                                                        sectionId,
+                                                        child.id,
+                                                        "down"
+                                                    )
+                                                }
+                                                title="Move down"
+                                                className="rounded p-0.5 hover:bg-gray-100 disabled:opacity-30"
+                                            >
+                                                <ArrowDown size={11} />
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    onMutateContainerChild?.(
+                                                        sectionId,
+                                                        child.id,
+                                                        "duplicate"
+                                                    )
+                                                }
+                                                title="Duplicate element"
+                                                className="rounded p-0.5 hover:bg-gray-100"
+                                            >
+                                                <Copy size={11} />
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    onMutateContainerChild?.(
+                                                        sectionId,
+                                                        child.id,
+                                                        "delete"
+                                                    )
+                                                }
+                                                title="Delete element"
+                                                className="rounded p-0.5 text-red-500 hover:bg-red-50"
+                                            >
+                                                <Trash2 size={11} />
+                                            </button>
+                                        </div>
+                                    )}
+
+                                    <ElementRenderer
+                                        kind={child.kind}
+                                        data={child.data || {}}
+                                        styles={child.styles || {}}
+                                        layout={child.layout || {}}
+                                        customCss={child.customCss || ""}
+                                        theme={theme}
+                                        editor={editor}
+                                    />
+                                </div>
+                            );
+                        })}
+                    </div>
+                ) : (
+                    editor && (
+                        <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-orange-200 bg-orange-50/40 px-6 py-10 text-center">
+                            <Plus size={20} className="text-orange-500" />
+                            <p className="mt-2 text-xs font-semibold text-gray-800">
+                                Empty Container
+                            </p>
+                            <p className="mt-1 text-[11px] text-gray-500">
+                                Drag elements here or select this container to add headings, buttons, images, or cards.
+                            </p>
+                        </div>
+                    )
+                )}
+            </div>
+        </section>
+    );
+}

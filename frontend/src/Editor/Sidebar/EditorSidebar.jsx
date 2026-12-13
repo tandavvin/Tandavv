@@ -53,7 +53,10 @@ export default function EditorSidebar({
     setConfig,
     activeSection,
     setActiveSection,
+    selectedElement,
     setSelectedElement,
+    onSelectComponent,
+    onSelectElement,
     openAddModal,
     selectedPageId,
     onSelectPage,
@@ -217,7 +220,12 @@ export default function EditorSidebar({
                     <div className="min-h-0 flex-1 overflow-y-auto bg-white p-4 space-y-4 [scrollbar-width:thin] [scrollbar-color:#d1d5db_transparent]">
 
                         {activePanel === "add" && (
-                            <AddComponentTab />
+                            <AddComponentTab
+                                onSelectComponent={onSelectComponent}
+                                selectedSectionType={
+                                    config?.custom?.[activeSection]?.type
+                                }
+                            />
                         )}
 
                         {activePanel === "sections" && (
@@ -246,7 +254,9 @@ export default function EditorSidebar({
                             <LayersTab
                                 config={config}
                                 selectedSectionId={activeSection}
+                                selectedElement={selectedElement}
                                 onSelectSection={setActiveSection}
+                                onSelectElement={onSelectElement}
                             />
                         )}
 

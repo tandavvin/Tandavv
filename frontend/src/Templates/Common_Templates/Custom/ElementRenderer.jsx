@@ -1,0 +1,597 @@
+// src/Templates/Common_Templates/Custom/ElementRenderer.jsx
+import { HiCheckCircle, HiPlay, HiPhotograph } from "react-icons/hi";
+import SmartLink from "../../shared/SmartLink";
+import { Icon } from "../../shared/icons";
+import { SocialIcon } from "../../shared/socialIcons";
+import { ITEMS_ALIGN, JUSTIFY_ALIGN, TEXT_ALIGN } from "../../shared/sectionStyles";
+import { buildInlineStyle } from "../../../Editor/elementCatalog";
+
+const HEADING_SIZE = {
+    h1: "text-3xl @xl:text-5xl font-extrabold tracking-tight",
+    h2: "text-2xl @xl:text-4xl font-extrabold tracking-tight",
+    h3: "text-xl @xl:text-2xl font-bold tracking-tight",
+};
+
+const BUTTON_SIZE = {
+    sm: "px-4 py-2 text-xs",
+    md: "px-6 py-2.5 text-sm",
+    lg: "px-8 py-3.5 text-base",
+};
+
+const BUTTON_VARIANT = {
+    solid: "bg-brand-600 text-white shadow-sm hover:bg-brand-700",
+    outline: "border border-gray-300 bg-white text-gray-800 hover:border-brand-500 hover:text-brand-600",
+    ghost: "bg-brand-50 text-brand-700 hover:bg-brand-100",
+    dark: "bg-gray-900 text-white shadow-sm hover:bg-black",
+};
+
+const BADGE_TONES = {
+    brand: {
+        soft: "bg-brand-50 text-brand-700 border border-brand-200",
+        solid: "bg-brand-600 text-white",
+        outline: "border border-brand-500 text-brand-600 bg-transparent",
+    },
+    dark: {
+        soft: "bg-gray-100 text-gray-800 border border-gray-200",
+        solid: "bg-gray-900 text-white",
+        outline: "border border-gray-800 text-gray-800 bg-transparent",
+    },
+    emerald: {
+        soft: "bg-emerald-50 text-emerald-700 border border-emerald-200",
+        solid: "bg-emerald-600 text-white",
+        outline: "border border-emerald-500 text-emerald-700 bg-transparent",
+    },
+    amber: {
+        soft: "bg-amber-50 text-amber-800 border border-amber-200",
+        solid: "bg-amber-500 text-white",
+        outline: "border border-amber-500 text-amber-700 bg-transparent",
+    },
+    rose: {
+        soft: "bg-rose-50 text-rose-700 border border-rose-200",
+        solid: "bg-rose-600 text-white",
+        outline: "border border-rose-500 text-rose-600 bg-transparent",
+    },
+};
+
+const IMAGE_RATIO = {
+    auto: "",
+    square: "aspect-square",
+    portrait: "aspect-[3/4]",
+    landscape: "aspect-[16/10]",
+    wide: "aspect-[21/9]",
+};
+
+const ALERT_TONES = {
+    info: "border-sky-200 bg-sky-50 text-sky-900",
+    success: "border-emerald-200 bg-emerald-50 text-emerald-900",
+    warning: "border-amber-200 bg-amber-50 text-amber-900",
+    brand: "border-brand-200 bg-brand-50 text-gray-900",
+};
+
+function getVideoEmbedUrl(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== "string") return null;
+    const trimmed = rawUrl.trim();
+    const ytMatch = trimmed.match(
+        /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{6,})/
+    );
+    if (ytMatch?.[1]) {
+        return `https://www.youtube.com/embed/${ytMatch[1]}`;
+    }
+    const vimeoMatch = trimmed.match(/vimeo\.com\/(?:video\/)?(\d+)/);
+    if (vimeoMatch?.[1]) {
+        return `https://player.vimeo.com/video/${vimeoMatch[1]}`;
+    }
+    return null;
+}
+
+export default function ElementRenderer({
+    kind = "heading",
+    data = {},
+    styles = {},
+    layout = {},
+    customCss = "",
+    theme,
+    editor = false,
+}) {
+    const inlineStyle = buildInlineStyle({ styles, layout, customCss });
+    const textHeading = theme?.heading || "text-gray-900";
+    const textBody = theme?.text || "text-gray-600";
+    const textMuted = theme?.muted || "text-gray-500";
+    const cardCls = theme?.card || "bg-white border-gray-200";
+    const isDarkTheme = Boolean(theme?.dark);
+
+    const align = data?.align || layout?.textAlign || "left";
+    const textAlignCls = TEXT_ALIGN[align] || TEXT_ALIGN.left;
+    const justifyCls = JUSTIFY_ALIGN[align] || JUSTIFY_ALIGN.left;
+    const itemsAlignCls = ITEMS_ALIGN[align] || ITEMS_ALIGN.left;
+
+    switch (kind) {
+        case "heading": {
+            const Tag = ["h1", "h2", "h3"].includes(data.tag) ? data.tag : "h2";
+            return (
+                <div style={inlineStyle} className={`${textAlignCls}`}>
+                    {data.eyebrow && (
+                        <p data-el="eyebrow" className="text-xs font-bold uppercase tracking-widest text-brand-600">
+                            {data.eyebrow}
+                        </p>
+                    )}
+                    <Tag
+                        data-el="heading"
+                        className={`${data.eyebrow ? "mt-2" : ""} ${HEADING_SIZE[Tag]} ${textHeading}`}
+                        style={{
+                            color: styles?.color || undefined,
+                            fontSize: styles?.fontSize || undefined,
+                            fontWeight: styles?.fontWeight || undefined,
+                            fontFamily: styles?.fontFamily || undefined,
+                        }}
+                    >
+                        {data.text || "Your Heading Here"}
+                    </Tag>
+                    {data.subtitle && (
+                        <p data-el="subtitle" className={`mt-2.5 text-sm @xl:text-base ${textBody}`}>
+                            {data.subtitle}
+                        </p>
+                    )}
+                </div>
+            );
+        }
+
+        case "paragraph":
+            return (
+                <div
+                    style={{
+                        maxWidth: data.maxWidth || undefined,
+                        ...inlineStyle,
+                    }}
+                    className={`${align === "center" ? "mx-auto" : ""} ${textAlignCls}`}
+                >
+                    <p
+                        data-el="description"
+                        className={`whitespace-pre-line text-sm leading-relaxed @xl:text-base ${textBody}`}
+                        style={{
+                            color: styles?.color || undefined,
+                            fontSize: styles?.fontSize || undefined,
+                            fontWeight: styles?.fontWeight || undefined,
+                            fontFamily: styles?.fontFamily || undefined,
+                        }}
+                    >
+                        {data.text || ""}
+                    </p>
+                </div>
+            );
+
+        case "badge": {
+            const toneSet = BADGE_TONES[data.tone] || BADGE_TONES.brand;
+            const badgeCls = toneSet[data.pillStyle] || toneSet.soft;
+            const inner = (
+                <span
+                    data-el="badge"
+                    style={inlineStyle}
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold tracking-wide ${badgeCls}`}
+                >
+                    {data.text || "Badge"}
+                </span>
+            );
+            return (
+                <div className={`flex ${justifyCls}`}>
+                    {data.link ? <SmartLink href={data.link}>{inner}</SmartLink> : inner}
+                </div>
+            );
+        }
+
+        case "button":
+        case "button_group": {
+            const sizeCls = BUTTON_SIZE[data.size] || BUTTON_SIZE.md;
+            const primaryCls = BUTTON_VARIANT[data.variant] || BUTTON_VARIANT.solid;
+            const secondaryCls =
+                BUTTON_VARIANT[data.secondaryVariant] || BUTTON_VARIANT.outline;
+            const radiusCls = data.radius || "rounded-full";
+            const showSecondary = Boolean(data.secondaryText);
+
+            return (
+                <div
+                    style={inlineStyle}
+                    className={`flex flex-wrap gap-3 ${justifyCls}`}
+                >
+                    {data.text && (
+                        <SmartLink
+                            href={data.link || "#"}
+                            data-el="button"
+                            className={`inline-flex items-center justify-center font-semibold transition ${sizeCls} ${radiusCls} ${primaryCls} ${
+                                data.fullWidth ? "w-full" : ""
+                            }`}
+                        >
+                            {data.text}
+                        </SmartLink>
+                    )}
+                    {showSecondary && (
+                        <SmartLink
+                            href={data.secondaryLink || "#"}
+                            data-el="secondary-button"
+                            className={`inline-flex items-center justify-center font-semibold transition ${sizeCls} ${radiusCls} ${secondaryCls} ${
+                                data.fullWidth ? "w-full" : ""
+                            }`}
+                        >
+                            {data.secondaryText}
+                        </SmartLink>
+                    )}
+                </div>
+            );
+        }
+
+        case "image": {
+            const ratioCls = IMAGE_RATIO[data.ratio] ?? IMAGE_RATIO.landscape;
+            const radiusCls = data.radius || "rounded-2xl";
+            const fitCls = data.objectFit === "contain" ? "object-contain" : "object-cover";
+
+            const frame = (
+                <div
+                    className={`relative w-full overflow-hidden border border-gray-200/70 bg-gray-100 ${ratioCls} ${radiusCls}`}
+                    style={inlineStyle}
+                >
+                    {data.src ? (
+                        <img
+                            src={data.src}
+                            alt={data.alt || ""}
+                            data-el="image"
+                            className={`h-full w-full ${fitCls}`}
+                        />
+                    ) : (
+                        <div className="flex min-h-[200px] h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-gray-100 to-gray-50 p-6 text-gray-400">
+                            <HiPhotograph className="h-10 w-10 text-gray-300" />
+                            <span className="text-xs font-medium text-gray-500">
+                                {editor ? "Select Image in Properties to upload or paste URL" : data.alt || "Image"}
+                            </span>
+                        </div>
+                    )}
+                </div>
+            );
+
+            return (
+                <figure className={`flex flex-col ${itemsAlignCls}`}>
+                    {data.link ? (
+                        <SmartLink href={data.link} className="block w-full">
+                            {frame}
+                        </SmartLink>
+                    ) : (
+                        frame
+                    )}
+                    {data.caption && (
+                        <figcaption className={`mt-2.5 text-xs ${textMuted} ${textAlignCls}`}>
+                            {data.caption}
+                        </figcaption>
+                    )}
+                </figure>
+            );
+        }
+
+        case "video": {
+            const embedUrl = getVideoEmbedUrl(data.src);
+            const aspectCls =
+                data.aspectRatio === "4:3"
+                    ? "aspect-[4/3]"
+                    : data.aspectRatio === "1:1"
+                        ? "aspect-square"
+                        : "aspect-video";
+
+            return (
+                <div style={inlineStyle} className="w-full">
+                    {data.title && (
+                        <h3 className={`mb-3 text-lg font-bold ${textHeading}`}>
+                            {data.title}
+                        </h3>
+                    )}
+                    <div className={`relative w-full overflow-hidden rounded-2xl border border-gray-200 bg-neutral-950 shadow-sm ${aspectCls}`}>
+                        {embedUrl ? (
+                            <iframe
+                                src={embedUrl}
+                                title={data.title || "Embedded video"}
+                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                allowFullScreen
+                                className="h-full w-full border-0"
+                            />
+                        ) : data.src ? (
+                            <video
+                                src={data.src}
+                                poster={data.poster || undefined}
+                                controls={data.controls !== false}
+                                autoPlay={Boolean(data.autoplay)}
+                                muted={Boolean(data.muted)}
+                                playsInline
+                                className="h-full w-full object-cover"
+                            />
+                        ) : (
+                            <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-white/70">
+                                <span className="flex h-12 w-12 items-center justify-center rounded-full bg-white/15 text-white">
+                                    <HiPlay className="h-6 w-6 translate-x-0.5" />
+                                </span>
+                                <span className="text-xs font-medium">
+                                    {editor
+                                        ? "Paste YouTube, Vimeo, or .mp4 URL in Properties"
+                                        : "Video"}
+                                </span>
+                            </div>
+                        )}
+                    </div>
+                    {data.caption && (
+                        <p className={`mt-2.5 text-xs ${textMuted}`}>
+                            {data.caption}
+                        </p>
+                    )}
+                </div>
+            );
+        }
+
+        case "card": {
+            const surface =
+                data.cardStyle === "flat"
+                    ? `${isDarkTheme ? "bg-white/5" : "bg-gray-50"}`
+                    : data.cardStyle === "bordered"
+                        ? `border ${cardCls}`
+                        : `border shadow-md ${cardCls}`;
+
+            return (
+                <div
+                    style={inlineStyle}
+                    className={`overflow-hidden rounded-2xl transition ${surface} ${textAlignCls}`}
+                >
+                    <div className="relative aspect-[16/10] w-full overflow-hidden bg-gray-100">
+                        {data.image ? (
+                            <img
+                                src={data.image}
+                                alt={data.title || ""}
+                                data-el="image"
+                                className="h-full w-full object-cover"
+                            />
+                        ) : (
+                            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-brand-50 to-amber-50 text-brand-300">
+                                <HiPhotograph className="h-10 w-10" />
+                            </div>
+                        )}
+                        {data.badge && (
+                            <span className="absolute left-3 top-3 rounded-full bg-brand-600 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-white shadow">
+                                {data.badge}
+                            </span>
+                        )}
+                    </div>
+
+                    <div className="p-6">
+                        <div className="flex items-start justify-between gap-2">
+                            <h3 data-el="heading" className={`text-lg font-bold ${textHeading}`}>
+                                {data.title || "Showcase Card"}
+                            </h3>
+                            {data.price && (
+                                <span className="shrink-0 text-sm font-extrabold text-brand-600">
+                                    {data.price}
+                                </span>
+                            )}
+                        </div>
+                        {data.subtitle && (
+                            <p data-el="description" className={`mt-2 text-sm leading-relaxed ${textBody}`}>
+                                {data.subtitle}
+                            </p>
+                        )}
+                        {data.buttonText && (
+                            <div className={`mt-5 flex ${justifyCls}`}>
+                                <SmartLink
+                                    href={data.buttonLink || "#"}
+                                    data-el="button"
+                                    className="inline-flex items-center rounded-full bg-brand-600 px-5 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-brand-700"
+                                >
+                                    {data.buttonText}
+                                </SmartLink>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            );
+        }
+
+        case "icon_box": {
+            const boxSurface =
+                data.cardStyle === "flat"
+                    ? ""
+                    : `rounded-2xl border p-6 ${cardCls}`;
+
+            return (
+                <div style={inlineStyle} className={`${boxSurface} ${textAlignCls}`}>
+                    <span
+                        className={`inline-flex h-11 w-11 items-center justify-center rounded-xl bg-brand-100 text-brand-600`}
+                    >
+                        <Icon name={data.icon || "sparkles"} className="h-5 w-5" />
+                    </span>
+                    <h3 data-el="heading" className={`mt-4 text-base font-bold ${textHeading}`}>
+                        {data.title || "Icon Feature"}
+                    </h3>
+                    {data.text && (
+                        <p data-el="description" className={`mt-2 text-sm leading-relaxed ${textBody}`}>
+                            {data.text}
+                        </p>
+                    )}
+                </div>
+            );
+        }
+
+        case "list": {
+            const items = Array.isArray(data.items) ? data.items : [];
+            const isNumber = data.styleType === "number";
+            const isBullet = data.styleType === "bullet";
+
+            return (
+                <div style={inlineStyle} className={`${textAlignCls}`}>
+                    {data.title && (
+                        <h3 className={`mb-3 text-base font-bold ${textHeading}`}>
+                            {data.title}
+                        </h3>
+                    )}
+                    <ul className="space-y-2.5 text-sm">
+                        {items.map((item, idx) => (
+                            <li
+                                key={idx}
+                                className={`flex items-start gap-2.5 ${textBody} ${
+                                    align === "center" ? "justify-center" : ""
+                                }`}
+                            >
+                                {isNumber ? (
+                                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-600 text-[10px] font-bold text-white">
+                                        {idx + 1}
+                                    </span>
+                                ) : isBullet ? (
+                                    <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brand-600" />
+                                ) : (
+                                    <HiCheckCircle className="mt-0.5 h-5 w-5 shrink-0 text-brand-500" />
+                                )}
+                                <span>{typeof item === "string" ? item : item?.text}</span>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            );
+        }
+
+        case "alert": {
+            const toneCls = ALERT_TONES[data.tone] || ALERT_TONES.info;
+            return (
+                <div
+                    style={inlineStyle}
+                    className={`flex flex-col justify-between gap-4 rounded-2xl border p-5 @md:flex-row @md:items-center ${toneCls}`}
+                >
+                    <div className="min-w-0">
+                        {data.title && (
+                            <h4 data-el="heading" className="text-sm font-bold">
+                                {data.title}
+                            </h4>
+                        )}
+                        {data.text && (
+                            <p data-el="description" className="mt-1 text-xs leading-relaxed opacity-90">
+                                {data.text}
+                            </p>
+                        )}
+                    </div>
+                    {data.buttonText && (
+                        <SmartLink
+                            href={data.buttonLink || "#"}
+                            data-el="button"
+                            className="shrink-0 rounded-full bg-gray-900 px-5 py-2 text-xs font-semibold text-white transition hover:bg-black"
+                        >
+                            {data.buttonText}
+                        </SmartLink>
+                    )}
+                </div>
+            );
+        }
+
+        case "divider": {
+            const borderStyle =
+                data.styleType === "dashed"
+                    ? "dashed"
+                    : data.styleType === "dotted"
+                        ? "dotted"
+                        : "solid";
+            const lineColor = data.color || (isDarkTheme ? "rgba(255,255,255,0.2)" : "#e5e7eb");
+
+            return (
+                <div
+                    style={{
+                        width: data.width || "100%",
+                        ...inlineStyle,
+                    }}
+                    className="mx-auto flex items-center gap-4 py-2"
+                >
+                    <span
+                        className="flex-1"
+                        style={
+                            data.styleType === "gradient"
+                                ? {
+                                      height: data.thickness || "2px",
+                                      background:
+                                          "linear-gradient(90deg, transparent, var(--color-brand-500, #ea580c), transparent)",
+                                  }
+                                : {
+                                      borderTopWidth: data.thickness || "1px",
+                                      borderTopStyle: borderStyle,
+                                      borderTopColor: lineColor,
+                                  }
+                        }
+                    />
+                    {data.label && (
+                        <>
+                            <span className={`text-xs font-semibold uppercase tracking-wider ${textMuted}`}>
+                                {data.label}
+                            </span>
+                            <span
+                                className="flex-1"
+                                style={
+                                    data.styleType === "gradient"
+                                        ? {
+                                              height: data.thickness || "2px",
+                                              background:
+                                                  "linear-gradient(90deg, transparent, var(--color-brand-500, #ea580c), transparent)",
+                                          }
+                                        : {
+                                              borderTopWidth: data.thickness || "1px",
+                                              borderTopStyle: borderStyle,
+                                              borderTopColor: lineColor,
+                                          }
+                                }
+                            />
+                        </>
+                    )}
+                </div>
+            );
+        }
+
+        case "spacer":
+            return (
+                <div
+                    style={{
+                        height: data.height || "56px",
+                        ...inlineStyle,
+                    }}
+                    className={
+                        editor
+                            ? "flex w-full items-center justify-center rounded-lg border border-dashed border-gray-300/70 bg-gray-50/40 text-[10px] font-medium text-gray-400"
+                            : "w-full"
+                    }
+                >
+                    {editor ? `Spacer · ${data.height || "56px"}` : null}
+                </div>
+            );
+
+        case "socials": {
+            const items = Array.isArray(data.items) ? data.items : [];
+            const pillShape =
+                data.pillStyle === "rounded"
+                    ? "rounded-xl"
+                    : data.pillStyle === "outline"
+                        ? "rounded-full border border-gray-300 bg-transparent"
+                        : "rounded-full";
+
+            return (
+                <div style={inlineStyle} className={`flex flex-col ${itemsAlignCls}`}>
+                    {data.heading && (
+                        <p className={`mb-3 text-xs font-bold uppercase tracking-wider ${textMuted}`}>
+                            {data.heading}
+                        </p>
+                    )}
+                    <div className={`flex flex-wrap gap-3 ${justifyCls}`}>
+                        {items.map((item, idx) => (
+                            <SmartLink
+                                key={idx}
+                                href={item.url || "#"}
+                                title={item.label || item.platform}
+                                className={`inline-flex items-center gap-2 bg-gray-100 px-3.5 py-2.5 text-xs font-semibold text-gray-700 transition hover:bg-brand-600 hover:text-white ${pillShape}`}
+                            >
+                                <SocialIcon platform={item.platform} className="h-4 w-4" />
+                                {item.label && <span>{item.label}</span>}
+                            </SmartLink>
+                        ))}
+                    </div>
+                </div>
+            );
+        }
+
+        default:
+            return null;
+    }
+}

@@ -8,7 +8,11 @@ import EditorSidebar from "./Sidebar/EditorSidebar";
 import PropertiesInspector from "./Properties/PropertiesInspector";
 import TopToolbar from "./Toolbar/TopToolbar";
 import { AddSectionModal, NewStoreModal, PublishModal } from "./modals";
-import { configFromDoc, configToPayload, createPage } from "./storeConfig";
+import { configFromDoc, configToPayload, CORE_IDS, createPage } from "./storeConfig";
+import { CUSTOM_TYPES, makeCustomSection, nextSectionId } from "./customSectionsConfig";
+import { makeContainerChild, makeElementData } from "./elementCatalog";
+import { NAVBAR_PRESETS } from "./navbarConfig";
+import { switchHeroVariant } from "./heroConfig";
 import { apiFetch, getStoredUser, isUnauthorized } from "../utils/api";
 import { useHistoryState } from "../utils/useHistoryState";
 
@@ -546,6 +550,355 @@ export default function TemplateEditor() {
         return () => clearTimeout(timer);
     }, [config, loaded.id, savedConfig, saving, save]);
 
+    const scrollToSection = useCallback((id) => {
+        if (!id) return;
+        setTimeout(() => {
+            document.getElementById(`sec-${id}`)?.scrollIntoView({
+                behavior: "smooth",
+                block: "center",
+            });
+        }, 60);
+    }, []);
+
+    const insertCustomSection = useCallback(
+        (type, customLabel = "", overrides = {}, targetId = null, position = "after") => {
+            const existingIds = (config.sections || []).map((s) => s.id);
+            const newId = nextSectionId(type, existingIds);
+            const specLabel = customLabel?.trim() || CUSTOM_TYPES[type]?.label || "Section";
+            const newCfg = makeCustomSection(type, overrides);
+
+            setConfig((prev) => {
+                const prevSections = Array.isArray(prev.sections) ? [...prev.sections] : [];
+                const entry = { id: newId, label: specLabel, type };
+
+                let insertIdx = prevSections.findIndex((s) => s.id === (targetId || hashId));
+                if (insertIdx < 0) {
+                    const footerIdx = prevSections.findIndex((s) => s.id === "footer");
+                    insertIdx = footerIdx >= 0 ? footerIdx : prevSections.length;
+                } else if (position === "after") {
+                    if (prevSections[insertIdx]?.id === "footer") {
+                        // Insert just before footer when footer is selected
+                    } else {
+                        insertIdx += 1;
+                    }
+                } else if (prevSections[insertIdx]?.id === "navbar") {
+                    insertIdx += 1;
+                }
+
+                prevSections.splice(insertIdx, 0, entry);
+
+                return {
+                    ...prev,
+                    sections: prevSections,
+                    custom: {
+                        ...(prev.custom || {}),
+                        [newId]: newCfg,
+                    },
+                };
+            });
+
+            setActiveSection(newId);
+            setSelectedElement({
+                type: "section",
+                id: newId,
+                label: specLabel,
+                subTarget: "section",
+            });
+            setIsPropertiesOpen(true);
+            scrollToSection(newId);
+            return newId;
+        },
+        [config.sections, hashId, setConfig, setActiveSection, scrollToSection]
+    );
+
+    const handleAddComponent = useCallback(
+        (item, dropTargetId = null, position = "after") => {
+            if (!item) return;
+
+            if (item.actionType === "navbar_preset") {
+                const preset = NAVBAR_PRESETS.find((p) => p.id === item.presetId);
+                if (preset) {
+                    setConfig((prev) => ({
+                        ...prev,
+                        navbar: {
+                            ...prev.navbar,
+                            ...preset.patch,
+                        },
+                    }));
+                }
+                setActiveSection("navbar");
+                setSelectedElement({
+                    type: "section",
+                    id: "navbar",
+                    label: "Navbar",
+                    subTarget: "preset",
+                });
+                setIsPropertiesOpen(true);
+                scrollToSection("navbar");
+                return;
+            }
+
+            if (item.actionType === "hero_variant") {
+                setConfig((prev) => ({
+                    ...prev,
+                    hero: {
+                        ...switchHeroVariant(prev.hero || {}, item.variantId),
+                        visible: true,
+                    },
+                }));
+                setActiveSection("hero");
+                setSelectedElement({
+                    type: "section",
+                    id: "hero",
+                    label: "Hero",
+                    subTarget: "layout",
+                });
+                setIsPropertiesOpen(true);
+                scrollToSection("hero");
+                return;
+            }
+
+            if (item.actionType === "core_focus" && item.sectionId) {
+                const targetCore = item.sectionId;
+                setConfig((prev) => ({
+                    ...prev,
+                    [targetCore]: {
+                        ...(prev[targetCore] || {}),
+                        visible: true,
+                    },
+                }));
+                setActiveSection(targetCore);
+                setSelectedElement({
+                    type: "section",
+                    id: targetCore,
+                    label: targetCore,
+                    subTarget: "section",
+                });
+                setIsPropertiesOpen(true);
+                scrollToSection(targetCore);
+                return;
+            }
+
+            if (item.actionType === "element") {
+                const activeCustom = config.custom?.[hashId];
+                if (!dropTargetId && activeCustom?.type === "container") {
+                    const child = makeContainerChild(
+                        item.elementKind,
+                        item.elementOverrides || {}
+                    );
+                    setConfig((prev) => {
+                        const curr = prev.custom?.[hashId];
+                        if (!curr) return prev;
+                        return {
+                            ...prev,
+                            custom: {
+                                ...prev.custom,
+                                [hashId]: {
+                                    ...curr,
+                                    elements: [...(curr.elements || []), child],
+                                },
+                            },
+                        };
+                    });
+                    setSelectedElement({
+                        type: "child",
+                        sectionId: hashId,
+                        elementId: child.id,
+                        label: child.label,
+                    });
+                    setIsPropertiesOpen(true);
+                    return;
+                }
+
+                insertCustomSection(
+                    "element",
+                    item.name,
+                    {
+                        kind: item.elementKind,
+                        data: makeElementData(
+                            item.elementKind,
+                            item.elementOverrides || {}
+                        ),
+                    },
+                    dropTargetId,
+                    position
+                );
+                return;
+            }
+
+            if (item.actionType === "section") {
+                insertCustomSection(
+                    item.sectionType || "text",
+                    item.sectionLabel || item.name,
+                    item.sectionOverrides || {},
+                    dropTargetId,
+                    position
+                );
+            }
+        },
+        [config.custom, hashId, setConfig, setActiveSection, scrollToSection, insertCustomSection]
+    );
+
+    const handleDropComponentInContainer = useCallback(
+        (containerSectionId, item) => {
+            if (!item) return;
+            if (item.actionType !== "element") {
+                handleAddComponent(item, containerSectionId, "after");
+                return;
+            }
+
+            const child = makeContainerChild(
+                item.elementKind,
+                item.elementOverrides || {}
+            );
+            setConfig((prev) => {
+                const curr = prev.custom?.[containerSectionId];
+                if (!curr) return prev;
+                return {
+                    ...prev,
+                    custom: {
+                        ...prev.custom,
+                        [containerSectionId]: {
+                            ...curr,
+                            elements: [...(curr.elements || []), child],
+                        },
+                    },
+                };
+            });
+            setActiveSection(containerSectionId);
+            setSelectedElement({
+                type: "child",
+                sectionId: containerSectionId,
+                elementId: child.id,
+                label: child.label,
+            });
+            setIsPropertiesOpen(true);
+        },
+        [handleAddComponent, setConfig, setActiveSection]
+    );
+
+    const handleMutateSection = useCallback(
+        (sectionId, action) => {
+            if (!sectionId) return;
+
+            if (action === "up" || action === "down") {
+                setConfig((prev) => {
+                    const list = [...(prev.sections || [])];
+                    const idx = list.findIndex((s) => s.id === sectionId);
+                    if (idx < 0) return prev;
+                    const targetIdx = action === "up" ? idx - 1 : idx + 1;
+                    if (targetIdx < 0 || targetIdx >= list.length) return prev;
+                    if (list[targetIdx].id === "navbar" || list[targetIdx].id === "footer") {
+                        return prev;
+                    }
+                    const [moved] = list.splice(idx, 1);
+                    list.splice(targetIdx, 0, moved);
+                    return { ...prev, sections: list };
+                });
+                return;
+            }
+
+            if (action === "hide" && CORE_IDS.has(sectionId) && sectionId !== "navbar") {
+                setConfig((prev) => ({
+                    ...prev,
+                    [sectionId]: {
+                        ...(prev[sectionId] || {}),
+                        visible: false,
+                    },
+                }));
+                setActiveSection("hero");
+                setSelectedElement({ type: "section", id: "hero" });
+                return;
+            }
+
+            if (action === "duplicate" && !CORE_IDS.has(sectionId)) {
+                const srcSection = (config.sections || []).find((s) => s.id === sectionId);
+                const srcCustom = config.custom?.[sectionId];
+                if (!srcCustom) return;
+                insertCustomSection(
+                    srcCustom.type || "text",
+                    `${srcSection?.label || "Copy"} Copy`,
+                    JSON.parse(JSON.stringify(srcCustom)),
+                    sectionId,
+                    "after"
+                );
+                return;
+            }
+
+            if (action === "delete" && !CORE_IDS.has(sectionId)) {
+                setConfig((prev) => {
+                    const nextCustom = { ...(prev.custom || {}) };
+                    delete nextCustom[sectionId];
+                    return {
+                        ...prev,
+                        sections: (prev.sections || []).filter((s) => s.id !== sectionId),
+                        custom: nextCustom,
+                    };
+                });
+                setActiveSection("hero");
+                setSelectedElement({ type: "section", id: "hero" });
+            }
+        },
+        [config.sections, config.custom, setConfig, setActiveSection, insertCustomSection]
+    );
+
+    const handleMutateContainerChild = useCallback(
+        (sectionId, childId, action) => {
+            let nextSelectedId = null;
+
+            setConfig((prev) => {
+                const container = prev.custom?.[sectionId];
+                if (!container) return prev;
+                const elements = [...(container.elements || [])];
+                const idx = elements.findIndex((el) => el.id === childId);
+                if (idx < 0) return prev;
+
+                if (action === "up" && idx > 0) {
+                    const [item] = elements.splice(idx, 1);
+                    elements.splice(idx - 1, 0, item);
+                } else if (action === "down" && idx < elements.length - 1) {
+                    const [item] = elements.splice(idx, 1);
+                    elements.splice(idx + 1, 0, item);
+                } else if (action === "duplicate") {
+                    const orig = elements[idx];
+                    const cloneChild = makeContainerChild(orig.kind, {
+                        ...orig.data,
+                        label: `${orig.label || orig.kind} Copy`,
+                        styles: orig.styles,
+                        layout: orig.layout,
+                        customCss: orig.customCss,
+                    });
+                    elements.splice(idx + 1, 0, cloneChild);
+                    nextSelectedId = cloneChild.id;
+                } else if (action === "delete") {
+                    elements.splice(idx, 1);
+                }
+
+                return {
+                    ...prev,
+                    custom: {
+                        ...prev.custom,
+                        [sectionId]: {
+                            ...container,
+                            elements,
+                        },
+                    },
+                };
+            });
+
+            if (action === "delete") {
+                setSelectedElement({ type: "section", id: sectionId });
+            } else if (nextSelectedId) {
+                setSelectedElement({
+                    type: "child",
+                    sectionId,
+                    elementId: nextSelectedId,
+                });
+            }
+        },
+        [setConfig]
+    );
+
     const publish = async (published, slug) => {
         setModalBusy(true);
         setModalError("");
@@ -625,8 +978,25 @@ export default function TemplateEditor() {
                     config={config}
                     setConfig={setConfig}
                     activeSection={hashId}
-                    setActiveSection={setActiveSection}
+                    setActiveSection={(id) => {
+                        setActiveSection(id);
+                        if (id) {
+                            setSelectedElement({ type: "section", id });
+                            setIsPropertiesOpen(true);
+                        }
+                    }}
+                    selectedElement={selectedElement}
                     setSelectedElement={setSelectedElement}
+                    onSelectComponent={(item) => handleAddComponent(item)}
+                    onSelectElement={(elSelection) => {
+                        if (elSelection?.sectionId) {
+                            setActiveSection(elSelection.sectionId);
+                        } else if (elSelection?.id) {
+                            setActiveSection(elSelection.id);
+                        }
+                        setSelectedElement(elSelection);
+                        setIsPropertiesOpen(true);
+                    }}
                     openAddModal={() => setModal("addSection")}
                     selectedPageId={selectedPageId}
                     onSelectPage={handleSelectPage}
@@ -654,14 +1024,34 @@ export default function TemplateEditor() {
                                 config={config}
                                 editor
                                 activeSection={hashId}
-                                onSelectSection={(id) => {
+                                selectedElement={selectedElement}
+                                onSelectSection={(id, subTarget = "section") => {
                                     setActiveSection(id);
+                                    const sectionLabel =
+                                        (config.sections || []).find((s) => s.id === id)?.label ||
+                                        id;
                                     setSelectedElement({
                                         type: "section",
                                         id,
+                                        label: sectionLabel,
+                                        subTarget,
                                     });
                                     setIsPropertiesOpen(true);
                                 }}
+                                onSelectChildElement={(sectionId, child) => {
+                                    setActiveSection(sectionId);
+                                    setSelectedElement({
+                                        type: "child",
+                                        sectionId,
+                                        elementId: child.id,
+                                        label: child.label || child.kind,
+                                    });
+                                    setIsPropertiesOpen(true);
+                                }}
+                                onMutateSection={handleMutateSection}
+                                onMutateContainerChild={handleMutateContainerChild}
+                                onDropComponent={handleAddComponent}
+                                onDropComponentInContainer={handleDropComponentInContainer}
                                 isLoggedIn={false}
                                 user={user}
                             />
@@ -685,6 +1075,17 @@ export default function TemplateEditor() {
                         selectedElement={selectedElement}
                         config={config}
                         setConfig={setConfig}
+                        onSelectElement={(elSelection) => {
+                            if (elSelection?.sectionId) {
+                                setActiveSection(elSelection.sectionId);
+                            } else if (elSelection?.id) {
+                                setActiveSection(elSelection.id);
+                            }
+                            setSelectedElement(elSelection);
+                            setIsPropertiesOpen(true);
+                        }}
+                        onMutateSection={handleMutateSection}
+                        onMutateContainerChild={handleMutateContainerChild}
                         onClose={() => setIsPropertiesOpen(false)}
                     />
                 )}
@@ -693,7 +1094,7 @@ export default function TemplateEditor() {
             {modal === "newStore" && (
                 <NewStoreModal
                     onClose={() => setModal(null)}
-                    onCreate={(name, id) => { }}
+                    onCreate={() => setModal(null)}
                     busy={modalBusy}
                     error={modalError}
                 />
@@ -702,7 +1103,10 @@ export default function TemplateEditor() {
             {modal === "addSection" && (
                 <AddSectionModal
                     onClose={() => setModal(null)}
-                    onAdd={(type, name) => { }}
+                    onAdd={(type, name) => {
+                        insertCustomSection(type, name);
+                        setModal(null);
+                    }}
                 />
             )}
 

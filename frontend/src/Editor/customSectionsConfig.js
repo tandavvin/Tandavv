@@ -3,6 +3,11 @@
 
 import { STYLE_FIELDS } from "./sectionsConfig";
 import { ICON_OPTIONS } from "../Templates/shared/iconMap";
+import {
+    ELEMENT_KIND_OPTIONS,
+    makeContainerChild,
+    makeElementData,
+} from "./elementCatalog";
 
 const COLUMN_OPTIONS = [
     { value: 2, label: "2 columns" },
@@ -232,6 +237,284 @@ export const CUSTOM_TYPES = {
             ...STYLE_FIELDS,
         ],
     },
+
+    cards: {
+        label: "Cards Grid",
+        desc: "Custom showcase cards",
+        tone: "from-amber-400 to-orange-300",
+        defaults: {
+            eyebrow: "Collections",
+            heading: "Curated Showcase Cards",
+            subtitle: "Customize card images, badges, copy, and buttons.",
+            columns: 3,
+            cardStyle: "elevated",
+            imageRatio: "landscape",
+            items: [
+                { badge: "Popular", image: "", title: "Starter Kit", subtitle: "Everything you need to launch your storefront fast.", price: "₹499", buttonText: "View details", buttonLink: "#products" },
+                { badge: "New", image: "", title: "Growth Bundle", subtitle: "Advanced tools and custom layouts for scaling.", price: "₹1,299", buttonText: "View details", buttonLink: "#products" },
+                { badge: "", image: "", title: "Enterprise Pack", subtitle: "Full control, dedicated support, and custom domain.", price: "₹2,499", buttonText: "View details", buttonLink: "#products" },
+            ],
+            background: "white",
+            spacing: "normal",
+        },
+        fields: [
+            { key: "eyebrow", label: "Small label above heading", type: "text", group: "Text" },
+            { key: "heading", label: "Heading", type: "text", group: "Text" },
+            { key: "subtitle", label: "Subtitle", type: "textarea", rows: 2, group: "Text" },
+            {
+                key: "items", label: "Cards", type: "list", group: "Cards", addLabel: "+ Add card", maxItems: 16,
+                newItem: { badge: "", image: "", title: "New Card", subtitle: "Card description here.", price: "", buttonText: "Explore", buttonLink: "#" },
+                itemFields: [
+                    { key: "image", label: "Image", type: "image" },
+                    { key: "badge", label: "Badge", type: "text" },
+                    { key: "title", label: "Title", type: "text" },
+                    { key: "subtitle", label: "Description", type: "textarea", rows: 2 },
+                    { key: "price", label: "Price / Meta", type: "text" },
+                    { key: "buttonText", label: "Button label", type: "text" },
+                    { key: "buttonLink", label: "Button link", type: "url" },
+                ],
+                itemTitle: (item, i) => item.title || `Card ${i + 1}`,
+            },
+            { key: "columns", label: "Columns", type: "select", numeric: true, options: COLUMN_OPTIONS, group: "Layout" },
+            {
+                key: "cardStyle", label: "Card style", type: "select", group: "Layout",
+                options: [{ value: "elevated", label: "Elevated shadow" }, { value: "bordered", label: "Bordered" }, { value: "flat", label: "Flat" }],
+            },
+            ...STYLE_FIELDS,
+        ],
+    },
+
+    stats: {
+        label: "Stats / Metrics",
+        desc: "Highlight key numbers",
+        tone: "from-cyan-400 to-blue-300",
+        defaults: {
+            eyebrow: "By the numbers",
+            heading: "Trusted by growing brands",
+            subtitle: "Real measurable impact across thousands of storefronts.",
+            columns: 4,
+            items: [
+                { value: "10K+", label: "Active Storefronts", note: "Launched worldwide" },
+                { value: "99.9%", label: "Uptime SLA", note: "Fast global CDN" },
+                { value: "4.9★", label: "Merchant Rating", note: "Verified reviews" },
+                { value: "24/7", label: "Support", note: "Real human help" },
+            ],
+            background: "brand",
+            spacing: "compact",
+        },
+        fields: [
+            { key: "eyebrow", label: "Eyebrow", type: "text", group: "Text" },
+            { key: "heading", label: "Heading", type: "text", group: "Text" },
+            { key: "subtitle", label: "Subtitle", type: "text", group: "Text" },
+            {
+                key: "items", label: "Metrics", type: "list", group: "Metrics", addLabel: "+ Add metric", maxItems: 8,
+                newItem: { value: "100+", label: "New Metric", note: "" },
+                itemFields: [
+                    { key: "value", label: "Big Value", type: "text" },
+                    { key: "label", label: "Label", type: "text" },
+                    { key: "note", label: "Sub-note (optional)", type: "text" },
+                ],
+                itemTitle: (item, i) => item.label || `Metric ${i + 1}`,
+            },
+            { key: "columns", label: "Columns", type: "select", numeric: true, options: COLUMN_OPTIONS, group: "Layout" },
+            ...STYLE_FIELDS,
+        ],
+    },
+
+    team: {
+        label: "Team Grid",
+        desc: "Profiles & roles",
+        tone: "from-teal-400 to-emerald-300",
+        defaults: {
+            eyebrow: "Our people",
+            heading: "Meet the Team",
+            subtitle: "The creators and specialists behind every detail.",
+            columns: 3,
+            items: [
+                { avatar: "", name: "Aarav Verma", role: "Founder & CEO", bio: "Passionate about helping local businesses thrive online." },
+                { avatar: "", name: "Diya Kapoor", role: "Head of Design", bio: "Crafts high-converting, accessible storefront experiences." },
+                { avatar: "", name: "Kabir Nair", role: "Lead Engineer", bio: "Builds fast, secure commerce infrastructure." },
+            ],
+            background: "white",
+            spacing: "normal",
+        },
+        fields: [
+            { key: "eyebrow", label: "Eyebrow", type: "text", group: "Text" },
+            { key: "heading", label: "Heading", type: "text", group: "Text" },
+            { key: "subtitle", label: "Subtitle", type: "text", group: "Text" },
+            {
+                key: "items", label: "Team Members", type: "list", group: "Members", addLabel: "+ Add member", maxItems: 12,
+                newItem: { avatar: "", name: "Team Member", role: "Role", bio: "Short bio" },
+                itemFields: [
+                    { key: "avatar", label: "Photo", type: "image" },
+                    { key: "name", label: "Name", type: "text" },
+                    { key: "role", label: "Role", type: "text" },
+                    { key: "bio", label: "Bio", type: "textarea", rows: 2 },
+                ],
+                itemTitle: (item, i) => item.name || `Member ${i + 1}`,
+            },
+            { key: "columns", label: "Columns", type: "select", numeric: true, options: COLUMN_OPTIONS, group: "Layout" },
+            ...STYLE_FIELDS,
+        ],
+    },
+
+    logos: {
+        label: "Logo Strip",
+        desc: "Partner & brand logos",
+        tone: "from-slate-400 to-gray-300",
+        defaults: {
+            eyebrow: "Trusted by",
+            heading: "Powering modern commerce teams",
+            items: [
+                { name: "Acme Studio", image: "", link: "#" },
+                { name: "Northstar Goods", image: "", link: "#" },
+                { name: "Zenith Labs", image: "", link: "#" },
+                { name: "Apex Craft", image: "", link: "#" },
+                { name: "Luminary Retail", image: "", link: "#" },
+            ],
+            background: "gray",
+            spacing: "compact",
+        },
+        fields: [
+            { key: "eyebrow", label: "Eyebrow", type: "text", group: "Text" },
+            { key: "heading", label: "Heading", type: "text", group: "Text" },
+            {
+                key: "items", label: "Logos", type: "list", group: "Logos", addLabel: "+ Add logo", maxItems: 12,
+                newItem: { name: "Brand Name", image: "", link: "#" },
+                itemFields: [
+                    { key: "name", label: "Brand Name", type: "text" },
+                    { key: "image", label: "Logo Image (optional)", type: "image" },
+                    { key: "link", label: "Link", type: "url" },
+                ],
+                itemTitle: (item, i) => item.name || `Logo ${i + 1}`,
+            },
+            ...STYLE_FIELDS,
+        ],
+    },
+
+    form: {
+        label: "Contact / Newsletter Form",
+        desc: "Capture leads & signups",
+        tone: "from-indigo-400 to-sky-300",
+        defaults: {
+            variant: "contact",
+            eyebrow: "Reach out",
+            heading: "Send us a message",
+            subtitle: "We usually respond within one business day.",
+            nameLabel: "Full Name",
+            emailLabel: "Email Address",
+            phoneLabel: "Phone Number",
+            messageLabel: "Message",
+            showPhone: false,
+            buttonText: "Send Message",
+            emailPlaceholder: "you@example.com",
+            successMessage: "Thanks! Your message has been received.",
+            background: "gray",
+            spacing: "normal",
+        },
+        fields: [
+            {
+                key: "variant", label: "Form mode", type: "select", group: "Mode",
+                options: [
+                    { value: "contact", label: "Contact Inquiry Form" },
+                    { value: "newsletter", label: "Newsletter Signup Bar" },
+                ],
+            },
+            { key: "eyebrow", label: "Eyebrow", type: "text", group: "Text" },
+            { key: "heading", label: "Heading", type: "text", group: "Text" },
+            { key: "subtitle", label: "Subtitle", type: "textarea", rows: 2, group: "Text" },
+            { key: "nameLabel", label: "Name field label", type: "text", group: "Fields", show: (c) => c.variant !== "newsletter" },
+            { key: "emailLabel", label: "Email field label", type: "text", group: "Fields" },
+            { key: "showPhone", label: "Include phone number field", type: "toggle", group: "Fields", show: (c) => c.variant !== "newsletter" },
+            { key: "messageLabel", label: "Message field label", type: "text", group: "Fields", show: (c) => c.variant !== "newsletter" },
+            { key: "buttonText", label: "Submit button label", type: "text", group: "Fields" },
+            { key: "successMessage", label: "Confirmation message", type: "text", group: "Fields" },
+            ...STYLE_FIELDS,
+        ],
+    },
+
+    countdown: {
+        label: "Countdown Timer",
+        desc: "Launch or sale timer",
+        tone: "from-rose-400 to-orange-300",
+        defaults: {
+            eyebrow: "Limited Time",
+            heading: "Season Sale Ends Soon",
+            subtitle: "Grab up to 40% off across featured collections before the clock hits zero.",
+            targetDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 16),
+            buttonText: "Shop the Sale",
+            buttonLink: "#products",
+            background: "dark",
+            spacing: "normal",
+        },
+        fields: [
+            { key: "eyebrow", label: "Eyebrow", type: "text", group: "Text" },
+            { key: "heading", label: "Heading", type: "text", group: "Text" },
+            { key: "subtitle", label: "Subtitle", type: "textarea", rows: 2, group: "Text" },
+            { key: "targetDate", label: "Target date & time (YYYY-MM-DDTHH:mm)", type: "text", group: "Timer" },
+            { key: "buttonText", label: "Button label", type: "text", group: "Buttons" },
+            { key: "buttonLink", label: "Button link", type: "url", group: "Buttons", show: (c) => !!c.buttonText },
+            ...STYLE_FIELDS,
+        ],
+    },
+
+    container: {
+        label: "Layout Container",
+        desc: "Hold & arrange elements",
+        tone: "from-orange-300 to-amber-200",
+        defaults: {
+            layoutMode: "stack",
+            eyebrow: "",
+            heading: "",
+            subtitle: "",
+            gap: "20px",
+            maxWidth: "max-w-6xl",
+            elements: [
+                makeContainerChild("heading", { text: "Flexible Container", subtitle: "Select or drop elements inside to customize." }),
+                makeContainerChild("button", { text: "Call to Action" }),
+            ],
+            background: "white",
+            spacing: "compact",
+        },
+        fields: [
+            {
+                key: "layoutMode", label: "Container layout", type: "select", group: "Layout",
+                options: [
+                    { value: "stack", label: "Vertical Stack" },
+                    { value: "flex", label: "Flex Row (horizontal)" },
+                    { value: "grid-2", label: "2-Column Grid" },
+                    { value: "grid-3", label: "3-Column Grid" },
+                    { value: "grid-4", label: "4-Column Grid" },
+                ],
+            },
+            { key: "eyebrow", label: "Eyebrow (optional)", type: "text", group: "Header" },
+            { key: "heading", label: "Heading (optional)", type: "text", group: "Header" },
+            { key: "subtitle", label: "Subtitle (optional)", type: "text", group: "Header" },
+            ...STYLE_FIELDS,
+        ],
+    },
+
+    element: {
+        label: "Website Element",
+        desc: "Standalone UI element",
+        tone: "from-orange-400 to-yellow-200",
+        defaults: {
+            kind: "heading",
+            data: makeElementData("heading"),
+            background: "white",
+            spacing: "compact",
+            styles: {},
+            layout: {},
+            customCss: "",
+        },
+        fields: [
+            {
+                key: "kind", label: "Element Type", type: "select", group: "Element",
+                options: ELEMENT_KIND_OPTIONS,
+            },
+            ...STYLE_FIELDS,
+        ],
+    },
 };
 
 export const CUSTOM_TYPE_LIST = Object.entries(CUSTOM_TYPES).map(([id, t]) => ({ id, ...t }));
@@ -239,14 +522,25 @@ export const CUSTOM_TYPE_LIST = Object.entries(CUSTOM_TYPES).map(([id, t]) => ({
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
 export function makeCustomSection(type, overrides = {}) {
-    const spec = CUSTOM_TYPES[type] || CUSTOM_TYPES.text;
-    return { visible: true, ...clone(spec.defaults), ...overrides, type: CUSTOM_TYPES[type] ? type : "text" };
+    const safeType = CUSTOM_TYPES[type] ? type : "text";
+    const spec = CUSTOM_TYPES[safeType];
+    const merged = { visible: true, ...clone(spec.defaults), ...overrides, type: safeType };
+    if (safeType === "element") {
+        merged.kind = overrides.kind || merged.kind || "heading";
+        merged.data = makeElementData(merged.kind, overrides.data);
+    }
+    return merged;
 }
 
 // saved section (any age) + defaults of its type
 export function mergeCustomSection(saved) {
     const type = CUSTOM_TYPES[saved?.type] ? saved.type : "text";
-    return { visible: true, ...clone(CUSTOM_TYPES[type].defaults), ...(saved || {}), type };
+    const merged = { visible: true, ...clone(CUSTOM_TYPES[type].defaults), ...(saved || {}), type };
+    if (type === "element") {
+        merged.kind = saved?.kind || merged.kind || "heading";
+        merged.data = makeElementData(merged.kind, saved?.data);
+    }
+    return merged;
 }
 
 export function nextSectionId(type, existingIds) {
