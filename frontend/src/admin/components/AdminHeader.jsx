@@ -29,6 +29,7 @@ import {
     buildPortalUrl,
     isSubdomainPortalsEnabled,
     navigateToDestination,
+    redirectAfterLogout,
 } from "../../utils/portalHost";
 
 const formatShortDate = (value) => {
@@ -195,7 +196,7 @@ const AdminHeader = ({ onToggleSidebar, currentUser: propUser }) => {
 
             clearSession();
 
-            navigate("/login", { replace: true });
+            redirectAfterLogout(navigate, "/login");
 
         } catch (error) {
             setLogoutError(

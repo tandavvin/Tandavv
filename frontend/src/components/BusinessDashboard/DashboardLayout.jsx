@@ -3,6 +3,7 @@ import { useNavigate, useLocation, Outlet } from "react-router-dom";
 import Sidebar from "./Sidebar";
 import Header from "./Header";
 import { apiFetch, clearSession } from "../../utils/api";
+import { redirectAfterLogout } from "../../utils/portalHost";
 
 export default function DashboardLayout({ children }) {
     const location = useLocation();
@@ -36,7 +37,7 @@ export default function DashboardLayout({ children }) {
             console.error("Logout error:", error);
         } finally {
             clearSession();
-            navigate("/login", { replace: true });
+            redirectAfterLogout(navigate, "/login");
         }
     };
 

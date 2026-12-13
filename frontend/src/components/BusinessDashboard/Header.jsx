@@ -20,7 +20,11 @@ import {
 } from "lucide-react";
 
 import { apiFetch, clearSession } from "../../utils/api";
-import { buildPortalUrl, isSubdomainPortalsEnabled } from "../../utils/portalHost";
+import {
+    buildPortalUrl,
+    isSubdomainPortalsEnabled,
+    redirectAfterLogout,
+} from "../../utils/portalHost";
 
 export default function Header({ onMenu, showMenuOnDesktop = false }) {
     const navigate = useNavigate();
@@ -304,7 +308,7 @@ export default function Header({ onMenu, showMenuOnDesktop = false }) {
             setUser({});
             setIsProfileOpen(false);
 
-            navigate("/login", { replace: true });
+            redirectAfterLogout(navigate, "/login");
         } catch (err) {
             console.error("Logout error:", err);
 

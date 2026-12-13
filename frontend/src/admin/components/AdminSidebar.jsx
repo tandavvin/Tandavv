@@ -25,7 +25,11 @@ import {
 import { NavLink, useNavigate } from "react-router-dom";
 import { useState } from "react";
 import { apiFetch, clearSession, getStoredUser } from "../../utils/api";
-import { buildPortalUrl, isSubdomainPortalsEnabled } from "../../utils/portalHost";
+import {
+    buildPortalUrl,
+    isSubdomainPortalsEnabled,
+    redirectAfterLogout,
+} from "../../utils/portalHost";
 
 const AdminSidebar = ({ onNavigate, onClose, currentUser: propUser }) => {
     const navigate = useNavigate();
@@ -59,7 +63,7 @@ const AdminSidebar = ({ onNavigate, onClose, currentUser: propUser }) => {
 
             clearSession();
 
-            navigate("/login", { replace: true });
+            redirectAfterLogout(navigate, "/login");
 
         } catch (error) {
             setLogoutError(

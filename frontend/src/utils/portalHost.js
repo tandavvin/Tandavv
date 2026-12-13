@@ -117,3 +117,16 @@ export function navigateToDestination(navigate, destination, options = { replace
 
     navigate(destination, options);
 }
+
+export function redirectAfterLogout(navigate, fallbackPath = "/login") {
+    const hostType = getHostType();
+    if (hostType === "dashboard" || hostType === "admin" || hostType === "inbox") {
+        const mainUrl = buildPortalUrl("main", "/");
+        if (typeof mainUrl === "string" && /^https?:\/\//i.test(mainUrl)) {
+            window.location.replace(mainUrl);
+            return;
+        }
+    }
+
+    navigate?.(fallbackPath, { replace: true });
+}

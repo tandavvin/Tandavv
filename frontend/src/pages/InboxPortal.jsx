@@ -5,7 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { ArrowLeft, LogOut, Search, ShieldCheck, X } from "lucide-react";
 import InternalInbox, { BrandLogo } from "../components/Notifications/InternalInbox";
 import { apiFetch, clearSession, getStoredUser } from "../utils/api";
-import { buildPortalUrl } from "../utils/portalHost";
+import { buildPortalUrl, redirectAfterLogout } from "../utils/portalHost";
 
 export default function InboxPortal() {
     const navigate = useNavigate();
@@ -45,7 +45,7 @@ export default function InboxPortal() {
             // Local session still clears cleanly
         } finally {
             clearSession();
-            navigate("/login", { replace: true });
+            redirectAfterLogout(navigate, "/login");
         }
     };
 
