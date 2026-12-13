@@ -9,6 +9,7 @@ import { configFromDoc } from "../Editor/storeConfig";
 import { apiFetch } from "../utils/api";
 import NotFound from "./NotFound";
 import ProductDetails from "./ProductDetails";
+import StoreAuthModal from "../components/StoreAuth/StoreAuthModal";
 
 function upsertTag(selector, create) {
     let el = document.head.querySelector(selector);
@@ -197,11 +198,18 @@ function PublicStore({ domainMode = false }) {
 
     const [result, setResult] = useState({
         key: null,
+        storeMeta: null,
         config: null,
         notFound: false,
         suspended: false,
         error: "",
     });
+    const [customerSession, setCustomerSession] = useState({
+        storeId: "",
+        token: "",
+        customer: null,
+    });
+    const [authModalMode, setAuthModalMode] = useState(null);
 
     useEffect(() => {
         let cancelled = false;
@@ -216,19 +224,62 @@ function PublicStore({ domainMode = false }) {
             .then((res) => {
                 if (cancelled) return;
 
+                const loadedStoreId = String(res.data?._id || "");
+                const loadedMeta = {
+                    storeId: loadedStoreId,
+                    slug: res.data?.slug || slug || "",
+                    storeName: res.data?.storeName || "Online Store",
+                    templateSlug: res.data?.templateId || "default",
+                };
+
                 setResult({
                     key: requestKey,
+                    storeMeta: loadedMeta,
                     config: configFromDoc(res.data),
                     notFound: false,
                     suspended: false,
                     error: "",
                 });
+
+                if (loadedStoreId) {
+                    const storageKey = `tandav_store_customer_token:${loadedStoreId}`;
+                    const storedToken = localStorage.getItem(storageKey) || "";
+                    if (storedToken) {
+                        apiFetch(
+                            `/store-auth/me?storeId=${encodeURIComponent(loadedStoreId)}`,
+                            {
+                                auth: false,
+                                headers: {
+                                    Authorization: `Bearer ${storedToken}`,
+                                },
+                            }
+                        )
+                            .then((meRes) => {
+                                if (cancelled) return;
+                                setCustomerSession({
+                                    storeId: loadedStoreId,
+                                    token: storedToken,
+                                    customer: meRes.customer || null,
+                                });
+                            })
+                            .catch(() => {
+                                if (cancelled) return;
+                                localStorage.removeItem(storageKey);
+                                setCustomerSession({
+                                    storeId: loadedStoreId,
+                                    token: "",
+                                    customer: null,
+                                });
+                            });
+                    }
+                }
             })
             .catch((err) => {
                 if (cancelled) return;
 
                 setResult({
                     key: requestKey,
+                    storeMeta: null,
                     config: null,
                     notFound: err.status === 404,
                     suspended: err.code === "STORE_SUSPENDED",
@@ -293,12 +344,69 @@ function PublicStore({ domainMode = false }) {
         );
     }
 
+    const activeStoreId = current.storeMeta?.storeId || "";
+    const activeCustomer =
+        customerSession.storeId === activeStoreId ? customerSession.customer : null;
+    const activeToken =
+        customerSession.storeId === activeStoreId ? customerSession.token : "";
+
+    const handleCustomerAuthSuccess = (token, customer) => {
+        if (!activeStoreId) return;
+        const storageKey = `tandav_store_customer_token:${activeStoreId}`;
+        if (token) {
+            localStorage.setItem(storageKey, token);
+        }
+        setCustomerSession({
+            storeId: activeStoreId,
+            token: token || "",
+            customer: customer || null,
+        });
+    };
+
+    const handleCustomerLogout = () => {
+        if (activeStoreId) {
+            localStorage.removeItem(`tandav_store_customer_token:${activeStoreId}`);
+        }
+        setCustomerSession({
+            storeId: activeStoreId,
+            token: "",
+            customer: null,
+        });
+    };
+
     // Normal storefront
     return (
-        <Storefront
-            config={current.config}
-            storeSlug={current.config.slug}
-        />
+        <>
+            <Storefront
+                config={current.config}
+                storeSlug={current.config.slug}
+                isLoggedIn={Boolean(activeCustomer)}
+                user={activeCustomer}
+                onLogout={handleCustomerLogout}
+                onOpenAuth={(mode) => setAuthModalMode(mode)}
+            />
+
+            {authModalMode && activeStoreId && (
+                <StoreAuthModal
+                    mode={authModalMode}
+                    storeId={activeStoreId}
+                    slug={current.storeMeta?.slug || current.config.slug}
+                    storeName={current.config.storeName}
+                    templateSlug={current.storeMeta?.templateSlug || "default"}
+                    customer={activeCustomer}
+                    customerToken={activeToken}
+                    onClose={() => setAuthModalMode(null)}
+                    onAuthSuccess={handleCustomerAuthSuccess}
+                    onProfileUpdated={(updatedCustomer) =>
+                        setCustomerSession((prev) => ({
+                            ...prev,
+                            customer: updatedCustomer,
+                        }))
+                    }
+                    onLogout={handleCustomerLogout}
+                />
+            )}
+        </>
     );
 }
 

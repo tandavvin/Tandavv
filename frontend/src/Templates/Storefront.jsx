@@ -527,6 +527,7 @@ function Storefront({
     isLoggedIn = false,
     user = null,
     onLogout,
+    onOpenAuth,
     storeSlug = null,
 }) {
     const [darkMode, setDarkMode] = useState(false);
@@ -545,6 +546,7 @@ function Storefront({
                         userName={user?.name || "Store Owner"}
                         userEmail={user?.email || ""}
                         onLogout={onLogout}
+                        onOpenAuth={onOpenAuth}
                         darkMode={darkMode}
                         onToggleDarkMode={() => setDarkMode((d) => !d)}
                     />

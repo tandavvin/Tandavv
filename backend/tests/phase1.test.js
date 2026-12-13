@@ -39,6 +39,7 @@ const Counter = require("../models/Counter");
 const PlanConfig = require("../models/PlanConfig");
 const StoreDomain = require("../models/StoreDomain");
 const Notification = require("../models/Notification");
+const StoreCustomer = require("../models/StoreCustomer");
 
 const { seedDefaultTemplates, DEFAULT_TEMPLATES } = require("../utils/seedTemplates");
 const subscriptionService = require("../services/subscriptionService");
@@ -95,6 +96,7 @@ function installPhase1InMemoryDb() {
         planConfigs: [],
         domains: [],
         notifications: [],
+        storeCustomers: [],
     };
 
     const matches = (doc, filter = {}) => {
@@ -189,13 +191,17 @@ function installPhase1InMemoryDb() {
         const applySelect = (doc, spec) => {
             const copy = doc.toObject ? doc.toObject() : clone(doc);
             const parts = String(spec).trim().split(/\s+/);
+            if (parts.every((p) => p.startsWith("+"))) {
+                return doc;
+            }
             const exclude = parts.every((p) => p.startsWith("-"));
             if (exclude) {
                 for (const p of parts) delete copy[p.slice(1)];
                 return wrap([], copy);
             }
             const picked = { _id: copy._id };
-            for (const p of parts) {
+            for (const rawPart of parts) {
+                const p = rawPart.startsWith("+") ? rawPart.slice(1) : rawPart;
                 if (p in copy) picked[p] = copy[p];
             }
             return wrap([], picked);
@@ -401,6 +407,12 @@ function installPhase1InMemoryDb() {
         purgedByRecipientAt: null,
         purgedBySenderAt: null,
         sizeBytes: 0,
+        metadata: {},
+    }));
+    bindModel(StoreCustomer, store.storeCustomers, () => ({
+        phone: "",
+        status: "active",
+        lastLoginAt: null,
         metadata: {},
     }));
     Counter.findOneAndUpdate = async (f, upd, opts = {}) => {
@@ -2499,6 +2511,192 @@ async function test(name, fn) {
             const okPubJson = await okPub.json();
             assert.equal(okPubJson.data.slug, "fresh-brand-2026");
             assert.equal(okPubJson.data.published, true);
+        } finally {
+            await new Promise((resolve) => server.close(resolve));
+            if (prevSecret === undefined) delete process.env.JWT_SECRET;
+            else process.env.JWT_SECRET = prevSecret;
+        }
+    });
+
+    await test("20. Per-store customer signup/login isolates user databases by storeId, userId, and templateSlug", async () => {
+        const jwt = require("jsonwebtoken");
+        const prevSecret = process.env.JWT_SECRET;
+        process.env.JWT_SECRET = "phase1-test-secret-phase1-test-secret";
+
+        const merchant = await User.create({
+            name: "Multi Store Merchant",
+            email: "multi-merchant-auth@tandavv.in",
+            username: "multimerchantauth",
+            password: "hashed-password",
+            role: "user",
+            status: "active",
+        });
+
+        const storeA = await StoreConfig.create({
+            userId: merchant._id,
+            storeName: "Modern Fashion Hub",
+            slug: "modern-fashion-hub",
+            templateId: "modern-store",
+            plan: "pro",
+            published: true,
+        });
+
+        const storeB = await StoreConfig.create({
+            userId: merchant._id,
+            storeName: "Studio Creative Web",
+            slug: "studio-creative-web",
+            templateId: "creative-agency",
+            plan: "business_growth",
+            published: true,
+        });
+
+        const app = require("../app");
+        const server = app.listen(0);
+        const port = server.address().port;
+        const base = `http://127.0.0.1:${port}/api`;
+        const merchantToken = jwt.sign(
+            { id: String(merchant._id), role: "user" },
+            process.env.JWT_SECRET
+        );
+
+        try {
+            // Public store metadata includes _id and templateId for storefront customer auth
+            const pubRes = await fetch(`${base}/public/modern-fashion-hub`);
+            assert.equal(pubRes.status, 200);
+            const pubJson = await pubRes.json();
+            assert.equal(String(pubJson.data._id), String(storeA._id));
+            assert.equal(pubJson.data.templateId, "modern-store");
+
+            // Same email registers independently on Store A and Store B
+            const signupARes = await fetch(`${base}/store-auth/signup`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    storeId: String(storeA._id),
+                    name: "Riya Store A",
+                    email: "visitor@example.com",
+                    phone: "9999900001",
+                    password: "PasswordA123",
+                }),
+            });
+            assert.equal(signupARes.status, 201);
+            const signupAJson = await signupARes.json();
+            assert.ok(signupAJson.token);
+            assert.equal(signupAJson.customer.storeId, String(storeA._id));
+            assert.equal(signupAJson.customer.userId, String(merchant._id));
+            assert.equal(signupAJson.customer.templateSlug, "modern-store");
+
+            const signupBRes = await fetch(`${base}/store-auth/signup`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    storeId: String(storeB._id),
+                    name: "Riya Store B",
+                    email: "visitor@example.com",
+                    password: "PasswordB456",
+                }),
+            });
+            assert.equal(signupBRes.status, 201);
+            const signupBJson = await signupBRes.json();
+            assert.equal(signupBJson.customer.storeId, String(storeB._id));
+            assert.equal(signupBJson.customer.userId, String(merchant._id));
+            assert.equal(signupBJson.customer.templateSlug, "creative-agency");
+            assert.notEqual(signupAJson.customer.id, signupBJson.customer.id);
+
+            // Store A token is valid on Store A, rejected (403) on Store B
+            const meARes = await fetch(`${base}/store-auth/me?storeId=${storeA._id}`, {
+                headers: { Authorization: `Bearer ${signupAJson.token}` },
+            });
+            assert.equal(meARes.status, 200);
+            const meAJson = await meARes.json();
+            assert.equal(meAJson.customer.name, "Riya Store A");
+
+            const crossStoreRes = await fetch(`${base}/store-auth/me?storeId=${storeB._id}`, {
+                headers: { Authorization: `Bearer ${signupAJson.token}` },
+            });
+            assert.equal(crossStoreRes.status, 403);
+
+            // Store A password fails on Store B; Store B password succeeds on Store B
+            const wrongLoginB = await fetch(`${base}/store-auth/login`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    slug: "studio-creative-web",
+                    email: "visitor@example.com",
+                    password: "PasswordA123",
+                }),
+            });
+            assert.equal(wrongLoginB.status, 401);
+
+            const okLoginB = await fetch(`${base}/store-auth/login`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    slug: "studio-creative-web",
+                    email: "visitor@example.com",
+                    password: "PasswordB456",
+                }),
+            });
+            assert.equal(okLoginB.status, 200);
+            const okLoginBJson = await okLoginB.json();
+            assert.equal(okLoginBJson.customer.name, "Riya Store B");
+            assert.equal(okLoginBJson.customer.templateSlug, "creative-agency");
+
+            // Merchant customer listing isolates customers per storeId
+            const listARes = await fetch(
+                `${base}/store-auth/customers?storeId=${storeA._id}`,
+                { headers: { Cookie: `token=${merchantToken}` } }
+            );
+            assert.equal(listARes.status, 200);
+            const listAJson = await listARes.json();
+            assert.equal(listAJson.data.customers.length, 1);
+            assert.equal(listAJson.data.customers[0].name, "Riya Store A");
+            assert.equal(listAJson.data.customers[0].templateSlug, "modern-store");
+
+            const listBRes = await fetch(
+                `${base}/store-auth/customers?storeId=${storeB._id}`,
+                { headers: { Cookie: `token=${merchantToken}` } }
+            );
+            assert.equal(listBRes.status, 200);
+            const listBJson = await listBRes.json();
+            assert.equal(listBJson.data.customers.length, 1);
+            assert.equal(listBJson.data.customers[0].name, "Riya Store B");
+
+            // Blocking customer in Store A blocks Store A login but keeps Store B working
+            const blockARes = await fetch(
+                `${base}/store-auth/customers/${signupAJson.customer.id}/status`,
+                {
+                    method: "PATCH",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Cookie: `token=${merchantToken}`,
+                    },
+                    body: JSON.stringify({ status: "blocked" }),
+                }
+            );
+            assert.equal(blockARes.status, 200);
+
+            const blockedLoginA = await fetch(`${base}/store-auth/login`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    storeId: String(storeA._id),
+                    email: "visitor@example.com",
+                    password: "PasswordA123",
+                }),
+            });
+            assert.equal(blockedLoginA.status, 403);
+
+            const stillOkLoginB = await fetch(`${base}/store-auth/login`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    storeId: String(storeB._id),
+                    email: "visitor@example.com",
+                    password: "PasswordB456",
+                }),
+            });
+            assert.equal(stillOkLoginB.status, 200);
         } finally {
             await new Promise((resolve) => server.close(resolve));
             if (prevSecret === undefined) delete process.env.JWT_SECRET;

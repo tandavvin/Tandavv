@@ -14,6 +14,8 @@ const { getStoreEntitlements } = require("./entitlementService");
 const { AppError } = require("../utils/AppError");
 
 const PUBLIC_FIELDS = [
+    "_id",
+    "templateId",
     "storeName",
     "slug",
     "navbar",
@@ -26,6 +28,7 @@ const PUBLIC_FIELDS = [
     "seo",
     "sectionsOrder",
     "customSections",
+    "pages",
     "updatedAt",
 ];
 

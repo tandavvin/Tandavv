@@ -29,6 +29,7 @@ const adminProductRoutes = require("./routes/adminProductRoutes");
 const domainRoutes = require("./routes/domainRoutes");
 const configRoutes = require("./routes/configRoutes");
 const authRoutes = require("./routes/authRoutes");
+const storeAuthRoutes = require("./routes/storeAuthRoutes");
 const publicRoutes = require("./routes/publicRoutes");
 const uploadRoutes = require("./routes/uploadRoutes");
 const adminRoutes = require("./routes/adminRoutes");
@@ -246,6 +247,7 @@ app.use("/api/team", teamRoutes);
 
 // ---------- API routes ----------
 app.use("/api/auth", authRoutes);
+app.use("/api/store-auth", storeAuthRoutes);
 app.use("/api/config", configRoutes);
 app.use("/api/public", publicRoutes);
 app.use("/api/admin", adminRoutes);

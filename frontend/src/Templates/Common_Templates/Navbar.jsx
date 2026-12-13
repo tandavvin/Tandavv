@@ -170,7 +170,7 @@ function Navbar({
     enableUnderlineAnimation, showIcons,
     isFloatingCapsule, isCapsuleFluid = false, capsuleRadius = "rounded-full", capsuleBgColor = "white",
     isGlassmorphic,
-    isLoggedIn, userName = "Store Owner", userEmail = "", profileMenu = [], logoutText = "Log out", onLogout,
+    isLoggedIn, userName = "Store Owner", userEmail = "", profileMenu = [], logoutText = "Log out", onLogout, onOpenAuth,
     darkMode, onToggleDarkMode, showThemeToggle,
     enableSearch, searchPlaceholder = "Search...", enableCartBadge, cartCount = 2,
     announcementText, announcementBgColor, announcementTextColor, announcementLink, announcementLinkText = "Learn more",
@@ -215,15 +215,38 @@ function Navbar({
     const closeMenu = () => setIsMenuOpen(false);
     const logout = () => { setProfileDropdownOpen(false); closeMenu(); onLogout?.(); };
 
+    const openInlineLogin = Boolean(onOpenAuth && (!loginLink || loginLink === "#"));
+    const openInlineSignUp = Boolean(onOpenAuth && (!signUpLink || signUpLink === "#"));
+
     const loginButton = showLoginButton && loginText && (
-        <SmartLink href={loginLink} className={`${loginRadius} px-3.5 py-2 text-xs sm:text-sm font-semibold ${loginBackgroundColorClass} ${loginColorClass} transition ${loginHoverBackgroundColorClass}`}>
-            {loginText}
-        </SmartLink>
+        openInlineLogin ? (
+            <button
+                type="button"
+                onClick={() => { closeMenu(); onOpenAuth("login"); }}
+                className={`${loginRadius} px-3.5 py-2 text-xs sm:text-sm font-semibold ${loginBackgroundColorClass} ${loginColorClass} transition ${loginHoverBackgroundColorClass} cursor-pointer`}
+            >
+                {loginText}
+            </button>
+        ) : (
+            <SmartLink href={loginLink} className={`${loginRadius} px-3.5 py-2 text-xs sm:text-sm font-semibold ${loginBackgroundColorClass} ${loginColorClass} transition ${loginHoverBackgroundColorClass}`}>
+                {loginText}
+            </SmartLink>
+        )
     );
     const signUpButton = showSignUpButton && signUpText && (
-        <SmartLink href={signUpLink} className={`${signupRadius} ${signUpBackgroundColorClass} px-4.5 py-2 text-xs sm:text-sm font-semibold ${signUpColorClass} shadow-md transition ${signUpHoverBackgroundColorClass}`}>
-            {signUpText}
-        </SmartLink>
+        openInlineSignUp ? (
+            <button
+                type="button"
+                onClick={() => { closeMenu(); onOpenAuth("signup"); }}
+                className={`${signupRadius} ${signUpBackgroundColorClass} px-4.5 py-2 text-xs sm:text-sm font-semibold ${signUpColorClass} shadow-md transition ${signUpHoverBackgroundColorClass} cursor-pointer`}
+            >
+                {signUpText}
+            </button>
+        ) : (
+            <SmartLink href={signUpLink} className={`${signupRadius} ${signUpBackgroundColorClass} px-4.5 py-2 text-xs sm:text-sm font-semibold ${signUpColorClass} shadow-md transition ${signUpHoverBackgroundColorClass}`}>
+                {signUpText}
+            </SmartLink>
+        )
     );
 
     return (
@@ -351,10 +374,19 @@ function Navbar({
 
                                     {profileDropdownOpen && (
                                         <div className="absolute right-0 mt-2 w-48 rounded-2xl border border-gray-100 bg-white py-2 shadow-2xl z-50">
+                                            {onOpenAuth && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => { setProfileDropdownOpen(false); closeMenu(); onOpenAuth("account"); }}
+                                                    className="w-full text-left px-4 py-2 text-xs font-medium text-gray-700 hover:bg-brand-50 hover:text-brand-600 cursor-pointer"
+                                                >
+                                                    My Account
+                                                </button>
+                                            )}
                                             {profileMenu.map((item, i) => (
                                                 <SmartLink key={i} href={item.href} className="block px-4 py-2 text-xs font-medium text-gray-700 hover:bg-brand-50 hover:text-brand-600">{item.name}</SmartLink>
                                             ))}
-                                            {profileMenu.length > 0 && <div className="border-t border-gray-100 my-1"></div>}
+                                            {(profileMenu.length > 0 || onOpenAuth) && <div className="border-t border-gray-100 my-1"></div>}
                                             <button type="button" onClick={logout} className="w-full text-left px-4 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 cursor-pointer">{logoutText}</button>
                                         </div>
                                     )}
@@ -440,6 +472,9 @@ function Navbar({
                                             {userEmail && <p className="text-[11px] text-gray-500 truncate">{userEmail}</p>}
                                         </div>
                                     </div>
+                                    {onOpenAuth && (
+                                        <button type="button" onClick={() => { closeMenu(); onOpenAuth("account"); }} className="block w-full text-left rounded-lg px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 cursor-pointer">My Account</button>
+                                    )}
                                     {profileMenu.map((item, i) => (
                                         <SmartLink key={i} href={item.href} onClick={closeMenu} className="block rounded-lg px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50">{item.name}</SmartLink>
                                     ))}
@@ -448,14 +483,26 @@ function Navbar({
                             ) : (
                                 <>
                                     {showLoginButton && loginText && (
-                                        <SmartLink href={loginLink} onClick={closeMenu} className={`rounded-full px-4 py-2.5 text-center text-sm font-semibold ${loginBackgroundColorClass} ${loginColorClass} transition ${loginHoverBackgroundColorClass}`}>
-                                            {loginText}
-                                        </SmartLink>
+                                        openInlineLogin ? (
+                                            <button type="button" onClick={() => { closeMenu(); onOpenAuth("login"); }} className={`rounded-full px-4 py-2.5 text-center text-sm font-semibold ${loginBackgroundColorClass} ${loginColorClass} transition ${loginHoverBackgroundColorClass} cursor-pointer`}>
+                                                {loginText}
+                                            </button>
+                                        ) : (
+                                            <SmartLink href={loginLink} onClick={closeMenu} className={`rounded-full px-4 py-2.5 text-center text-sm font-semibold ${loginBackgroundColorClass} ${loginColorClass} transition ${loginHoverBackgroundColorClass}`}>
+                                                {loginText}
+                                            </SmartLink>
+                                        )
                                     )}
                                     {showSignUpButton && signUpText && (
-                                        <SmartLink href={signUpLink} onClick={closeMenu} className={`rounded-full ${signUpBackgroundColorClass} px-4 py-2.5 text-center text-sm font-semibold ${signUpColorClass} transition ${signUpHoverBackgroundColorClass}`}>
-                                            {signUpText}
-                                        </SmartLink>
+                                        openInlineSignUp ? (
+                                            <button type="button" onClick={() => { closeMenu(); onOpenAuth("signup"); }} className={`rounded-full ${signUpBackgroundColorClass} px-4 py-2.5 text-center text-sm font-semibold ${signUpColorClass} transition ${signUpHoverBackgroundColorClass} cursor-pointer`}>
+                                                {signUpText}
+                                            </button>
+                                        ) : (
+                                            <SmartLink href={signUpLink} onClick={closeMenu} className={`rounded-full ${signUpBackgroundColorClass} px-4 py-2.5 text-center text-sm font-semibold ${signUpColorClass} transition ${signUpHoverBackgroundColorClass}`}>
+                                                {signUpText}
+                                            </SmartLink>
+                                        )
                                     )}
                                 </>
                             )}

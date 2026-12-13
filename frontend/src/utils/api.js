@@ -57,9 +57,9 @@ export const isUnauthorized = (err) =>
 // Centralized API request
 export async function apiFetch(
     path,
-    { method = "GET", body, auth = true, signal } = {}
+    { method = "GET", body, auth = true, headers: extraHeaders = {}, signal } = {}
 ) {
-    const headers = {};
+    const headers = { ...extraHeaders };
 
     if (body !== undefined) {
         headers["Content-Type"] = "application/json";
