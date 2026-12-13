@@ -70,6 +70,24 @@ const notificationSchema = new mongoose.Schema(
             },
         ],
 
+        // Estimated UTF-8 byte footprint for mailbox memory tracking
+        sizeBytes: {
+            type: Number,
+            default: 0,
+            min: 0,
+        },
+
+        // Soft deletion timestamps per mailbox owner
+        deletedByRecipientAt: {
+            type: Date,
+            default: null,
+        },
+
+        deletedBySenderAt: {
+            type: Date,
+            default: null,
+        },
+
         // Optional additional information
         metadata: {
             type: mongoose.Schema.Types.Mixed,

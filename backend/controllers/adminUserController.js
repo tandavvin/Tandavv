@@ -134,10 +134,35 @@ const updateUser = async (req, res) => {
     }
 };
 
+// PATCH /api/admin/users/:userId/inbox-settings
+const updateUserInboxSettings = async (req, res) => {
+    try {
+        const data = await adminUserService.updateUserInboxSettings(
+            req.params.userId,
+            req.user,
+            req.body || {}
+        );
+
+        return res.status(200).json({
+            success: true,
+            message: "User inbox settings updated successfully",
+            data,
+        });
+    } catch (error) {
+        return handleServiceError(
+            res,
+            error,
+            "Update User Inbox Settings Error:",
+            "Failed to update user inbox settings"
+        );
+    }
+};
+
 module.exports = {
     getAllUsers,
     getUserDetails,
     updateUser,
+    updateUserInboxSettings,
     suspendUser,
     reactivateUser,
     deleteUser,

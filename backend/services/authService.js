@@ -42,6 +42,8 @@ const publicUser = (user) => ({
     role: user.role || "user",
     adminTitle: user.adminTitle || "",
     permissions: user.permissions || [],
+    canUseInbox: user.canUseInbox !== false,
+    inboxStorageLimitMb: Number(user.inboxStorageLimitMb || 2048),
 });
 
 const buildSignupOtpEmailHtml = (otp) => `

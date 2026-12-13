@@ -569,27 +569,29 @@ export default function Header({ onMenu, showMenuOnDesktop = false }) {
                             </div>
 
                             {/* Dropdown Footer */}
-                            <div className="border-t border-gray-100 bg-gray-50/70 px-4 py-2.5">
-                                {isSubdomainPortalsEnabled() ? (
-                                    <a
-                                        href={buildPortalUrl("inbox", "/")}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        onClick={() => setIsOpen(false)}
-                                        className="block w-full rounded-lg py-1.5 text-center text-xs font-semibold text-[#FF7200] hover:bg-orange-50"
-                                    >
-                                        Open Notification Inbox & TANDAVV Mail
-                                    </a>
-                                ) : (
-                                    <Link
-                                        to="/dashboard/notifications"
-                                        onClick={() => setIsOpen(false)}
-                                        className="block w-full rounded-lg py-1.5 text-center text-xs font-semibold text-[#FF7200] hover:bg-orange-50"
-                                    >
-                                        Open Notification Inbox & TANDAVV Mail
-                                    </Link>
-                                )}
-                            </div>
+                            {user?.canUseInbox !== false && (
+                                <div className="border-t border-gray-100 bg-gray-50/70 px-4 py-2.5">
+                                    {isSubdomainPortalsEnabled() ? (
+                                        <a
+                                            href={buildPortalUrl("inbox", "/")}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            onClick={() => setIsOpen(false)}
+                                            className="block w-full rounded-lg py-1.5 text-center text-xs font-semibold text-[#FF7200] hover:bg-orange-50"
+                                        >
+                                            Open Notification Inbox & TANDAVV Mail
+                                        </a>
+                                    ) : (
+                                        <Link
+                                            to="/dashboard/notifications"
+                                            onClick={() => setIsOpen(false)}
+                                            className="block w-full rounded-lg py-1.5 text-center text-xs font-semibold text-[#FF7200] hover:bg-orange-50"
+                                        >
+                                            Open Notification Inbox & TANDAVV Mail
+                                        </Link>
+                                    )}
+                                </div>
+                            )}
                         </div>
                     )}
                 </div>

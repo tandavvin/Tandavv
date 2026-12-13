@@ -62,6 +62,13 @@ const AdminHeader = ({ onToggleSidebar, currentUser: propUser }) => {
     const currentUser = propUser || getStoredUser();
 
     const isSuperAdmin = currentUser?.role === "superadmin";
+    const permissions = Array.isArray(currentUser?.permissions)
+        ? currentUser.permissions
+        : [];
+    const hasInboxAccess =
+        isSuperAdmin ||
+        (currentUser?.canUseInbox !== false &&
+            permissions.includes("Use Tandavv Inbox"));
 
     const loadHeaderNotifications = ({ withSpinner = false } = {}) => {
         if (withSpinner) {
@@ -84,6 +91,8 @@ const AdminHeader = ({ onToggleSidebar, currentUser: propUser }) => {
     };
 
     useEffect(() => {
+        if (!hasInboxAccess) return undefined;
+
         let active = true;
         const pollNotifications = () => {
             apiFetch("/notifications?box=inbox&limit=8")
@@ -103,7 +112,7 @@ const AdminHeader = ({ onToggleSidebar, currentUser: propUser }) => {
             active = false;
             clearInterval(timer);
         };
-    }, []);
+    }, [hasInboxAccess]);
 
     useEffect(() => {
         const handleOutside = (e) => {
@@ -233,6 +242,7 @@ const AdminHeader = ({ onToggleSidebar, currentUser: propUser }) => {
             <div className="flex items-center gap-2 sm:gap-5 shrink-0">
 
                 {/* Notifications Bell & Dropdown */}
+                {hasInboxAccess && (
                 <div className="relative" ref={notifRef}>
                     <button
                         type="button"
@@ -409,6 +419,7 @@ const AdminHeader = ({ onToggleSidebar, currentUser: propUser }) => {
                         </div>
                     )}
                 </div>
+                )}
 
                 <div className="hidden sm:block h-9 w-px bg-gray-200" />
 

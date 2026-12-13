@@ -277,7 +277,7 @@ const registerDomain = async (userId, { domain, domainType, storeId } = {}) => {
         const [requester, adminRecipients] = await Promise.all([
             User.findById(userId).select("name email username").lean(),
             User.find({
-                status: "active",
+                status: { $nin: ["inactive", "suspended"] },
                 $or: [
                     { role: "superadmin" },
                     {

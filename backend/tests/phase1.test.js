@@ -348,7 +348,10 @@ function installPhase1InMemoryDb() {
         };
     };
 
-    bindModel(User, store.users);
+    bindModel(User, store.users, () => ({
+        canUseInbox: true,
+        inboxStorageLimitMb: 2048,
+    }));
     bindModel(StoreConfig, store.stores, () => ({
         published: false,
         status: "active",
@@ -389,6 +392,9 @@ function installPhase1InMemoryDb() {
     }));
     bindModel(Notification, store.notifications, () => ({
         readAt: null,
+        deletedByRecipientAt: null,
+        deletedBySenderAt: null,
+        sizeBytes: 0,
         metadata: {},
     }));
     Counter.findOneAndUpdate = async (f, upd, opts = {}) => {
@@ -1917,7 +1923,7 @@ async function test(name, fn) {
             role: "subadmin",
             adminTitle: "Catalog Ops",
             status: "active",
-            permissions: ["View Users"],
+            permissions: ["View Users", "Use Tandavv Inbox"],
         });
 
         const merchantUser = await User.create({
@@ -2026,13 +2032,28 @@ async function test(name, fn) {
             });
             assert.equal(externalBlocked.status, 400);
 
-            // 3. Recipients directory lists internal TANDAVV accounts (excluding self)
-            const recipientsRes = await fetch(`${base}/notifications/recipients`, {
-                headers: { Cookie: `token=${userToken}` },
+            // 3. Recipients directory lists internal TANDAVV accounts (excluding self) including superadmin without explicit status
+            const legacySuperAdmin = await User.create({
+                name: "Legacy Super Admin",
+                email: "legacy-super@tandavv.in",
+                username: "legacysuper",
+                password: "hashed-password",
+                role: "superadmin",
+                status: undefined,
+                permissions: [],
             });
+            const legacyRow = db.users.find((u) => String(u._id) === String(legacySuperAdmin._id));
+            if (legacyRow) delete legacyRow.status;
+
+            const recipientsRes = await fetch(
+                `${base}/notifications/recipients?search=${encodeURIComponent("legacy-super")}`,
+                {
+                    headers: { Cookie: `token=${userToken}` },
+                }
+            );
             assert.equal(recipientsRes.status, 200);
             const recipientsJson = await recipientsRes.json();
-            assert.ok(recipientsJson.data.some((r) => String(r._id) === String(regularSubAdmin._id)));
+            assert.ok(recipientsJson.data.some((r) => String(r._id) === String(legacySuperAdmin._id)));
             assert.ok(!recipientsJson.data.some((r) => String(r._id) === String(merchantUser._id)));
 
             // 4. Merchant sends TANDAVV internal mail to Sub-Admin (even without View Notifications perm)
@@ -2163,6 +2184,117 @@ async function test(name, fn) {
             );
             assert.equal(sentMatches.length, 1);
             assert.equal(sentMatches[0].metadata.cc.length, 1);
+
+            // 8. Delete mail (per-side soft delete, physical cleanup, storage updates)
+            assert.ok(userSentAfterCcJson.storage);
+            assert.equal(userSentAfterCcJson.storage.limitMb, 2048);
+            const usedBeforeDelete = userSentAfterCcJson.storage.usedBytes;
+            assert.ok(usedBeforeDelete > 0);
+
+            const deleteInboxRes = await fetch(
+                `${base}/notifications/${received._id}?box=inbox`,
+                {
+                    method: "DELETE",
+                    headers: { Cookie: `token=${subToken}` },
+                }
+            );
+            assert.equal(deleteInboxRes.status, 200);
+            const subInboxAfterDelete = await fetch(`${base}/notifications?box=inbox`, {
+                headers: { Cookie: `token=${subToken}` },
+            });
+            const subInboxAfterJson = await subInboxAfterDelete.json();
+            assert.ok(!subInboxAfterJson.data.some((n) => String(n._id) === String(received._id)));
+
+            // Sender still sees message in Sent until sender also deletes it
+            const senderSentStillHas = await fetch(`${base}/notifications?box=sent`, {
+                headers: { Cookie: `token=${userToken}` },
+            });
+            const senderSentStillJson = await senderSentStillHas.json();
+            assert.ok(senderSentStillJson.data.some((n) => String(n._id) === String(received._id)));
+
+            const deleteSentRes = await fetch(
+                `${base}/notifications/${received._id}?box=sent`,
+                {
+                    method: "DELETE",
+                    headers: { Cookie: `token=${userToken}` },
+                }
+            );
+            assert.equal(deleteSentRes.status, 200);
+            const deleteSentJson = await deleteSentRes.json();
+            assert.equal(deleteSentJson.purged, true);
+            assert.ok(deleteSentJson.storage.usedBytes < usedBeforeDelete);
+
+            // 9. Sub-Admin without "Use Tandavv Inbox" is blocked; Super Admin and Manage-Inbox Sub-Admin can change quota (up to 2 GB) and inbox permission
+            const noInboxSub = await User.create({
+                name: "No Inbox Sub Admin",
+                email: "noinbox-sub@tandavv.in",
+                username: "noinboxsub",
+                password: "hashed-password",
+                role: "subadmin",
+                status: "active",
+                permissions: ["View Users", "Manage Inbox Settings"],
+            });
+            const noInboxSubToken = signFor(noInboxSub);
+
+            const subBlockedRes = await fetch(`${base}/notifications`, {
+                headers: { Cookie: `token=${noInboxSubToken}` },
+            });
+            assert.equal(subBlockedRes.status, 403);
+
+            // Reject quota > 2048 MB (2 GB)
+            const overQuotaRes = await fetch(
+                `${base}/admin/users/${merchantUser._id}/inbox-settings`,
+                {
+                    method: "PATCH",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Cookie: `token=${noInboxSubToken}`,
+                    },
+                    body: JSON.stringify({ inboxStorageLimitMb: 4096 }),
+                }
+            );
+            assert.equal(overQuotaRes.status, 400);
+
+            // Sub-Admin with Manage Inbox Settings changes merchant quota to 512 MB and disables inbox permission
+            const updateMerchantInboxRes = await fetch(
+                `${base}/admin/users/${merchantUser._id}/inbox-settings`,
+                {
+                    method: "PATCH",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Cookie: `token=${noInboxSubToken}`,
+                    },
+                    body: JSON.stringify({ inboxStorageLimitMb: 512, canUseInbox: false }),
+                }
+            );
+            assert.equal(updateMerchantInboxRes.status, 200);
+            const updatedInboxJson = await updateMerchantInboxRes.json();
+            assert.equal(updatedInboxJson.data.inboxStorageLimitMb, 512);
+            assert.equal(updatedInboxJson.data.canUseInbox, false);
+
+            // Merchant is blocked when canUseInbox is false
+            const merchantBlockedRes = await fetch(`${base}/notifications`, {
+                headers: { Cookie: `token=${userToken}` },
+            });
+            assert.equal(merchantBlockedRes.status, 403);
+
+            // Super Admin restores merchant inbox access & 2 GB quota
+            const restoreMerchantRes = await fetch(
+                `${base}/admin/users/${merchantUser._id}/inbox-settings`,
+                {
+                    method: "PATCH",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Cookie: `token=${superToken}`,
+                    },
+                    body: JSON.stringify({ inboxStorageLimitMb: 2048, canUseInbox: true }),
+                }
+            );
+            assert.equal(restoreMerchantRes.status, 200);
+            const merchantRestoredRes = await fetch(`${base}/notifications`, {
+                headers: { Cookie: `token=${userToken}` },
+            });
+            assert.equal(merchantRestoredRes.status, 200);
         } finally {
             await new Promise((resolve) => server.close(resolve));
             if (prevSecret === undefined) delete process.env.JWT_SECRET;

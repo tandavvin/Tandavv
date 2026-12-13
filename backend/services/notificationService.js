@@ -15,6 +15,80 @@ const SENT_MAIL_TYPES = [
     "domain_update",
 ];
 
+const MAX_STORAGE_LIMIT_MB = 2048; // 2 GB
+
+const computeMessageBytes = ({ title = "", message = "", metadata = {} } = {}) => {
+    try {
+        return (
+            Buffer.byteLength(String(title || ""), "utf8") +
+            Buffer.byteLength(String(message || ""), "utf8") +
+            Buffer.byteLength(JSON.stringify(metadata || {}), "utf8")
+        );
+    } catch {
+        return (
+            Buffer.byteLength(String(title || ""), "utf8") +
+            Buffer.byteLength(String(message || ""), "utf8")
+        );
+    }
+};
+
+const getUserInboxStorageSummary = async (userId) => {
+    const user = await User.findById(userId)
+        .select("inboxStorageLimitMb canUseInbox")
+        .lean();
+
+    const limitMb = Math.min(
+        MAX_STORAGE_LIMIT_MB,
+        Math.max(1, Number(user?.inboxStorageLimitMb || MAX_STORAGE_LIMIT_MB))
+    );
+    const limitBytes = limitMb * 1024 * 1024;
+
+    const [inboxRows, sentRows] = await Promise.all([
+        Notification.find({
+            userId,
+            deletedByRecipientAt: null,
+        })
+            .select("_id sizeBytes title message metadata")
+            .lean(),
+        Notification.find({
+            senderId: userId,
+            deliveryRole: { $ne: "cc" },
+            deletedBySenderAt: null,
+            type: { $in: SENT_MAIL_TYPES },
+        })
+            .select("_id sizeBytes title message metadata")
+            .lean(),
+    ]);
+
+    const seenIds = new Set();
+    let usedBytes = 0;
+
+    for (const row of [...inboxRows, ...sentRows]) {
+        const key = String(row._id);
+        if (seenIds.has(key)) continue;
+        seenIds.add(key);
+
+        const bytes =
+            Number(row.sizeBytes) > 0
+                ? Number(row.sizeBytes)
+                : computeMessageBytes(row);
+        usedBytes += bytes;
+    }
+
+    const percentUsed =
+        limitBytes > 0
+            ? Math.min(100, Math.round((usedBytes / limitBytes) * 1000) / 10)
+            : 0;
+
+    return {
+        usedBytes,
+        limitBytes,
+        limitMb,
+        percentUsed,
+        canUseInbox: user?.canUseInbox !== false,
+    };
+};
+
 /**
  * Retrieve paginated inbox/sent notifications and counts for any TANDAVV user.
  */
@@ -32,9 +106,11 @@ const getNotifications = async (
     if (cleanBox === "sent") {
         filter.senderId = userId;
         filter.deliveryRole = { $ne: "cc" };
+        filter.deletedBySenderAt = null;
         filter.type = { $in: SENT_MAIL_TYPES };
     } else {
         filter.userId = userId;
+        filter.deletedByRecipientAt = null;
     }
 
     const cleanType = String(type || "all").trim();
@@ -67,6 +143,7 @@ const getNotifications = async (
         inboxTotal,
         sentTotal,
         domainAlertsCount,
+        storage,
     ] = await Promise.all([
         Notification.find(filter)
             .populate("userId", "name email username role adminTitle")
@@ -79,20 +156,31 @@ const getNotifications = async (
 
         Notification.countDocuments(filter),
 
-        Notification.countDocuments({ userId, readAt: null }),
+        Notification.countDocuments({
+            userId,
+            readAt: null,
+            deletedByRecipientAt: null,
+        }),
 
-        Notification.countDocuments({ userId }),
+        Notification.countDocuments({
+            userId,
+            deletedByRecipientAt: null,
+        }),
 
         Notification.countDocuments({
             senderId: userId,
             deliveryRole: { $ne: "cc" },
+            deletedBySenderAt: null,
             type: { $in: SENT_MAIL_TYPES },
         }),
 
         Notification.countDocuments({
             userId,
+            deletedByRecipientAt: null,
             type: { $in: ["subdomain_requested", "domain_requested"] },
         }),
+
+        getUserInboxStorageSummary(userId),
     ]);
 
     return {
@@ -104,6 +192,7 @@ const getNotifications = async (
             totalPages: Math.max(1, Math.ceil(total / perPage)),
         },
         unreadCount,
+        storage,
         statistics: {
             unread: unreadCount,
             inboxTotal,
@@ -123,7 +212,8 @@ const listInternalRecipients = async (
 ) => {
     const maxItems = Math.min(50, Math.max(1, Number.parseInt(limit, 10) || 30));
     const filter = {
-        status: "active",
+        status: { $nin: ["inactive", "suspended"] },
+        canUseInbox: { $ne: false },
         _id: { $ne: currentUserId },
     };
 
@@ -182,7 +272,10 @@ const resolveCcRecipients = async ({
         if (!isValidId(id)) {
             throw new AppError(400, "Invalid TANDAVV CC recipient ID");
         }
-        const user = await User.findOne({ _id: id, status: "active" })
+        const user = await User.findOne({
+            _id: id,
+            status: { $nin: ["inactive", "suspended"] },
+        })
             .select("_id name email username role adminTitle")
             .lean();
         if (!user) {
@@ -199,7 +292,7 @@ const resolveCcRecipients = async ({
 
     for (const identifier of cleanIdentifiers) {
         const user = await User.findOne({
-            status: "active",
+            status: { $nin: ["inactive", "suspended"] },
             $or: [{ email: identifier }, { username: identifier }],
         })
             .select("_id name email username role adminTitle")
@@ -259,7 +352,10 @@ const sendInternalMail = async (
         if (!isValidId(recipientId)) {
             throw new AppError(400, "Invalid TANDAVV recipient ID");
         }
-        recipient = await User.findOne({ _id: recipientId, status: "active" })
+        recipient = await User.findOne({
+            _id: recipientId,
+            status: { $nin: ["inactive", "suspended"] },
+        })
             .select("_id name email username role adminTitle")
             .lean();
     } else if (recipientIdentifier) {
@@ -268,7 +364,7 @@ const sendInternalMail = async (
             throw new AppError(400, "Please specify a registered TANDAVV recipient");
         }
         recipient = await User.findOne({
-            status: "active",
+            status: { $nin: ["inactive", "suspended"] },
             $or: [{ email: cleanIdentifier }, { username: cleanIdentifier }],
         })
             .select("_id name email username role adminTitle")
@@ -312,9 +408,12 @@ const sendInternalMail = async (
         throw new AppError(400, "Invalid reply notification reference");
     }
 
-    const sender = await User.findById(senderId)
-        .select("_id name email username role adminTitle")
-        .lean();
+    const [sender, senderStorage] = await Promise.all([
+        User.findById(senderId)
+            .select("_id name email username role adminTitle")
+            .lean(),
+        getUserInboxStorageSummary(senderId),
+    ]);
 
     const ccSnapshots = ccRecipients.map((u) => ({
         _id: u._id,
@@ -340,6 +439,24 @@ const sendInternalMail = async (
         replyToNotificationId: replyToNotificationId || null,
     };
 
+    const primaryMetadata = {
+        ...sharedMetadata,
+        deliveryRole: "to",
+    };
+
+    const messageSizeBytes = computeMessageBytes({
+        title: cleanSubject,
+        message: cleanMessage,
+        metadata: primaryMetadata,
+    });
+
+    if (senderStorage.usedBytes + messageSizeBytes > senderStorage.limitBytes) {
+        throw new AppError(
+            400,
+            "Your TANDAVV mailbox storage limit has been reached. Delete old mail or ask an administrator to increase your limit."
+        );
+    }
+
     const created = await Notification.create({
         userId: recipient._id,
         storeId: resolvedStore ? resolvedStore._id : null,
@@ -347,33 +464,37 @@ const sendInternalMail = async (
         type: "internal_mail",
         deliveryRole: "to",
         ccUsers: ccUserIds,
+        sizeBytes: messageSizeBytes,
         title: cleanSubject,
         message: cleanMessage,
-        metadata: {
-            ...sharedMetadata,
-            deliveryRole: "to",
-        },
+        metadata: primaryMetadata,
     });
 
     if (ccRecipients.length > 0) {
         await Promise.all(
-            ccRecipients.map((ccUser) =>
-                Notification.create({
+            ccRecipients.map((ccUser) => {
+                const ccMetadata = {
+                    ...sharedMetadata,
+                    deliveryRole: "cc",
+                    parentMailId: created._id,
+                };
+                return Notification.create({
                     userId: ccUser._id,
                     storeId: resolvedStore ? resolvedStore._id : null,
                     senderId,
                     type: "internal_mail",
                     deliveryRole: "cc",
                     ccUsers: ccUserIds,
+                    sizeBytes: computeMessageBytes({
+                        title: cleanSubject,
+                        message: cleanMessage,
+                        metadata: ccMetadata,
+                    }),
                     title: cleanSubject,
                     message: cleanMessage,
-                    metadata: {
-                        ...sharedMetadata,
-                        deliveryRole: "cc",
-                        parentMailId: created._id,
-                    },
-                })
-            )
+                    metadata: ccMetadata,
+                });
+            })
         );
     }
 
@@ -393,6 +514,7 @@ const getUnreadCount = async (userId) => {
     return Notification.countDocuments({
         userId,
         readAt: null,
+        deletedByRecipientAt: null,
     });
 };
 
@@ -405,7 +527,7 @@ const markAsRead = async (userId, notificationId) => {
     }
 
     const notification = await Notification.findOneAndUpdate(
-        { _id: notificationId, userId },
+        { _id: notificationId, userId, deletedByRecipientAt: null },
         { $set: { readAt: new Date() } },
         { returnDocument: "after" }
     ).lean();
@@ -422,14 +544,69 @@ const markAsRead = async (userId, notificationId) => {
  */
 const markAllAsRead = async (userId) => {
     const result = await Notification.updateMany(
-        { userId, readAt: null },
+        { userId, readAt: null, deletedByRecipientAt: null },
         { $set: { readAt: new Date() } }
     );
 
     return result.modifiedCount;
 };
 
+/**
+ * Soft-delete a message for the current user's mailbox (Inbox or Sent).
+ * Physically deletes the document when both sides have deleted it (freeing DB space).
+ */
+const deleteNotification = async (userId, notificationId, { box = "" } = {}) => {
+    if (!isValidId(notificationId)) {
+        throw new AppError(400, "Invalid notification ID");
+    }
+
+    const doc = await Notification.findById(notificationId);
+    if (!doc) {
+        throw new AppError(404, "Notification not found");
+    }
+
+    const isRecipient = String(doc.userId) === String(userId);
+    const isSender = Boolean(doc.senderId && String(doc.senderId) === String(userId));
+
+    if (!isRecipient && !isSender) {
+        throw new AppError(404, "Notification not found");
+    }
+
+    const cleanBox = String(box || "").trim().toLowerCase();
+    const now = new Date();
+
+    if (cleanBox === "sent" && isSender) {
+        doc.deletedBySenderAt = now;
+    } else if (cleanBox === "inbox" && isRecipient) {
+        doc.deletedByRecipientAt = now;
+    } else {
+        if (isRecipient) doc.deletedByRecipientAt = now;
+        if (isSender) doc.deletedBySenderAt = now;
+    }
+
+    const shouldPurge =
+        Boolean(doc.deletedByRecipientAt) &&
+        (!doc.senderId || Boolean(doc.deletedBySenderAt));
+
+    if (shouldPurge) {
+        await Notification.deleteOne({ _id: doc._id });
+    } else {
+        await doc.save();
+    }
+
+    const storage = await getUserInboxStorageSummary(userId);
+
+    return {
+        notificationId: String(doc._id),
+        purged: shouldPurge,
+        storage,
+    };
+};
+
 module.exports = {
+    MAX_STORAGE_LIMIT_MB,
+    computeMessageBytes,
+    getUserInboxStorageSummary,
     getNotifications,
     listInternalRecipients,
     resolveCcRecipients,
@@ -437,4 +614,5 @@ module.exports = {
     getUnreadCount,
     markAsRead,
     markAllAsRead,
+    deleteNotification,
 };

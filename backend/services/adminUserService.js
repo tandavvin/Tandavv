@@ -3,6 +3,7 @@
 const mongoose = require("mongoose");
 const User = require("../models/User");
 const StoreConfig = require("../models/StoreConfig");
+const { getUserInboxStorageSummary } = require("./notificationService");
 const { AppError } = require("../utils/AppError");
 
 /**
@@ -98,6 +99,8 @@ const getAllUsers = async ({
                     role: 1,
                     status: { $ifNull: ["$status", "active"] },
                     joinedAt: "$createdAt",
+                    canUseInbox: { $ifNull: ["$canUseInbox", true] },
+                    inboxStorageLimitMb: { $ifNull: ["$inboxStorageLimitMb", 2048] },
                     stores: { $size: "$userStores" },
                 },
             },
@@ -260,17 +263,20 @@ const getUserDetails = async (userId) => {
     }
 
     const user = await User.findById(userId).select(
-        "_id name username email googleId role status createdAt updatedAt"
+        "_id name username email googleId role status canUseInbox inboxStorageLimitMb createdAt updatedAt"
     );
 
     if (!user) {
         throw new AppError(404, "User not found");
     }
 
-    const stores = await StoreConfig.find({ userId: user._id })
-        .select("_id storeName storeEmail templateId published updatedAt")
-        .sort({ updatedAt: -1 })
-        .lean();
+    const [stores, storage] = await Promise.all([
+        StoreConfig.find({ userId: user._id })
+            .select("_id storeName storeEmail templateId published updatedAt")
+            .sort({ updatedAt: -1 })
+            .lean(),
+        getUserInboxStorageSummary(user._id),
+    ]);
 
     return {
         user: {
@@ -282,6 +288,9 @@ const getUserDetails = async (userId) => {
             authProvider: user.googleId ? "google" : "email",
             role: user.role || "user",
             status: user.status || "active",
+            canUseInbox: user.canUseInbox !== false,
+            inboxStorageLimitMb: Number(user.inboxStorageLimitMb || 2048),
+            inboxStorage: storage,
             createdAt: user.createdAt,
             updatedAt: user.updatedAt,
         },
@@ -296,7 +305,7 @@ const getUserDetails = async (userId) => {
 const updateUser = async (
     userId,
     actingUserId,
-    { name, username, email, status } = {}
+    { name, username, email, status, canUseInbox, inboxStorageLimitMb } = {}
 ) => {
     const user = await getManageableUser(userId, actingUserId);
 
@@ -356,6 +365,21 @@ const updateUser = async (
     user.email = normalizedEmail;
     user.status = status;
 
+    if (canUseInbox !== undefined) {
+        user.canUseInbox = Boolean(canUseInbox);
+    }
+
+    if (inboxStorageLimitMb !== undefined) {
+        const parsedLimitMb = Number(inboxStorageLimitMb);
+        if (!Number.isFinite(parsedLimitMb) || parsedLimitMb < 1 || parsedLimitMb > 2048) {
+            throw new AppError(
+                400,
+                "Mailbox memory limit must be between 1 MB and 2048 MB (2 GB)"
+            );
+        }
+        user.inboxStorageLimitMb = Math.round(parsedLimitMb);
+    }
+
     try {
         await user.save();
     } catch (error) {
@@ -373,7 +397,64 @@ const updateUser = async (
         email: user.email,
         role: user.role || "user",
         status: user.status,
+        canUseInbox: user.canUseInbox !== false,
+        inboxStorageLimitMb: Number(user.inboxStorageLimitMb || 2048),
         updatedAt: user.updatedAt,
+    };
+};
+
+/**
+ * Update a user's TANDAVV Inbox storage quota (1..2048 MB) and/or inbox access permission.
+ * Allowed for Super Admin (any user) and permitted Sub-Admins (non-superadmin users).
+ */
+const updateUserInboxSettings = async (
+    targetUserId,
+    actingUser,
+    { inboxStorageLimitMb, canUseInbox } = {}
+) => {
+    if (!mongoose.Types.ObjectId.isValid(targetUserId)) {
+        throw new AppError(400, "Invalid user ID");
+    }
+
+    const user = await User.findById(targetUserId);
+    if (!user) {
+        throw new AppError(404, "User not found");
+    }
+
+    if (user.role === "superadmin" && actingUser?.role !== "superadmin") {
+        throw new AppError(403, "Super Admin inbox settings can only be changed by Super Admin");
+    }
+
+    if (inboxStorageLimitMb !== undefined) {
+        const parsedMb = Number(inboxStorageLimitMb);
+        if (!Number.isFinite(parsedMb) || parsedMb < 1 || parsedMb > 2048) {
+            throw new AppError(
+                400,
+                "Mailbox memory limit must be between 1 MB and 2048 MB (2 GB)"
+            );
+        }
+        user.inboxStorageLimitMb = Math.round(parsedMb);
+    }
+
+    if (canUseInbox !== undefined) {
+        if (user.role === "superadmin" && !canUseInbox) {
+            throw new AppError(400, "Super Admin TANDAVV Inbox access cannot be disabled");
+        }
+        user.canUseInbox = Boolean(canUseInbox);
+    }
+
+    await user.save();
+
+    const storage = await getUserInboxStorageSummary(user._id);
+
+    return {
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role || "user",
+        canUseInbox: user.canUseInbox !== false,
+        inboxStorageLimitMb: Number(user.inboxStorageLimitMb || 2048),
+        inboxStorage: storage,
     };
 };
 
@@ -381,6 +462,7 @@ module.exports = {
     getAllUsers,
     getUserDetails,
     updateUser,
+    updateUserInboxSettings,
     suspendUser,
     reactivateUser,
     deleteUser,

@@ -22,6 +22,7 @@ import {
     ShieldCheck,
     Globe,
     Clock,
+    HardDrive,
 } from "lucide-react";
 
 import { apiFetch, getStoredUser } from "../../utils/api";
@@ -48,6 +49,22 @@ const Users = () => {
 
     const canDeleteUsers =
         isSuperAdmin || permissions.includes("Delete Users");
+
+    const canManageInbox =
+        isSuperAdmin ||
+        permissions.includes("Edit Users") ||
+        permissions.includes("Manage Inbox Settings") ||
+        permissions.includes("Manage Notifications");
+
+    const formatStorageSize = (bytes = 0) => {
+        const n = Number(bytes || 0);
+        if (!Number.isFinite(n) || n <= 0) return "0 B";
+        if (n < 1024) return `${Math.round(n)} B`;
+        if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+        if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+        const gb = n / (1024 * 1024 * 1024);
+        return `${Number.isInteger(gb) ? gb : gb.toFixed(2)} GB`;
+    };
 
 
     // ==========================================
@@ -133,6 +150,12 @@ const Users = () => {
     });
 
     const [editSaving, setEditSaving] = useState(false);
+
+    const [inboxForm, setInboxForm] = useState({
+        inboxStorageLimitMb: 2048,
+        canUseInbox: true,
+    });
+    const [inboxSaving, setInboxSaving] = useState(false);
 
 
     // ==========================================
@@ -334,6 +357,11 @@ const Users = () => {
 
             setSelectedUser(fetchedUser);
 
+            setInboxForm({
+                inboxStorageLimitMb: Number(fetchedUser.inboxStorageLimitMb || 2048),
+                canUseInbox: fetchedUser.canUseInbox !== false,
+            });
+
             if (startEditing) {
 
                 setEditForm({
@@ -476,6 +504,74 @@ const Users = () => {
 
         }
 
+    };
+
+    const handleSaveInboxSettings = async (e) => {
+        e.preventDefault();
+        if (!canManageInbox || !drawerUser?._id || inboxSaving) return;
+
+        const limitMb = Number(inboxForm.inboxStorageLimitMb);
+        if (!Number.isFinite(limitMb) || limitMb < 1 || limitMb > 2048) {
+            setActionMessage({
+                type: "error",
+                text: "Mailbox memory limit must be between 1 MB and 2048 MB (2 GB).",
+            });
+            return;
+        }
+
+        try {
+            setInboxSaving(true);
+            setActionMessage({ type: "", text: "" });
+
+            const response = await apiFetch(
+                `/admin/users/${drawerUser._id}/inbox-settings`,
+                {
+                    method: "PATCH",
+                    body: {
+                        inboxStorageLimitMb: Math.round(limitMb),
+                        canUseInbox: Boolean(inboxForm.canUseInbox),
+                    },
+                }
+            );
+
+            const updated = response?.data || {};
+            setSelectedUser((prev) =>
+                prev
+                    ? {
+                          ...prev,
+                          inboxStorageLimitMb: updated.inboxStorageLimitMb,
+                          canUseInbox: updated.canUseInbox,
+                          inboxStorage: updated.inboxStorage || prev.inboxStorage,
+                      }
+                    : prev
+            );
+            setUserDetails((prev) =>
+                prev
+                    ? {
+                          ...prev,
+                          user: {
+                              ...prev.user,
+                              inboxStorageLimitMb: updated.inboxStorageLimitMb,
+                              canUseInbox: updated.canUseInbox,
+                              inboxStorage:
+                                  updated.inboxStorage || prev.user?.inboxStorage,
+                          },
+                      }
+                    : prev
+            );
+            setActionMessage({
+                type: "success",
+                text: "TANDAVV Inbox memory limit and access updated.",
+            });
+            setRefreshKey((prev) => prev + 1);
+        } catch (err) {
+            setActionMessage({
+                type: "error",
+                text: err.message || "Failed to update TANDAVV Inbox settings.",
+            });
+        } finally {
+            setInboxSaving(false);
+        }
     };
 
 
@@ -1520,6 +1616,203 @@ const Users = () => {
 
                                                     </section>
 
+                                                    {/* TANDAVV Inbox Memory Space & Access */}
+                                                    <section>
+                                                        <div className="mb-4 flex items-center gap-2">
+                                                            <HardDrive
+                                                                size={18}
+                                                                className="text-orange-600"
+                                                            />
+                                                            <h3 className="font-semibold text-gray-900">
+                                                                TANDAVV Inbox & Memory Space
+                                                            </h3>
+                                                        </div>
+
+                                                        <form
+                                                            onSubmit={handleSaveInboxSettings}
+                                                            className="space-y-4 rounded-xl border border-gray-200 bg-gray-50/50 p-4"
+                                                        >
+                                                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-600">
+                                                                <span>
+                                                                    Used:{" "}
+                                                                    <strong className="text-gray-900">
+                                                                        {formatStorageSize(
+                                                                            drawerUser.inboxStorage
+                                                                                ?.usedBytes || 0
+                                                                        )}
+                                                                    </strong>{" "}
+                                                                    of{" "}
+                                                                    <strong className="text-gray-900">
+                                                                        {drawerUser.inboxStorageLimitMb ===
+                                                                        2048
+                                                                            ? "2 GB (2048 MB)"
+                                                                            : `${
+                                                                                  drawerUser.inboxStorageLimitMb ||
+                                                                                  2048
+                                                                              } MB`}
+                                                                    </strong>
+                                                                </span>
+                                                                <span className="font-semibold text-orange-600">
+                                                                    {drawerUser.inboxStorage
+                                                                        ?.percentUsed || 0}
+                                                                    % used
+                                                                </span>
+                                                            </div>
+
+                                                            <div className="h-2 w-full overflow-hidden rounded-full bg-gray-200">
+                                                                <div
+                                                                    style={{
+                                                                        width: `${Math.min(
+                                                                            100,
+                                                                            Math.max(
+                                                                                (drawerUser.inboxStorage
+                                                                                    ?.usedBytes || 0) > 0
+                                                                                    ? 2
+                                                                                    : 0,
+                                                                                Number(
+                                                                                    drawerUser
+                                                                                        .inboxStorage
+                                                                                        ?.percentUsed ||
+                                                                                        0
+                                                                                )
+                                                                            )
+                                                                        )}%`,
+                                                                    }}
+                                                                    className="h-full rounded-full bg-orange-600"
+                                                                />
+                                                            </div>
+
+                                                            {canManageInbox &&
+                                                            (drawerUser.role !== "superadmin" ||
+                                                                isSuperAdmin) ? (
+                                                                <>
+                                                                    <div>
+                                                                        <label className="mb-1.5 block text-xs font-semibold text-gray-700">
+                                                                            Memory Space Limit (MB, up
+                                                                            to 2048 MB / 2 GB)
+                                                                        </label>
+                                                                        <div className="mb-2 flex flex-wrap gap-1.5">
+                                                                            {[
+                                                                                {
+                                                                                    label: "256 MB",
+                                                                                    mb: 256,
+                                                                                },
+                                                                                {
+                                                                                    label: "512 MB",
+                                                                                    mb: 512,
+                                                                                },
+                                                                                {
+                                                                                    label: "1 GB",
+                                                                                    mb: 1024,
+                                                                                },
+                                                                                {
+                                                                                    label: "2 GB",
+                                                                                    mb: 2048,
+                                                                                },
+                                                                            ].map((preset) => (
+                                                                                <button
+                                                                                    key={preset.mb}
+                                                                                    type="button"
+                                                                                    onClick={() =>
+                                                                                        setInboxForm(
+                                                                                            (p) => ({
+                                                                                                ...p,
+                                                                                                inboxStorageLimitMb:
+                                                                                                    preset.mb,
+                                                                                            })
+                                                                                        )
+                                                                                    }
+                                                                                    className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                                                                                        Number(
+                                                                                            inboxForm.inboxStorageLimitMb
+                                                                                        ) === preset.mb
+                                                                                            ? "border-orange-600 bg-orange-50 text-orange-700"
+                                                                                            : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"
+                                                                                    }`}
+                                                                                >
+                                                                                    {preset.label}
+                                                                                </button>
+                                                                            ))}
+                                                                        </div>
+                                                                        <input
+                                                                            type="number"
+                                                                            min={1}
+                                                                            max={2048}
+                                                                            value={
+                                                                                inboxForm.inboxStorageLimitMb
+                                                                            }
+                                                                            onChange={(e) =>
+                                                                                setInboxForm((p) => ({
+                                                                                    ...p,
+                                                                                    inboxStorageLimitMb:
+                                                                                        e.target
+                                                                                            .value,
+                                                                                }))
+                                                                            }
+                                                                            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-orange-500"
+                                                                        />
+                                                                    </div>
+
+                                                                    {drawerUser.role !==
+                                                                        "superadmin" && (
+                                                                        <div className="flex items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white px-3 py-2.5">
+                                                                            <div>
+                                                                                <p className="text-xs font-semibold text-gray-800">
+                                                                                    TANDAVV Inbox
+                                                                                    Permission
+                                                                                </p>
+                                                                                <p className="text-[11px] text-gray-500">
+                                                                                    Allow this user to
+                                                                                    open, send, and
+                                                                                    delete inbox mail.
+                                                                                </p>
+                                                                            </div>
+                                                                            <input
+                                                                                type="checkbox"
+                                                                                checked={Boolean(
+                                                                                    inboxForm.canUseInbox
+                                                                                )}
+                                                                                onChange={(e) =>
+                                                                                    setInboxForm(
+                                                                                        (p) => ({
+                                                                                            ...p,
+                                                                                            canUseInbox:
+                                                                                                e
+                                                                                                    .target
+                                                                                                    .checked,
+                                                                                        })
+                                                                                    )
+                                                                                }
+                                                                                className="h-4 w-4 accent-orange-600"
+                                                                            />
+                                                                        </div>
+                                                                    )}
+
+                                                                    <div className="flex justify-end">
+                                                                        <button
+                                                                            type="submit"
+                                                                            disabled={inboxSaving}
+                                                                            className="rounded-lg bg-orange-600 px-4 py-2 text-xs font-semibold text-white hover:bg-orange-700 disabled:opacity-50"
+                                                                        >
+                                                                            {inboxSaving
+                                                                                ? "Saving..."
+                                                                                : "Save Inbox Settings"}
+                                                                        </button>
+                                                                    </div>
+                                                                </>
+                                                            ) : (
+                                                                <p className="text-xs text-gray-500">
+                                                                    Inbox Access:{" "}
+                                                                    <strong className="text-gray-800">
+                                                                        {drawerUser.canUseInbox !==
+                                                                        false
+                                                                            ? "Allowed"
+                                                                            : "Disabled"}
+                                                                    </strong>
+                                                                </p>
+                                                            )}
+                                                        </form>
+                                                    </section>
 
                                                     {/* Account Activity */}
                                                     <section>

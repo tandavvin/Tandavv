@@ -28,6 +28,8 @@ const initialFormData = {
     confirmPassword: "",
     status: "active",
     permissions: [],
+    canUseInbox: true,
+    inboxStorageLimitMb: 2048,
 };
 
 const SubAdminForm = () => {
@@ -72,6 +74,8 @@ const SubAdminForm = () => {
                     confirmPassword: "",
                     status: admin.status === "active" ? "active" : "inactive",
                     permissions: admin.permissions || [],
+                    canUseInbox: admin.canUseInbox !== false,
+                    inboxStorageLimitMb: Number(admin.inboxStorageLimitMb || 2048),
                 });
             } catch (error) {
                 console.error("Fetch Sub Admin Error:", error);
@@ -239,6 +243,12 @@ const SubAdminForm = () => {
             newErrors.permissions = "Select at least one permission.";
         }
 
+        const parsedQuota = Number(formData.inboxStorageLimitMb);
+        if (!Number.isFinite(parsedQuota) || parsedQuota < 1 || parsedQuota > 2048) {
+            newErrors.inboxStorageLimitMb =
+                "Memory space must be between 1 MB and 2048 MB (2 GB).";
+        }
+
         setErrors(newErrors);
 
         return Object.keys(newErrors).length === 0;
@@ -267,6 +277,8 @@ const SubAdminForm = () => {
 
                 status: formData.status,
                 permissions: formData.permissions,
+                canUseInbox: Boolean(formData.canUseInbox),
+                inboxStorageLimitMb: Math.round(Number(formData.inboxStorageLimitMb || 2048)),
             };
 
             // Send password only when a new password is provided.
@@ -577,6 +589,83 @@ const SubAdminForm = () => {
                     <p className="text-xs text-gray-400 mt-4">
                         Passwords are securely hashed by the backend before being stored.
                     </p>
+                </section>
+
+                {/* TANDAVV Inbox Settings */}
+                <section className="bg-white border border-gray-200 rounded-2xl p-5 sm:p-7">
+                    <div className="mb-5">
+                        <h2 className="font-semibold text-gray-900">
+                            TANDAVV Inbox & Memory Space
+                        </h2>
+                        <p className="text-xs text-gray-500 mt-1">
+                            Configure mailbox quota (up to 2 GB / 2048 MB) and inbox access for this Sub Admin.
+                        </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
+                        <div>
+                            <label className="block text-sm font-medium text-gray-700 mb-2">
+                                Mailbox Memory Space (MB, max 2048 MB = 2 GB)
+                            </label>
+                            <div className="flex flex-wrap gap-1.5 mb-2">
+                                {[256, 512, 1024, 2048].map((mb) => (
+                                    <button
+                                        key={mb}
+                                        type="button"
+                                        onClick={() =>
+                                            setFormData((prev) => ({
+                                                ...prev,
+                                                inboxStorageLimitMb: mb,
+                                            }))
+                                        }
+                                        className={`px-3 py-1 rounded-lg text-xs font-semibold border transition ${
+                                            Number(formData.inboxStorageLimitMb) === mb
+                                                ? "border-orange-500 bg-orange-50 text-orange-700"
+                                                : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"
+                                        }`}
+                                    >
+                                        {mb === 2048 ? "2 GB" : mb === 1024 ? "1 GB" : `${mb} MB`}
+                                    </button>
+                                ))}
+                            </div>
+                            <input
+                                name="inboxStorageLimitMb"
+                                type="number"
+                                min={1}
+                                max={2048}
+                                value={formData.inboxStorageLimitMb}
+                                onChange={handleChange}
+                                className="w-full px-4 py-3 border border-gray-200 rounded-xl outline-none focus:border-orange-500"
+                            />
+                            {errors.inboxStorageLimitMb && (
+                                <p className="text-xs text-red-500 mt-2">
+                                    {errors.inboxStorageLimitMb}
+                                </p>
+                            )}
+                        </div>
+
+                        <label className="flex items-center justify-between gap-4 rounded-xl border border-gray-200 p-4 cursor-pointer">
+                            <div>
+                                <p className="text-sm font-semibold text-gray-900">
+                                    Allow TANDAVV Inbox Account
+                                </p>
+                                <p className="text-xs text-gray-500 mt-1">
+                                    Also grant &quot;Use Tandavv Inbox&quot; permission below so this Sub Admin can access inbox.tandavv.in.
+                                </p>
+                            </div>
+                            <input
+                                type="checkbox"
+                                checked={Boolean(formData.canUseInbox)}
+                                onChange={(e) =>
+                                    setFormData((prev) => ({
+                                        ...prev,
+                                        canUseInbox: e.target.checked,
+                                    }))
+                                }
+                                className="h-4 w-4 accent-orange-600"
+                            />
+                        </label>
+                    </div>
                 </section>
 
                 {/* Permissions */}

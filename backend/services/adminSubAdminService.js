@@ -36,6 +36,8 @@ const allowedPermissions = [
     "Manage Coupons",
     "View Notifications",
     "Manage Notifications",
+    "Use Tandavv Inbox",
+    "Manage Inbox Settings",
     "View Support",
     "Manage Support",
 ];
@@ -97,6 +99,8 @@ const publicSubAdmin = (user) => ({
     adminTitle: user.adminTitle,
     status: user.status,
     permissions: user.permissions || [],
+    canUseInbox: user.canUseInbox !== false,
+    inboxStorageLimitMb: Number(user.inboxStorageLimitMb || 2048),
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
 });
@@ -112,6 +116,8 @@ const createSubAdmin = async ({
     adminTitle,
     status = "active",
     permissions = [],
+    canUseInbox = true,
+    inboxStorageLimitMb = 2048,
 } = {}) => {
     if (!name?.trim() || !username?.trim() || !email?.trim() || !password) {
         throw new AppError(400, "Name, username, email and password are required.");
@@ -158,6 +164,11 @@ const createSubAdmin = async ({
 
     const hashedPassword = await bcrypt.hash(String(password), 10);
 
+    const parsedLimitMb = Number(inboxStorageLimitMb);
+    if (!Number.isFinite(parsedLimitMb) || parsedLimitMb < 1 || parsedLimitMb > 2048) {
+        throw new AppError(400, "Mailbox memory limit must be between 1 MB and 2048 MB (2 GB).");
+    }
+
     try {
         const subAdmin = await User.create({
             name: name.trim(),
@@ -168,6 +179,8 @@ const createSubAdmin = async ({
             adminTitle: adminTitle?.trim() || "",
             status,
             permissions,
+            canUseInbox: Boolean(canUseInbox),
+            inboxStorageLimitMb: Math.round(parsedLimitMb),
         });
 
         return publicSubAdmin(subAdmin);
@@ -215,7 +228,17 @@ const getSubAdminDetails = async (subAdminId) => {
  */
 const updateSubAdmin = async (
     subAdminId,
-    { name, username, email, password, adminTitle, status, permissions } = {}
+    {
+        name,
+        username,
+        email,
+        password,
+        adminTitle,
+        status,
+        permissions,
+        canUseInbox,
+        inboxStorageLimitMb,
+    } = {}
 ) => {
     if (!mongoose.Types.ObjectId.isValid(subAdminId)) {
         throw new AppError(400, "Invalid Sub Admin ID.");
@@ -276,6 +299,21 @@ const updateSubAdmin = async (
         }
 
         subAdmin.permissions = permissions;
+    }
+
+    if (canUseInbox !== undefined) {
+        subAdmin.canUseInbox = Boolean(canUseInbox);
+    }
+
+    if (inboxStorageLimitMb !== undefined) {
+        const parsedLimitMb = Number(inboxStorageLimitMb);
+        if (!Number.isFinite(parsedLimitMb) || parsedLimitMb < 1 || parsedLimitMb > 2048) {
+            throw new AppError(
+                400,
+                "Mailbox memory limit must be between 1 MB and 2048 MB (2 GB)."
+            );
+        }
+        subAdmin.inboxStorageLimitMb = Math.round(parsedLimitMb);
     }
 
     if (password !== undefined && password !== "") {

@@ -132,6 +132,30 @@ const markAllAsRead = async (req, res) => {
     }
 };
 
+// DELETE /api/notifications/:notificationId
+const deleteNotification = async (req, res) => {
+    try {
+        const result = await notificationService.deleteNotification(
+            req.user.id,
+            req.params.notificationId,
+            { box: req.query?.box }
+        );
+
+        return res.status(200).json({
+            success: true,
+            message: "Message deleted successfully",
+            ...result,
+        });
+    } catch (error) {
+        return handleServiceError(
+            res,
+            error,
+            "Delete notification error:",
+            "Failed to delete notification"
+        );
+    }
+};
+
 module.exports = {
     getNotifications,
     listInternalRecipients,
@@ -139,4 +163,5 @@ module.exports = {
     getUnreadCount,
     markAsRead,
     markAllAsRead,
+    deleteNotification,
 };

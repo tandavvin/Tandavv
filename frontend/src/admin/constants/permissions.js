@@ -75,6 +75,8 @@ export const permissionGroups = [
             "Manage Coupons",
             "View Notifications",
             "Manage Notifications",
+            "Use Tandavv Inbox",
+            "Manage Inbox Settings",
             "View Support",
             "Manage Support",
         ],

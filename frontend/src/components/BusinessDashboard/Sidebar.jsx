@@ -25,7 +25,7 @@ import {
   Inbox,
 } from "lucide-react";
 
-import { apiFetch } from "../../utils/api";
+import { apiFetch, getStoredUser } from "../../utils/api";
 import { buildPortalUrl, isSubdomainPortalsEnabled } from "../../utils/portalHost";
 
 const groups = [
@@ -343,6 +343,12 @@ export default function Sidebar({
 
                   // Normal sidebar links
                   const Icon = item.Icon;
+                  if (
+                    item.to === "/dashboard/notifications" &&
+                    getStoredUser()?.canUseInbox === false
+                  ) {
+                    return null;
+                  }
                   const openExternalInbox =
                     item.to === "/dashboard/notifications" &&
                     isSubdomainPortalsEnabled();

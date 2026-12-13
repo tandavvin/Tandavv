@@ -60,6 +60,19 @@ const userSchema = new mongoose.Schema(
             default: "",
         },
 
+        // TANDAVV Inbox access permission and storage quota (up to 2 GB = 2048 MB)
+        canUseInbox: {
+            type: Boolean,
+            default: true,
+        },
+
+        inboxStorageLimitMb: {
+            type: Number,
+            default: 2048,
+            min: 1,
+            max: 2048,
+        },
+
         // Editable billing profile & GST details (used for future invoice snapshots only)
         billingDetails: {
             legalName: {

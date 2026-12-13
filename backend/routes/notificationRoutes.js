@@ -9,12 +9,13 @@ const {
     getUnreadCount,
     markAsRead,
     markAllAsRead,
+    deleteNotification,
 } = require("../controllers/notificationController");
 
-const { verifyToken } = require("../middleware/authMiddleware");
+const { verifyToken, requireInboxAccess } = require("../middleware/authMiddleware");
 
-// All notification & internal mail APIs require TANDAVV authentication
-router.use(verifyToken);
+// All notification & internal mail APIs require authentication and TANDAVV Inbox permission
+router.use(verifyToken, requireInboxAccess);
 
 router.get("/unread-count", getUnreadCount);
 router.get("/recipients", listInternalRecipients);
@@ -23,5 +24,6 @@ router.get("/", getNotifications);
 
 router.patch("/read-all", markAllAsRead);
 router.patch("/:notificationId/read", markAsRead);
+router.delete("/:notificationId", deleteNotification);
 
 module.exports = router;

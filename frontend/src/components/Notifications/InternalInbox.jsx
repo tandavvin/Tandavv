@@ -9,6 +9,7 @@ import {
     CheckCheck,
     CheckCircle2,
     Globe,
+    HardDrive,
     Inbox,
     Loader2,
     Mail,
@@ -208,6 +209,16 @@ const getInitials = (person, fallback = "TD") => {
     );
 };
 
+const formatBytes = (bytes = 0) => {
+    const n = Number(bytes || 0);
+    if (!Number.isFinite(n) || n <= 0) return "0 B";
+    if (n < 1024) return `${Math.round(n)} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+    const gb = n / (1024 * 1024 * 1024);
+    return `${Number.isInteger(gb) ? gb : gb.toFixed(2)} GB`;
+};
+
 export default function InternalInbox({
     mode = "business",
     currentUser: propUser = null,
@@ -268,7 +279,17 @@ export default function InternalInbox({
     const [error, setError] = useState("");
     const [actionMessage, setActionMessage] = useState("");
     const [processingId, setProcessingId] = useState("");
+    const [deletingId, setDeletingId] = useState("");
     const [markingAll, setMarkingAll] = useState(false);
+    const [storage, setStorage] = useState(() => {
+        const limitMb = Number(currentUser?.inboxStorageLimitMb || 2048);
+        return {
+            usedBytes: 0,
+            limitMb,
+            limitBytes: limitMb * 1024 * 1024,
+            percentUsed: 0,
+        };
+    });
 
     // Inline Quick Reply inside Reading Pane
     const [inlineReplyOpen, setInlineReplyOpen] = useState(false);
@@ -283,7 +304,6 @@ export default function InternalInbox({
     const [composeMaximized, setComposeMaximized] = useState(false);
     const [recipientFocused, setRecipientFocused] = useState(false);
     const [recipientSearch, setRecipientSearch] = useState("");
-    const [recipientRoleFilter, setRecipientRoleFilter] = useState("all");
     const [recipients, setRecipients] = useState([]);
     const [loadingRecipients, setLoadingRecipients] = useState(false);
     const [selectedRecipient, setSelectedRecipient] = useState(null);
@@ -358,6 +378,7 @@ export default function InternalInbox({
                 });
                 if (res?.statistics) setStatistics(res.statistics);
                 if (res?.pagination) setPagination(res.pagination);
+                if (res?.storage) setStorage(res.storage);
             })
             .catch((err) => {
                 if (err.name === "AbortError") return;
@@ -377,13 +398,16 @@ export default function InternalInbox({
     useEffect(() => {
         if (!showCompose) return undefined;
 
-        const activeSearch = ccFocused ? ccSearch : recipientSearch;
+        const activeSearch = (ccFocused ? ccSearch : recipientSearch).trim();
+        if (!activeSearch) {
+            return undefined;
+        }
+
         const controller = new AbortController();
         const timer = setTimeout(() => {
             setLoadingRecipients(true);
             const params = new URLSearchParams({
                 search: activeSearch,
-                role: recipientRoleFilter,
                 limit: "30",
             });
             apiFetch(`/notifications/recipients?${params.toString()}`, {
@@ -408,7 +432,7 @@ export default function InternalInbox({
             clearTimeout(timer);
             controller.abort();
         };
-    }, [showCompose, ccFocused, ccSearch, recipientSearch, recipientRoleFilter]);
+    }, [showCompose, ccFocused, ccSearch, recipientSearch]);
 
     useEffect(() => {
         try {
@@ -530,6 +554,54 @@ export default function InternalInbox({
             triggerReload();
         } finally {
             setProcessingId("");
+        }
+    };
+
+    const handleDeleteNotification = async (item, e) => {
+        if (e) e.stopPropagation();
+        if (!item?._id || deletingId) return;
+
+        const targetId = item._id;
+        try {
+            setDeletingId(targetId);
+            setError("");
+            const res = await apiFetch(
+                `/notifications/${targetId}?box=${encodeURIComponent(box)}`,
+                { method: "DELETE" }
+            );
+
+            setNotifications((prev) => {
+                const next = prev.filter((row) => row._id !== targetId);
+                if (selectedId === targetId) {
+                    setSelectedId(next[0]?._id || "");
+                    if (next.length === 0) setMobileShowReading(false);
+                }
+                return next;
+            });
+
+            if (box === "inbox") {
+                setStatistics((prev) => ({
+                    ...prev,
+                    inboxTotal: Math.max(0, Number(prev.inboxTotal || 0) - 1),
+                    unread: !item.readAt
+                        ? Math.max(0, Number(prev.unread || 0) - 1)
+                        : prev.unread,
+                }));
+            } else {
+                setStatistics((prev) => ({
+                    ...prev,
+                    sentTotal: Math.max(0, Number(prev.sentTotal || 0) - 1),
+                }));
+            }
+
+            if (res?.storage) {
+                setStorage(res.storage);
+            }
+            setActionMessage("Message deleted from your TANDAVV Inbox.");
+        } catch (err) {
+            setError(err.message || "Failed to delete message.");
+        } finally {
+            setDeletingId("");
         }
     };
 
@@ -737,7 +809,6 @@ export default function InternalInbox({
         setRecipientSearch("");
         setCcInput("");
         setCcSearch("");
-        setRecipientRoleFilter("all");
 
         if (replyItem?.senderId) {
             const target = replyItem.senderId;
@@ -1128,15 +1199,50 @@ export default function InternalInbox({
                         })}
                     </nav>
 
-                    <div className="mt-auto hidden rounded-lg border border-gray-200 bg-white p-3 lg:block">
-                        <div className="flex items-center gap-2 text-xs font-semibold text-gray-800">
-                            <ShieldCheck size={14} className="text-[#EA580C]" />
-                            Private workspace
+                    <div className="mt-auto hidden space-y-2.5 lg:block">
+                        {/* MAILBOX MEMORY SPACE */}
+                        <div className="rounded-lg border border-gray-200 bg-white p-3">
+                            <div className="flex items-center justify-between gap-2 text-xs font-semibold text-gray-800">
+                                <span className="flex items-center gap-1.5">
+                                    <HardDrive size={14} className="text-[#EA580C]" />
+                                    Memory space
+                                </span>
+                                <span className="text-[11px] font-bold text-gray-600">
+                                    {storage.percentUsed || 0}%
+                                </span>
+                            </div>
+
+                            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-gray-100">
+                                <div
+                                    style={{
+                                        width: `${Math.min(100, Math.max(storage.usedBytes > 0 ? 2 : 0, Number(storage.percentUsed || 0)))}%`,
+                                    }}
+                                    className={`h-full rounded-full transition-all ${
+                                        Number(storage.percentUsed || 0) >= 95
+                                            ? "bg-red-600"
+                                            : Number(storage.percentUsed || 0) >= 80
+                                                ? "bg-amber-500"
+                                                : "bg-[#EA580C]"
+                                    }`}
+                                />
+                            </div>
+
+                            <p className="mt-1.5 text-[11px] text-gray-500">
+                                {formatBytes(storage.usedBytes)} of{" "}
+                                {formatBytes(storage.limitBytes)} used
+                            </p>
                         </div>
-                        <p className="mt-1.5 text-[11px] leading-relaxed text-gray-500">
-                            Internal mail between Super Admin, Sub-Admins and
-                            Merchants. External recipients are not supported.
-                        </p>
+
+                        <div className="rounded-lg border border-gray-200 bg-white p-3">
+                            <div className="flex items-center gap-2 text-xs font-semibold text-gray-800">
+                                <ShieldCheck size={14} className="text-[#EA580C]" />
+                                Private workspace
+                            </div>
+                            <p className="mt-1.5 text-[11px] leading-relaxed text-gray-500">
+                                Internal mail between Super Admin, Sub-Admins and
+                                Merchants. External recipients are not supported.
+                            </p>
+                        </div>
                     </div>
 
                     {/* sidebar resize handle */}
@@ -1167,6 +1273,11 @@ export default function InternalInbox({
                                     <p className="text-[11px] text-gray-500">
                                         {pagination.total} message
                                         {pagination.total === 1 ? "" : "s"}
+                                        <span className="lg:hidden">
+                                            {" "}
+                                            · {formatBytes(storage.usedBytes)} /{" "}
+                                            {formatBytes(storage.limitBytes)}
+                                        </span>
                                     </p>
                                 </div>
 
@@ -1435,6 +1546,25 @@ export default function InternalInbox({
                                                                     <Check size={13} />
                                                                 </button>
                                                             )}
+                                                            <button
+                                                                type="button"
+                                                                onClick={(e) =>
+                                                                    handleDeleteNotification(item, e)
+                                                                }
+                                                                disabled={deletingId === item._id}
+                                                                className="shrink-0 rounded p-1 text-gray-400 opacity-0 transition hover:bg-red-50 hover:text-red-600 group-hover:opacity-100 disabled:opacity-50"
+                                                                title="Delete message"
+                                                                aria-label="Delete message"
+                                                            >
+                                                                {deletingId === item._id ? (
+                                                                    <Loader2
+                                                                        size={13}
+                                                                        className="animate-spin"
+                                                                    />
+                                                                ) : (
+                                                                    <Trash2 size={13} />
+                                                                )}
+                                                            </button>
                                                         </div>
 
                                                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
@@ -1582,6 +1712,22 @@ export default function InternalInbox({
                                                 Mark as read
                                             </button>
                                         )}
+
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                handleDeleteNotification(selectedItem)
+                                            }
+                                            disabled={deletingId === selectedItem._id}
+                                            className="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-semibold text-red-600 transition hover:bg-red-50 disabled:opacity-50"
+                                        >
+                                            {deletingId === selectedItem._id ? (
+                                                <Loader2 size={14} className="animate-spin" />
+                                            ) : (
+                                                <Trash2 size={14} />
+                                            )}
+                                            Delete
+                                        </button>
                                     </div>
 
                                     <span
@@ -2009,32 +2155,10 @@ export default function InternalInbox({
                                 </div>
 
                                 {/* SUGGESTIONS */}
-                                {recipientFocused && !selectedRecipient && (
+                                {recipientFocused &&
+                                    !selectedRecipient &&
+                                    recipientSearch.trim().length > 0 && (
                                     <div className="absolute inset-x-3 top-full z-20 mt-0.5 overflow-hidden rounded-lg border border-orange-200 bg-white shadow-xl">
-                                        <div className="flex flex-wrap gap-1 border-b border-orange-100 bg-orange-50/50 px-2 py-1.5">
-                                            {[
-                                                { key: "all", label: "All" },
-                                                { key: "superadmin", label: "Super Admin" },
-                                                { key: "subadmin", label: "Sub Admins" },
-                                                { key: "user", label: "Merchants" },
-                                            ].map((tab) => (
-                                                <button
-                                                    key={tab.key}
-                                                    type="button"
-                                                    onMouseDown={(e) => {
-                                                        e.preventDefault();
-                                                        setRecipientRoleFilter(tab.key);
-                                                    }}
-                                                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${recipientRoleFilter === tab.key
-                                                        ? "bg-[#EA580C] text-white"
-                                                        : "text-gray-600 hover:bg-orange-100"
-                                                        }`}
-                                                >
-                                                    {tab.label}
-                                                </button>
-                                            ))}
-                                        </div>
-
                                         <div className="max-h-52 overflow-y-auto">
                                             {loadingRecipients ? (
                                                 <div className="flex items-center justify-center gap-2 py-5 text-xs text-gray-500">
@@ -2167,32 +2291,8 @@ export default function InternalInbox({
                                         </button>
                                     </div>
 
-                                    {ccFocused && (
+                                    {ccFocused && ccInput.trim().length > 0 && (
                                         <div className="absolute inset-x-3 top-full z-20 mt-0.5 overflow-hidden rounded-lg border border-orange-200 bg-white shadow-xl">
-                                            <div className="flex flex-wrap gap-1 border-b border-orange-100 bg-orange-50/50 px-2 py-1.5">
-                                                {[
-                                                    { key: "all", label: "All" },
-                                                    { key: "superadmin", label: "Super Admin" },
-                                                    { key: "subadmin", label: "Sub Admins" },
-                                                    { key: "user", label: "Merchants" },
-                                                ].map((tab) => (
-                                                    <button
-                                                        key={tab.key}
-                                                        type="button"
-                                                        onMouseDown={(e) => {
-                                                            e.preventDefault();
-                                                            setRecipientRoleFilter(tab.key);
-                                                        }}
-                                                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${recipientRoleFilter === tab.key
-                                                            ? "bg-[#EA580C] text-white"
-                                                            : "text-gray-600 hover:bg-orange-100"
-                                                            }`}
-                                                    >
-                                                        {tab.label}
-                                                    </button>
-                                                ))}
-                                            </div>
-
                                             <div className="max-h-52 overflow-y-auto">
                                                 {loadingRecipients ? (
                                                     <div className="flex items-center justify-center gap-2 py-5 text-xs text-gray-500">

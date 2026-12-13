@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, LogOut, Search, X } from "lucide-react";
+import { ArrowLeft, LogOut, Search, ShieldCheck, X } from "lucide-react";
 import InternalInbox, { BrandLogo } from "../components/Notifications/InternalInbox";
 import { apiFetch, clearSession, getStoredUser } from "../utils/api";
 import { buildPortalUrl } from "../utils/portalHost";
@@ -22,6 +22,12 @@ export default function InboxPortal() {
         : [];
     const canManageNotifications =
         isSuperAdmin || permissions.includes("Manage Notifications");
+    const hasInboxAccess =
+        isSuperAdmin ||
+        (role === "subadmin"
+            ? currentUser?.canUseInbox !== false &&
+              permissions.includes("Use Tandavv Inbox")
+            : currentUser?.canUseInbox !== false);
 
     const dashboardUrl = buildPortalUrl(isAdmin ? "admin" : "dashboard", "/");
     const roleLabel = isSuperAdmin
@@ -36,7 +42,7 @@ export default function InboxPortal() {
         try {
             await apiFetch("/auth/logout", { method: "POST" });
         } catch {
-            
+            // Local session still clears cleanly
         } finally {
             clearSession();
             navigate("/login", { replace: true });
@@ -144,16 +150,41 @@ export default function InboxPortal() {
 
             {/* Inbox Content */}
             <main className="flex min-h-0 w-full flex-1 flex-col p-0">
-                <InternalInbox
-                    mode={isAdmin ? "admin" : "business"}
-                    currentUser={currentUser}
-                    canManageAdminNotices={canManageNotifications}
-                    hideRibbonDashboardLink
-                    hideHeader
-                    fullViewport
-                    search={search}
-                    onSearchChange={setSearch}
-                />
+                {!hasInboxAccess ? (
+                    <div className="flex flex-1 items-center justify-center p-6">
+                        <div className="max-w-md rounded-2xl border border-gray-200 bg-white p-8 text-center shadow-sm">
+                            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-red-50 text-red-600">
+                                <ShieldCheck size={24} />
+                            </div>
+                            <h2 className="mt-4 text-lg font-bold text-gray-900">
+                                TANDAVV Inbox Access Restricted
+                            </h2>
+                            <p className="mt-2 text-sm text-gray-500">
+                                {role === "subadmin"
+                                    ? 'Your Sub-Admin account does not currently have the "Use Tandavv Inbox" permission enabled.'
+                                    : "Your account does not currently have permission to use TANDAVV Inbox."}
+                            </p>
+                            <a
+                                href={dashboardUrl}
+                                className="mt-6 inline-flex items-center gap-2 rounded-lg bg-[#EA580C] px-4 py-2 text-xs font-semibold text-white hover:bg-orange-700"
+                            >
+                                <ArrowLeft size={14} />
+                                Return to Dashboard
+                            </a>
+                        </div>
+                    </div>
+                ) : (
+                    <InternalInbox
+                        mode={isAdmin ? "admin" : "business"}
+                        currentUser={currentUser}
+                        canManageAdminNotices={canManageNotifications}
+                        hideRibbonDashboardLink
+                        hideHeader
+                        fullViewport
+                        search={search}
+                        onSearchChange={setSearch}
+                    />
+                )}
             </main>
         </div>
     );

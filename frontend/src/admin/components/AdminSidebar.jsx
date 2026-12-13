@@ -183,7 +183,10 @@ const AdminSidebar = ({ onNavigate, onClose, currentUser: propUser }) => {
                     name: "Notification Inbox",
                     icon: Bell,
                     path: "/admin/notifications",
-                    visible: true,
+                    visible:
+                        isSuperAdmin ||
+                        (currentUser?.canUseInbox !== false &&
+                            hasPermission("Use Tandavv Inbox")),
                 },
                 {
                     name: "Settings",

@@ -14,6 +14,7 @@ const {
     getAllUsers,
     getUserDetails,
     updateUser,
+    updateUserInboxSettings,
     suspendUser,
     reactivateUser,
     deleteUser,
@@ -73,6 +74,7 @@ const {
     verifyToken,
     requireSuperAdmin,
     requirePermission,
+    requireAnyPermission,
 } = require("../middleware/authMiddleware");
 
 // All admin routes require authentication
@@ -101,6 +103,13 @@ router.put(
     "/users/:userId",
     requirePermission("Edit Users"),
     updateUser
+);
+
+// Update user TANDAVV Inbox storage quota and access permission
+router.patch(
+    "/users/:userId/inbox-settings",
+    requireAnyPermission("Edit Users", "Manage Inbox Settings", "Manage Notifications"),
+    updateUserInboxSettings
 );
 
 // Suspend user
