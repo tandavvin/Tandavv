@@ -6,11 +6,20 @@ const { handleServiceError } = require("../utils/AppError");
 // POST /api/store-auth/signup
 const signupStoreCustomer = async (req, res) => {
     try {
-        const result = await storeAuthService.signupStoreCustomer(req.body || {});
+        const { accessToken, refreshToken, storeId, customer } =
+            await storeAuthService.signupStoreCustomer(req.body || {});
+
+        storeAuthService.setStoreCustomerCookies(
+            res,
+            storeId,
+            accessToken,
+            refreshToken
+        );
+
         return res.status(201).json({
             success: true,
             message: "Account created for this website",
-            ...result,
+            customer,
         });
     } catch (error) {
         return handleServiceError(
@@ -25,11 +34,20 @@ const signupStoreCustomer = async (req, res) => {
 // POST /api/store-auth/login
 const loginStoreCustomer = async (req, res) => {
     try {
-        const result = await storeAuthService.loginStoreCustomer(req.body || {});
+        const { accessToken, refreshToken, storeId, customer } =
+            await storeAuthService.loginStoreCustomer(req.body || {});
+
+        storeAuthService.setStoreCustomerCookies(
+            res,
+            storeId,
+            accessToken,
+            refreshToken
+        );
+
         return res.status(200).json({
             success: true,
             message: "Signed in successfully",
-            ...result,
+            customer,
         });
     } catch (error) {
         return handleServiceError(
@@ -37,6 +55,43 @@ const loginStoreCustomer = async (req, res) => {
             error,
             "Store customer login error:",
             "Failed to sign in"
+        );
+    }
+};
+
+// POST /api/store-auth/refresh
+const refreshStoreCustomer = async (req, res) => {
+    try {
+        const storeIdHint =
+            req.body?.storeId || req.query?.storeId || "";
+        const { accessToken, refreshToken, storeId, customer } =
+            await storeAuthService.refreshStoreCustomerSession(req, {
+                storeId: storeIdHint,
+                slug: req.body?.slug || req.query?.slug,
+                domain: req.body?.domain || req.query?.domain,
+            });
+
+        storeAuthService.setStoreCustomerCookies(
+            res,
+            storeId,
+            accessToken,
+            refreshToken
+        );
+
+        return res.status(200).json({
+            success: true,
+            customer,
+        });
+    } catch (error) {
+        const storeIdHint = req.body?.storeId || req.query?.storeId || "";
+        if (storeIdHint) {
+            storeAuthService.clearStoreCustomerCookies(res, storeIdHint);
+        }
+        return handleServiceError(
+            res,
+            error,
+            "Refresh store customer error:",
+            "Failed to refresh website session"
         );
     }
 };
@@ -94,11 +149,30 @@ const updateStoreCustomerMe = async (req, res) => {
 };
 
 // POST /api/store-auth/logout
-const logoutStoreCustomer = (req, res) => {
-    return res.status(200).json({
-        success: true,
-        message: "Signed out successfully",
-    });
+const logoutStoreCustomer = async (req, res) => {
+    try {
+        const { storeId } = await storeAuthService.logoutStoreCustomerSession(req, {
+            storeId: req.body?.storeId || req.query?.storeId,
+            slug: req.body?.slug || req.query?.slug,
+            domain: req.body?.domain || req.query?.domain,
+        });
+
+        if (storeId) {
+            storeAuthService.clearStoreCustomerCookies(res, storeId);
+        }
+
+        return res.status(200).json({
+            success: true,
+            message: "Signed out successfully",
+        });
+    } catch (error) {
+        return handleServiceError(
+            res,
+            error,
+            "Store customer logout error:",
+            "Failed to sign out"
+        );
+    }
 };
 
 // ---------------- MERCHANT / OWNER ENDPOINTS ----------------
@@ -202,6 +276,7 @@ const deleteMerchantCustomer = async (req, res) => {
 module.exports = {
     signupStoreCustomer,
     loginStoreCustomer,
+    refreshStoreCustomer,
     getStoreCustomerMe,
     updateStoreCustomerMe,
     logoutStoreCustomer,

@@ -21,9 +21,45 @@ const LOGO_ATTACHMENT = {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const USERNAME_RE = /^[a-z0-9_]{3,30}$/;
+const ACCESS_TOKEN_TTL = "15m";
+const REFRESH_TOKEN_TTL = "30d";
+const MAX_REFRESH_SESSIONS = 10;
 
 const generateToken = (userId) =>
-    jwt.sign({ id: userId }, process.env.JWT_SECRET, { expiresIn: "7d" });
+    jwt.sign({ id: userId, scope: "platform_access" }, process.env.JWT_SECRET, {
+        expiresIn: ACCESS_TOKEN_TTL,
+    });
+
+const generateRefreshToken = (userId) =>
+    jwt.sign(
+        {
+            id: userId,
+            scope: "platform_refresh",
+            jti: crypto.randomUUID(),
+        },
+        process.env.JWT_SECRET,
+        { expiresIn: REFRESH_TOKEN_TTL }
+    );
+
+const hashRefreshToken = (token) =>
+    crypto.createHash("sha256").update(String(token)).digest("hex");
+
+const issueUserSessionTokens = async (userDoc, replaceHash = null) => {
+    const token = generateToken(userDoc._id);
+    const refreshToken = generateRefreshToken(userDoc._id);
+    const nextHash = hashRefreshToken(refreshToken);
+
+    const existingHashes = Array.isArray(userDoc.refreshTokenHashes)
+        ? userDoc.refreshTokenHashes.filter((h) => h && h !== replaceHash)
+        : [];
+
+    userDoc.refreshTokenHashes = [...existingHashes, nextHash].slice(
+        -MAX_REFRESH_SESSIONS
+    );
+    await userDoc.save();
+
+    return { token, refreshToken };
+};
 
 const hashOtp = (otp) =>
     crypto.createHash("sha256").update(String(otp)).digest("hex");
@@ -311,11 +347,12 @@ const verifySignupOTP = async ({ name, username, email, password, otp } = {}) =>
 
     await EmailOTP.deleteOne({ _id: otpRecord._id });
 
-    const token = generateToken(user._id);
+    const { token, refreshToken } = await issueUserSessionTokens(user);
 
     return {
         user: publicUser(user),
         token,
+        refreshToken,
     };
 };
 
@@ -447,11 +484,12 @@ const signupUser = async ({ name, username, email, password } = {}) => {
         throw error;
     }
 
-    const token = generateToken(user._id);
+    const { token, refreshToken } = await issueUserSessionTokens(user);
 
     return {
         user: publicUser(user),
         token,
+        refreshToken,
     };
 };
 
@@ -465,17 +503,25 @@ const loginUser = async ({ email, password } = {}) => {
 
     const user = await User.findOne({
         email: String(email).trim().toLowerCase(),
-    });
+    }).select("+refreshTokenHashes");
 
     if (
         user &&
         user.password &&
         (await bcrypt.compare(String(password), user.password))
     ) {
-        const token = generateToken(user._id);
+        if (user.status === "suspended") {
+            throw new AppError(403, "Your account has been suspended. Please contact support.");
+        }
+        if (user.status === "inactive") {
+            throw new AppError(403, "Your account is inactive. Please contact support.");
+        }
+
+        const { token, refreshToken } = await issueUserSessionTokens(user);
         return {
             user: publicUser(user),
             token,
+            refreshToken,
         };
     }
 
@@ -592,7 +638,79 @@ const resetPassword = async ({ email: emailInput, newPassword } = {}) => {
     user.resetOtpHash = undefined;
     user.resetOtpExpires = undefined;
     user.isResetOtpVerified = false;
+    user.refreshTokenHashes = [];
     await user.save();
+};
+
+/**
+ * Rotate platform user refresh token from HTTP-only cookie and issue a fresh token pair.
+ */
+const refreshUserSession = async (rawRefreshToken) => {
+    if (!rawRefreshToken || typeof rawRefreshToken !== "string") {
+        throw new AppError(401, "No refresh token provided. Please log in.");
+    }
+
+    let decoded;
+    try {
+        decoded = jwt.verify(rawRefreshToken, process.env.JWT_SECRET);
+    } catch {
+        throw new AppError(401, "Refresh session expired. Please log in again.");
+    }
+
+    if (decoded?.scope !== "platform_refresh" || !decoded?.id) {
+        throw new AppError(401, "Invalid refresh token.");
+    }
+
+    const user = await User.findById(decoded.id).select("+refreshTokenHashes");
+    if (!user) {
+        throw new AppError(401, "Account no longer exists.");
+    }
+
+    if (user.status === "suspended" || user.status === "inactive") {
+        user.refreshTokenHashes = [];
+        await user.save();
+        throw new AppError(403, "Your account is not active.");
+    }
+
+    const incomingHash = hashRefreshToken(rawRefreshToken);
+    const activeHashes = Array.isArray(user.refreshTokenHashes)
+        ? user.refreshTokenHashes
+        : [];
+
+    if (!activeHashes.includes(incomingHash)) {
+        throw new AppError(401, "Refresh token has been revoked.");
+    }
+
+    const { token, refreshToken } = await issueUserSessionTokens(user, incomingHash);
+
+    return {
+        user: publicUser(user),
+        token,
+        refreshToken,
+    };
+};
+
+/**
+ * Revoke the caller's refresh token hash in DB upon logout.
+ */
+const logoutUserSession = async (rawRefreshToken) => {
+    if (!rawRefreshToken || typeof rawRefreshToken !== "string") return;
+
+    try {
+        const decoded = jwt.verify(rawRefreshToken, process.env.JWT_SECRET);
+        if (decoded?.id) {
+            const user = await User.findById(decoded.id).select("+refreshTokenHashes");
+            if (user) {
+                const targetHash = hashRefreshToken(rawRefreshToken);
+                user.refreshTokenHashes = (user.refreshTokenHashes || []).filter(
+                    (h) => h !== targetHash
+                );
+                await user.save();
+            }
+        }
+    } catch {
+        // Token may already be expired; cookie clearing still proceeds
+    }
 };
 
 module.exports = {
@@ -601,6 +719,9 @@ module.exports = {
     signupUser,
     loginUser,
     getMe,
+    issueUserSessionTokens,
+    refreshUserSession,
+    logoutUserSession,
     forgotPassword,
     verifyResetCode,
     resetPassword,

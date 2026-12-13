@@ -54,10 +54,48 @@ export class ApiError extends Error {
 export const isUnauthorized = (err) =>
     err instanceof ApiError && err.status === 401;
 
+let activeUserRefreshPromise = null;
+
+const SKIP_AUTO_REFRESH_PREFIXES = [
+    "/auth/login",
+    "/auth/signup",
+    "/auth/refresh",
+    "/auth/logout",
+    "/auth/forgot-password",
+    "/auth/verify-reset-code",
+    "/auth/reset-password",
+    "/auth/google/exchange",
+];
+
+async function refreshPlatformUserSession() {
+    if (!activeUserRefreshPromise) {
+        activeUserRefreshPromise = fetch(`${API_URL}/auth/refresh`, {
+            method: "POST",
+            credentials: "include",
+        })
+            .then(async (refreshRes) => {
+                if (!refreshRes.ok) {
+                    return false;
+                }
+                const payload = await refreshRes.json().catch(() => null);
+                if (payload?.user) {
+                    saveSession(payload.user);
+                }
+                return true;
+            })
+            .catch(() => false)
+            .finally(() => {
+                activeUserRefreshPromise = null;
+            });
+    }
+
+    return activeUserRefreshPromise;
+}
+
 // Centralized API request
 export async function apiFetch(
     path,
-    { method = "GET", body, auth = true, headers: extraHeaders = {}, signal } = {}
+    { method = "GET", body, auth = true, headers: extraHeaders = {}, signal, _retried = false } = {}
 ) {
     const headers = { ...extraHeaders };
 
@@ -84,6 +122,26 @@ export async function apiFetch(
             "Cannot reach the server. Is the backend running?",
             0
         );
+    }
+
+    const shouldAttemptRefresh =
+        res.status === 401 &&
+        auth &&
+        !_retried &&
+        !SKIP_AUTO_REFRESH_PREFIXES.some((prefix) => String(path || "").startsWith(prefix));
+
+    if (shouldAttemptRefresh) {
+        const refreshed = await refreshPlatformUserSession();
+        if (refreshed) {
+            return apiFetch(path, {
+                method,
+                body,
+                auth,
+                headers: extraHeaders,
+                signal,
+                _retried: true,
+            });
+        }
     }
 
     const data = await res.json().catch(() => null);

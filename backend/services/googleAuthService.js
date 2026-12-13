@@ -1,9 +1,9 @@
 // services/googleAuthService.js
 
-const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
 const User = require("../models/User");
 const GoogleAuthCode = require("../models/GoogleAuthCode");
+const authService = require("./authService");
 const { AppError } = require("../utils/AppError");
 
 /**
@@ -50,23 +50,23 @@ const exchangeGoogleCode = async (code) => {
         throw new AppError(401, "Invalid or expired Google authorization code.");
     }
 
-    const user = await User.findById(authCode.userId);
+    const user = await User.findById(authCode.userId).select("+refreshTokenHashes");
 
     if (!user) {
         throw new AppError(404, "User not found.");
     }
 
-    const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, {
-        expiresIn: "7d",
-    });
+    const { token, refreshToken } = await authService.issueUserSessionTokens(user);
 
     return {
         token,
+        refreshToken,
         user: {
             id: user._id,
             name: user.name,
             username: user.username,
             email: user.email,
+            role: user.role || "user",
         },
     };
 };

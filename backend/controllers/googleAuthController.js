@@ -1,7 +1,7 @@
 // controllers/googleAuthController.js
 
 const googleAuthService = require("../services/googleAuthService");
-const { setAuthCookie } = require("../utils/authCookie");
+const { setAuthCookies } = require("../utils/authCookie");
 const { handleServiceError } = require("../utils/AppError");
 
 // Step 1: Google authentication callback
@@ -24,11 +24,11 @@ const googleAuthCallback = async (req, res) => {
 // Step 2: Exchange authorization code for JWT
 const exchangeGoogleCode = async (req, res) => {
     try {
-        const { token, user } = await googleAuthService.exchangeGoogleCode(
+        const { token, refreshToken, user } = await googleAuthService.exchangeGoogleCode(
             req.body?.code
         );
 
-        setAuthCookie(res, token);
+        setAuthCookies(res, token, refreshToken);
 
         return res.status(200).json({
             success: true,

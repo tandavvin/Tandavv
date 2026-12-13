@@ -8,6 +8,7 @@ const {
     sendSignupOTP,
     verifySignupOTP,
     loginUser,
+    refreshToken,
     getMe,
     logoutUser,
     forgotPassword,
@@ -51,6 +52,7 @@ router.post("/signup/verify-otp", verifySignupOtpLimiter, verifySignupOTP);
 
 // Email and password authentication
 router.post("/login", authLimiter, loginUser);
+router.post("/refresh", refreshToken);
 router.post("/logout", logoutUser);
 router.post("/forgot-password", forgotPassword);
 router.post("/verify-reset-code", verifyResetCode);

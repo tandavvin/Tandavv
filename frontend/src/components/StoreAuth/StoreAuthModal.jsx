@@ -11,7 +11,6 @@ export default function StoreAuthModal({
     storeName = "Storefront",
     templateSlug = "default",
     customer = null,
-    customerToken = "",
     onClose,
     onAuthSuccess,
     onProfileUpdated,
@@ -36,17 +35,29 @@ export default function StoreAuthModal({
 
         try {
             if (activeTab === "account" && customer) {
-                const res = await apiFetch(
-                    `/store-auth/me?storeId=${encodeURIComponent(storeId)}`,
-                    {
+                const saveProfile = () =>
+                    apiFetch(`/store-auth/me?storeId=${encodeURIComponent(storeId)}`, {
                         method: "PATCH",
                         auth: false,
-                        headers: {
-                            Authorization: `Bearer ${customerToken}`,
-                        },
                         body: { storeId, slug, name, phone },
+                    });
+
+                let res;
+                try {
+                    res = await saveProfile();
+                } catch (err) {
+                    if (err?.status === 401) {
+                        await apiFetch("/store-auth/refresh", {
+                            method: "POST",
+                            auth: false,
+                            body: { storeId, slug },
+                        });
+                        res = await saveProfile();
+                    } else {
+                        throw err;
                     }
-                );
+                }
+
                 onProfileUpdated?.(res.customer);
                 setSuccessMsg("Your account details for this store have been updated.");
             } else if (activeTab === "signup") {
@@ -55,7 +66,7 @@ export default function StoreAuthModal({
                     auth: false,
                     body: { storeId, slug, name, email, phone, password },
                 });
-                onAuthSuccess?.(res.token, res.customer);
+                onAuthSuccess?.(res.customer);
                 onClose?.();
             } else {
                 const res = await apiFetch("/store-auth/login", {
@@ -63,7 +74,7 @@ export default function StoreAuthModal({
                     auth: false,
                     body: { storeId, slug, email, password },
                 });
-                onAuthSuccess?.(res.token, res.customer);
+                onAuthSuccess?.(res.customer);
                 onClose?.();
             }
         } catch (err) {
@@ -96,9 +107,7 @@ export default function StoreAuthModal({
                         </h3>
                         <p className="mt-0.5 flex items-center gap-1 text-[11px] text-gray-500">
                             <ShieldCheck size={12} className="text-brand-600" />
-                            <span>
-                                Dedicated member database · {templateSlug}
-                            </span>
+                            <span>Dedicated member database · {templateSlug}</span>
                         </p>
                     </div>
                     <button
@@ -156,7 +165,7 @@ export default function StoreAuthModal({
                                     {customer.email}
                                 </p>
                                 <p className="text-[10px] text-emerald-700">
-                                    Registered for store ID: {String(customer.storeId).slice(-6)}
+                                    Cookie session active · Store ID: {String(customer.storeId).slice(-6)}
                                 </p>
                             </div>
                         </div>
@@ -242,8 +251,8 @@ export default function StoreAuthModal({
                         {customer && (
                             <button
                                 type="button"
-                                onClick={() => {
-                                    onLogout?.();
+                                onClick={async () => {
+                                    await onLogout?.();
                                     onClose?.();
                                 }}
                                 className="mr-auto rounded-xl border border-red-200 px-3.5 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 cursor-pointer"

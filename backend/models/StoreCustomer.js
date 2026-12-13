@@ -73,6 +73,13 @@ const storeCustomerSchema = new Schema(
             default: null,
         },
 
+        // SHA-256 hashes of active HTTP-only refresh tokens for this store customer
+        refreshTokenHashes: {
+            type: [String],
+            default: [],
+            select: false,
+        },
+
         metadata: {
             type: Schema.Types.Mixed,
             default: {},

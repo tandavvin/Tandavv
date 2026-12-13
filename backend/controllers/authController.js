@@ -1,13 +1,15 @@
 // controllers/authController.js
 
 const authService = require("../services/authService");
-const { setAuthCookie, clearAuthCookie } = require("../utils/authCookie");
+const { setAuthCookies, clearAuthCookie } = require("../utils/authCookie");
 const { handleServiceError } = require("../utils/AppError");
 
 const verifySignupOTP = async (req, res) => {
     try {
-        const { user, token } = await authService.verifySignupOTP(req.body || {});
-        setAuthCookie(res, token);
+        const { user, token, refreshToken } = await authService.verifySignupOTP(
+            req.body || {}
+        );
+        setAuthCookies(res, token, refreshToken);
 
         return res.status(201).json({
             success: true,
@@ -45,8 +47,10 @@ const sendSignupOTP = async (req, res) => {
 // POST /api/auth/signup
 const signupUser = async (req, res) => {
     try {
-        const { user, token } = await authService.signupUser(req.body || {});
-        setAuthCookie(res, token);
+        const { user, token, refreshToken } = await authService.signupUser(
+            req.body || {}
+        );
+        setAuthCookies(res, token, refreshToken);
 
         return res.status(201).json({
             success: true,
@@ -66,8 +70,10 @@ const signupUser = async (req, res) => {
 // POST /api/auth/login
 const loginUser = async (req, res) => {
     try {
-        const { user, token } = await authService.loginUser(req.body || {});
-        setAuthCookie(res, token);
+        const { user, token, refreshToken } = await authService.loginUser(
+            req.body || {}
+        );
+        setAuthCookies(res, token, refreshToken);
 
         return res.status(200).json({
             success: true,
@@ -103,8 +109,36 @@ const getMe = async (req, res) => {
     }
 };
 
+// POST /api/auth/refresh
+const refreshToken = async (req, res) => {
+    try {
+        const { user, token, refreshToken: nextRefreshToken } =
+            await authService.refreshUserSession(req.cookies?.refresh_token);
+
+        setAuthCookies(res, token, nextRefreshToken);
+
+        return res.status(200).json({
+            success: true,
+            user,
+        });
+    } catch (error) {
+        clearAuthCookie(res);
+        return handleServiceError(
+            res,
+            error,
+            "Refresh auth token error:",
+            "Session expired. Please log in again."
+        );
+    }
+};
+
 // POST /api/auth/logout
-const logoutUser = (req, res) => {
+const logoutUser = async (req, res) => {
+    try {
+        await authService.logoutUserSession(req.cookies?.refresh_token);
+    } catch {
+        // Always proceed to clear cookies
+    }
     clearAuthCookie(res);
 
     return res.status(200).json({
@@ -175,6 +209,7 @@ module.exports = {
     sendSignupOTP,
     verifySignupOTP,
     loginUser,
+    refreshToken,
     getMe,
     logoutUser,
     forgotPassword,

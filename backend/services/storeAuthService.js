@@ -1,5 +1,6 @@
 // services/storeAuthService.js
 
+const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const mongoose = require("mongoose");
@@ -7,13 +8,66 @@ const StoreConfig = require("../models/StoreConfig");
 const StoreDomain = require("../models/StoreDomain");
 const TemplatePurchase = require("../models/TemplatePurchase");
 const StoreCustomer = require("../models/StoreCustomer");
-const { normalizeDomain, PLATFORM_DOMAIN, RESERVED_SUBDOMAINS } = require("../utils/domainUtils");
+const {
+    normalizeDomain,
+    PLATFORM_DOMAIN,
+    RESERVED_SUBDOMAINS,
+} = require("../utils/domainUtils");
 const { validateSlug } = require("../utils/sanitize");
 const { AppError } = require("../utils/AppError");
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const ACCESS_TOKEN_TTL = "15m";
+const ACCESS_COOKIE_MAX_AGE_MS = 15 * 60 * 1000;
+const REFRESH_TOKEN_TTL = "30d";
+const REFRESH_COOKIE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+const MAX_REFRESH_SESSIONS = 10;
 
 const isValidId = (id) => typeof id === "string" && mongoose.isValidObjectId(id);
+
+const hashRefreshToken = (token) =>
+    crypto.createHash("sha256").update(String(token)).digest("hex");
+
+const getCustomerCookieNames = (storeId) => {
+    const cleanId = String(storeId || "").trim();
+    return {
+        accessCookie: `store_customer_access_${cleanId}`,
+        refreshCookie: `store_customer_refresh_${cleanId}`,
+    };
+};
+
+const getBaseCookieOptions = () => {
+    const isProduction = process.env.NODE_ENV === "production";
+    return {
+        httpOnly: true,
+        secure: isProduction,
+        sameSite: isProduction ? "none" : "lax",
+        path: "/",
+    };
+};
+
+const setStoreCustomerCookies = (res, storeId, accessToken, refreshToken) => {
+    const { accessCookie, refreshCookie } = getCustomerCookieNames(storeId);
+    const baseOpts = getBaseCookieOptions();
+
+    res.cookie(accessCookie, accessToken, {
+        ...baseOpts,
+        maxAge: ACCESS_COOKIE_MAX_AGE_MS,
+    });
+    res.cookie(refreshCookie, refreshToken, {
+        ...baseOpts,
+        maxAge: REFRESH_COOKIE_MAX_AGE_MS,
+    });
+};
+
+const clearStoreCustomerCookies = (res, storeId) => {
+    if (!storeId) return;
+    const { accessCookie, refreshCookie } = getCustomerCookieNames(storeId);
+    const baseOpts = getBaseCookieOptions();
+
+    res.clearCookie(accessCookie, baseOpts);
+    res.clearCookie(refreshCookie, baseOpts);
+};
 
 const serializeCustomer = (doc) => {
     if (!doc) return null;
@@ -41,21 +95,54 @@ const serializeCustomer = (doc) => {
     };
 };
 
-const signStoreCustomerToken = (customer) => {
+const signAccessToken = (customer) => {
     if (!process.env.JWT_SECRET) {
         throw new AppError(500, "Server authentication secret is not configured");
     }
     return jwt.sign(
         {
-            scope: "store_customer",
+            scope: "store_customer_access",
             customerId: String(customer._id),
             storeId: String(customer.storeId),
             userId: String(customer.userId),
             templateSlug: customer.templateSlug || "default",
         },
         process.env.JWT_SECRET,
-        { expiresIn: "14d" }
+        { expiresIn: ACCESS_TOKEN_TTL }
     );
+};
+
+const signRefreshToken = (customer) => {
+    if (!process.env.JWT_SECRET) {
+        throw new AppError(500, "Server authentication secret is not configured");
+    }
+    return jwt.sign(
+        {
+            scope: "store_customer_refresh",
+            jti: crypto.randomUUID(),
+            customerId: String(customer._id),
+            storeId: String(customer.storeId),
+            userId: String(customer.userId),
+            templateSlug: customer.templateSlug || "default",
+        },
+        process.env.JWT_SECRET,
+        { expiresIn: REFRESH_TOKEN_TTL }
+    );
+};
+
+const issueSessionTokens = async (customer, replaceHash = null) => {
+    const accessToken = signAccessToken(customer);
+    const refreshToken = signRefreshToken(customer);
+    const nextHash = hashRefreshToken(refreshToken);
+
+    const existing = Array.isArray(customer.refreshTokenHashes)
+        ? customer.refreshTokenHashes.filter((h) => h && h !== replaceHash)
+        : [];
+    customer.refreshTokenHashes = [...existing, nextHash].slice(-MAX_REFRESH_SESSIONS);
+    customer.lastLoginAt = new Date();
+    await customer.save();
+
+    return { accessToken, refreshToken };
 };
 
 const resolveTemplateSlugForStore = async (store) => {
@@ -111,7 +198,12 @@ const resolveStoreByIdentifier = async ({ storeId, slug, domain } = {}) => {
             const suffix = `.${PLATFORM_DOMAIN}`;
             if (normalized.endsWith(suffix)) {
                 const sub = normalized.slice(0, -suffix.length);
-                if (sub && !sub.includes(".") && !RESERVED_SUBDOMAINS.has(sub) && !validateSlug(sub)) {
+                if (
+                    sub &&
+                    !sub.includes(".") &&
+                    !RESERVED_SUBDOMAINS.has(sub) &&
+                    !validateSlug(sub)
+                ) {
                     store = await StoreConfig.findOne({ slug: sub });
                 }
             }
@@ -197,6 +289,7 @@ const signupStoreCustomer = async ({
             phone: cleanPhone,
             password: hashedPassword,
             status: "active",
+            refreshTokenHashes: [],
             lastLoginAt: new Date(),
         });
     } catch (err) {
@@ -209,10 +302,12 @@ const signupStoreCustomer = async ({
         throw err;
     }
 
-    const token = signStoreCustomerToken(customer);
+    const { accessToken, refreshToken } = await issueSessionTokens(customer);
 
     return {
-        token,
+        accessToken,
+        refreshToken,
+        storeId: String(store._id),
         customer: serializeCustomer(customer),
     };
 };
@@ -243,7 +338,7 @@ const loginStoreCustomer = async ({
     const customer = await StoreCustomer.findOne({
         storeId: store._id,
         email: cleanEmail,
-    }).select("+password");
+    }).select("+password +refreshTokenHashes");
 
     if (!customer || !customer.password) {
         throw new AppError(401, "Invalid email or password for this website");
@@ -258,30 +353,32 @@ const loginStoreCustomer = async ({
         throw new AppError(401, "Invalid email or password for this website");
     }
 
-    customer.lastLoginAt = new Date();
-    await customer.save();
-
-    const token = signStoreCustomerToken(customer);
+    const { accessToken, refreshToken } = await issueSessionTokens(customer);
 
     return {
-        token,
+        accessToken,
+        refreshToken,
+        storeId: String(store._id),
         customer: serializeCustomer(customer),
     };
 };
 
-const extractStoreCustomerToken = (req, storeIdHint = "") => {
+const extractStoreAccessToken = (req, storeIdHint = "") => {
+    if (storeIdHint) {
+        const { accessCookie } = getCustomerCookieNames(storeIdHint);
+        if (req.cookies?.[accessCookie]) {
+            return req.cookies[accessCookie];
+        }
+    }
     const authHeader = req.headers?.authorization;
     if (authHeader && authHeader.startsWith("Bearer ")) {
         return authHeader.slice(7).trim();
-    }
-    if (storeIdHint && req.cookies?.[`store_customer_token_${storeIdHint}`]) {
-        return req.cookies[`store_customer_token_${storeIdHint}`];
     }
     return null;
 };
 
 /**
- * Verify a store-scoped customer JWT and enforce strict isolation to { storeId }.
+ * Verify a store-scoped customer access cookie/token and enforce strict isolation to { storeId }.
  */
 const verifyStoreCustomerSession = async (req, { storeId, slug, domain } = {}) => {
     let targetStore = null;
@@ -290,10 +387,8 @@ const verifyStoreCustomerSession = async (req, { storeId, slug, domain } = {}) =
         targetStore = resolved.store;
     }
 
-    const token = extractStoreCustomerToken(
-        req,
-        targetStore ? String(targetStore._id) : String(storeId || "")
-    );
+    const resolvedStoreId = targetStore ? String(targetStore._id) : String(storeId || "");
+    const token = extractStoreAccessToken(req, resolvedStoreId);
 
     if (!token) {
         throw new AppError(401, "Not signed in to this storefront");
@@ -306,7 +401,11 @@ const verifyStoreCustomerSession = async (req, { storeId, slug, domain } = {}) =
         throw new AppError(401, "Your storefront session has expired");
     }
 
-    if (decoded?.scope !== "store_customer" || !decoded?.customerId || !decoded?.storeId) {
+    if (
+        decoded?.scope !== "store_customer_access" ||
+        !decoded?.customerId ||
+        !decoded?.storeId
+    ) {
         throw new AppError(401, "Invalid storefront customer token");
     }
 
@@ -324,6 +423,115 @@ const verifyStoreCustomerSession = async (req, { storeId, slug, domain } = {}) =
     }
 
     return customer;
+};
+
+/**
+ * Rotate store-scoped refresh token from HTTP-only cookie and issue a fresh access + refresh cookie pair.
+ */
+const refreshStoreCustomerSession = async (req, { storeId, slug, domain } = {}) => {
+    const resolved = await resolveStoreByIdentifier({ storeId, slug, domain });
+    const targetStoreId = String(resolved.store._id);
+    const { refreshCookie } = getCustomerCookieNames(targetStoreId);
+    const rawRefreshToken = req.cookies?.[refreshCookie];
+
+    if (!rawRefreshToken) {
+        throw new AppError(401, "No active refresh session for this storefront");
+    }
+
+    let decoded;
+    try {
+        decoded = jwt.verify(rawRefreshToken, process.env.JWT_SECRET);
+    } catch {
+        throw new AppError(401, "Refresh session has expired. Please log in again.");
+    }
+
+    if (
+        decoded?.scope !== "store_customer_refresh" ||
+        !decoded?.customerId ||
+        String(decoded?.storeId) !== targetStoreId
+    ) {
+        throw new AppError(403, "Invalid refresh session for this storefront");
+    }
+
+    const customer = await StoreCustomer.findById(decoded.customerId).select(
+        "+refreshTokenHashes"
+    );
+    if (!customer || String(customer.storeId) !== targetStoreId) {
+        throw new AppError(401, "Storefront customer account not found");
+    }
+
+    if (customer.status === "blocked") {
+        throw new AppError(403, "Your account on this website has been disabled");
+    }
+
+    const incomingHash = hashRefreshToken(rawRefreshToken);
+    const storedHashes = Array.isArray(customer.refreshTokenHashes)
+        ? customer.refreshTokenHashes
+        : [];
+
+    if (!storedHashes.includes(incomingHash)) {
+        throw new AppError(401, "Refresh token has been revoked");
+    }
+
+    const { accessToken, refreshToken } = await issueSessionTokens(
+        customer,
+        incomingHash
+    );
+
+    return {
+        accessToken,
+        refreshToken,
+        storeId: targetStoreId,
+        customer: serializeCustomer(customer),
+    };
+};
+
+/**
+ * Revoke the active refresh token hash in DB and return storeId so HTTP-only cookies can be cleared.
+ */
+const logoutStoreCustomerSession = async (req, { storeId, slug, domain } = {}) => {
+    let targetStoreId = storeId ? String(storeId).trim() : "";
+
+    if (!targetStoreId && (slug || domain)) {
+        try {
+            const resolved = await resolveStoreByIdentifier({ slug, domain });
+            targetStoreId = String(resolved.store._id);
+        } catch {
+            targetStoreId = "";
+        }
+    }
+
+    if (!targetStoreId || !isValidId(targetStoreId)) {
+        return { storeId: "" };
+    }
+
+    const { refreshCookie } = getCustomerCookieNames(targetStoreId);
+    const rawRefreshToken = req.cookies?.[refreshCookie];
+
+    if (rawRefreshToken) {
+        try {
+            const decoded = jwt.verify(rawRefreshToken, process.env.JWT_SECRET);
+            if (
+                decoded?.customerId &&
+                String(decoded?.storeId) === targetStoreId
+            ) {
+                const customer = await StoreCustomer.findById(decoded.customerId).select(
+                    "+refreshTokenHashes"
+                );
+                if (customer) {
+                    const hashToRemove = hashRefreshToken(rawRefreshToken);
+                    customer.refreshTokenHashes = (
+                        customer.refreshTokenHashes || []
+                    ).filter((h) => h !== hashToRemove);
+                    await customer.save();
+                }
+            }
+        } catch {
+            // Even if JWT expired, cookies are still cleared below
+        }
+    }
+
+    return { storeId: targetStoreId };
 };
 
 const updateStoreCustomerProfile = async (customerDoc, { name, phone } = {}) => {
@@ -492,12 +700,15 @@ const updateMerchantCustomerStatus = async (
     const customer = await StoreCustomer.findOne({
         _id: customerId,
         userId: ownerUserId,
-    });
+    }).select("+refreshTokenHashes");
     if (!customer) {
         throw new AppError(404, "Customer not found");
     }
 
     customer.status = cleanStatus;
+    if (cleanStatus === "blocked") {
+        customer.refreshTokenHashes = [];
+    }
     await customer.save();
     return serializeCustomer(customer);
 };
@@ -519,10 +730,15 @@ const deleteMerchantStoreCustomer = async (ownerUserId, customerId) => {
 };
 
 module.exports = {
+    getCustomerCookieNames,
+    setStoreCustomerCookies,
+    clearStoreCustomerCookies,
     serializeCustomer,
     signupStoreCustomer,
     loginStoreCustomer,
     verifyStoreCustomerSession,
+    refreshStoreCustomerSession,
+    logoutStoreCustomerSession,
     updateStoreCustomerProfile,
     listMerchantStoreCustomers,
     createMerchantStoreCustomer,

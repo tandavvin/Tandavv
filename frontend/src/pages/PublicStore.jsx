@@ -206,7 +206,6 @@ function PublicStore({ domainMode = false }) {
     });
     const [customerSession, setCustomerSession] = useState({
         storeId: "",
-        token: "",
         customer: null,
     });
     const [authModalMode, setAuthModalMode] = useState(null);
@@ -242,36 +241,46 @@ function PublicStore({ domainMode = false }) {
                 });
 
                 if (loadedStoreId) {
-                    const storageKey = `tandav_store_customer_token:${loadedStoreId}`;
-                    const storedToken = localStorage.getItem(storageKey) || "";
-                    if (storedToken) {
-                        apiFetch(
-                            `/store-auth/me?storeId=${encodeURIComponent(loadedStoreId)}`,
-                            {
-                                auth: false,
-                                headers: {
-                                    Authorization: `Bearer ${storedToken}`,
-                                },
-                            }
-                        )
-                            .then((meRes) => {
-                                if (cancelled) return;
+                    apiFetch(
+                        `/store-auth/me?storeId=${encodeURIComponent(loadedStoreId)}`,
+                        { auth: false }
+                    )
+                        .then((meRes) => {
+                            if (cancelled) return;
+                            setCustomerSession({
+                                storeId: loadedStoreId,
+                                customer: meRes.customer || null,
+                            });
+                        })
+                        .catch((err) => {
+                            if (cancelled) return;
+                            if (err?.status === 401) {
+                                apiFetch("/store-auth/refresh", {
+                                    method: "POST",
+                                    auth: false,
+                                    body: { storeId: loadedStoreId },
+                                })
+                                    .then((refreshRes) => {
+                                        if (cancelled) return;
+                                        setCustomerSession({
+                                            storeId: loadedStoreId,
+                                            customer: refreshRes.customer || null,
+                                        });
+                                    })
+                                    .catch(() => {
+                                        if (cancelled) return;
+                                        setCustomerSession({
+                                            storeId: loadedStoreId,
+                                            customer: null,
+                                        });
+                                    });
+                            } else {
                                 setCustomerSession({
                                     storeId: loadedStoreId,
-                                    token: storedToken,
-                                    customer: meRes.customer || null,
-                                });
-                            })
-                            .catch(() => {
-                                if (cancelled) return;
-                                localStorage.removeItem(storageKey);
-                                setCustomerSession({
-                                    storeId: loadedStoreId,
-                                    token: "",
                                     customer: null,
                                 });
-                            });
-                    }
+                            }
+                        });
                 }
             })
             .catch((err) => {
@@ -347,29 +356,29 @@ function PublicStore({ domainMode = false }) {
     const activeStoreId = current.storeMeta?.storeId || "";
     const activeCustomer =
         customerSession.storeId === activeStoreId ? customerSession.customer : null;
-    const activeToken =
-        customerSession.storeId === activeStoreId ? customerSession.token : "";
 
-    const handleCustomerAuthSuccess = (token, customer) => {
+    const handleCustomerAuthSuccess = (customer) => {
         if (!activeStoreId) return;
-        const storageKey = `tandav_store_customer_token:${activeStoreId}`;
-        if (token) {
-            localStorage.setItem(storageKey, token);
-        }
         setCustomerSession({
             storeId: activeStoreId,
-            token: token || "",
             customer: customer || null,
         });
     };
 
-    const handleCustomerLogout = () => {
+    const handleCustomerLogout = async () => {
         if (activeStoreId) {
-            localStorage.removeItem(`tandav_store_customer_token:${activeStoreId}`);
+            try {
+                await apiFetch("/store-auth/logout", {
+                    method: "POST",
+                    auth: false,
+                    body: { storeId: activeStoreId },
+                });
+            } catch {
+                // Local state clears cleanly
+            }
         }
         setCustomerSession({
             storeId: activeStoreId,
-            token: "",
             customer: null,
         });
     };
@@ -394,7 +403,6 @@ function PublicStore({ domainMode = false }) {
                     storeName={current.config.storeName}
                     templateSlug={current.storeMeta?.templateSlug || "default"}
                     customer={activeCustomer}
-                    customerToken={activeToken}
                     onClose={() => setAuthModalMode(null)}
                     onAuthSuccess={handleCustomerAuthSuccess}
                     onProfileUpdated={(updatedCustomer) =>

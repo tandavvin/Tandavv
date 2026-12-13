@@ -359,8 +359,10 @@ function installPhase1InMemoryDb() {
     };
 
     bindModel(User, store.users, () => ({
+        status: "active",
         canUseInbox: true,
         inboxStorageLimitMb: 2048,
+        refreshTokenHashes: [],
     }));
     bindModel(StoreConfig, store.stores, () => ({
         published: false,
@@ -412,6 +414,7 @@ function installPhase1InMemoryDb() {
     bindModel(StoreCustomer, store.storeCustomers, () => ({
         phone: "",
         status: "active",
+        refreshTokenHashes: [],
         lastLoginAt: null,
         metadata: {},
     }));
@@ -2567,7 +2570,26 @@ async function test(name, fn) {
             assert.equal(String(pubJson.data._id), String(storeA._id));
             assert.equal(pubJson.data.templateId, "modern-store");
 
-            // Same email registers independently on Store A and Store B
+            // Same email registers independently on Store A and Store B using HTTP-only cookies (never returning raw tokens in JSON)
+            const parseSetCookies = (res) => {
+                const rawList =
+                    typeof res.headers.getSetCookie === "function"
+                        ? res.headers.getSetCookie()
+                        : [];
+                const map = {};
+                for (const header of rawList) {
+                    const first = String(header || "").split(";")[0] || "";
+                    const eq = first.indexOf("=");
+                    if (eq > 0) {
+                        map[first.slice(0, eq).trim()] = {
+                            value: first.slice(eq + 1).trim(),
+                            raw: header,
+                        };
+                    }
+                }
+                return map;
+            };
+
             const signupARes = await fetch(`${base}/store-auth/signup`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -2581,10 +2603,18 @@ async function test(name, fn) {
             });
             assert.equal(signupARes.status, 201);
             const signupAJson = await signupARes.json();
-            assert.ok(signupAJson.token);
+            assert.equal(signupAJson.token, undefined);
             assert.equal(signupAJson.customer.storeId, String(storeA._id));
             assert.equal(signupAJson.customer.userId, String(merchant._id));
             assert.equal(signupAJson.customer.templateSlug, "modern-store");
+
+            const cookiesA = parseSetCookies(signupARes);
+            const accessNameA = `store_customer_access_${storeA._id}`;
+            const refreshNameA = `store_customer_refresh_${storeA._id}`;
+            assert.ok(cookiesA[accessNameA]?.value);
+            assert.ok(cookiesA[refreshNameA]?.value);
+            assert.ok(/HttpOnly/i.test(cookiesA[accessNameA].raw));
+            assert.ok(/HttpOnly/i.test(cookiesA[refreshNameA].raw));
 
             const signupBRes = await fetch(`${base}/store-auth/signup`, {
                 method: "POST",
@@ -2598,23 +2628,84 @@ async function test(name, fn) {
             });
             assert.equal(signupBRes.status, 201);
             const signupBJson = await signupBRes.json();
+            assert.equal(signupBJson.token, undefined);
             assert.equal(signupBJson.customer.storeId, String(storeB._id));
             assert.equal(signupBJson.customer.userId, String(merchant._id));
             assert.equal(signupBJson.customer.templateSlug, "creative-agency");
             assert.notEqual(signupAJson.customer.id, signupBJson.customer.id);
 
-            // Store A token is valid on Store A, rejected (403) on Store B
+            const cookiesB = parseSetCookies(signupBRes);
+            const accessNameB = `store_customer_access_${storeB._id}`;
+            assert.ok(cookiesB[accessNameB]?.value);
+
+            // Store A cookie works on Store A, fails (401 missing store B cookie) on Store B
             const meARes = await fetch(`${base}/store-auth/me?storeId=${storeA._id}`, {
-                headers: { Authorization: `Bearer ${signupAJson.token}` },
+                headers: {
+                    Cookie: `${accessNameA}=${cookiesA[accessNameA].value}`,
+                },
             });
             assert.equal(meARes.status, 200);
             const meAJson = await meARes.json();
             assert.equal(meAJson.customer.name, "Riya Store A");
 
             const crossStoreRes = await fetch(`${base}/store-auth/me?storeId=${storeB._id}`, {
-                headers: { Authorization: `Bearer ${signupAJson.token}` },
+                headers: {
+                    Cookie: `${accessNameA}=${cookiesA[accessNameA].value}`,
+                },
             });
-            assert.equal(crossStoreRes.status, 403);
+            assert.equal(crossStoreRes.status, 401);
+
+            // Refresh token rotates access + refresh cookies and rejects reused old refresh token
+            const refreshRes = await fetch(`${base}/store-auth/refresh`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `${refreshNameA}=${cookiesA[refreshNameA].value}`,
+                },
+                body: JSON.stringify({ storeId: String(storeA._id) }),
+            });
+            assert.equal(refreshRes.status, 200);
+            const refreshJson = await refreshRes.json();
+            assert.equal(refreshJson.customer.name, "Riya Store A");
+            const rotatedCookiesA = parseSetCookies(refreshRes);
+            assert.ok(rotatedCookiesA[accessNameA]?.value);
+            assert.ok(rotatedCookiesA[refreshNameA]?.value);
+            assert.notEqual(
+                rotatedCookiesA[refreshNameA].value,
+                cookiesA[refreshNameA].value
+            );
+
+            // Old refresh token is revoked immediately after rotation
+            const reuseOldRefresh = await fetch(`${base}/store-auth/refresh`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `${refreshNameA}=${cookiesA[refreshNameA].value}`,
+                },
+                body: JSON.stringify({ storeId: String(storeA._id) }),
+            });
+            assert.equal(reuseOldRefresh.status, 401);
+
+            // Logout revokes active refresh token and clears cookies
+            const logoutARes = await fetch(`${base}/store-auth/logout`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `${refreshNameA}=${rotatedCookiesA[refreshNameA].value}`,
+                },
+                body: JSON.stringify({ storeId: String(storeA._id) }),
+            });
+            assert.equal(logoutARes.status, 200);
+
+            const refreshAfterLogout = await fetch(`${base}/store-auth/refresh`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `${refreshNameA}=${rotatedCookiesA[refreshNameA].value}`,
+                },
+                body: JSON.stringify({ storeId: String(storeA._id) }),
+            });
+            assert.equal(refreshAfterLogout.status, 401);
 
             // Store A password fails on Store B; Store B password succeeds on Store B
             const wrongLoginB = await fetch(`${base}/store-auth/login`, {
@@ -2697,6 +2788,118 @@ async function test(name, fn) {
                 }),
             });
             assert.equal(stillOkLoginB.status, 200);
+        } finally {
+            await new Promise((resolve) => server.close(resolve));
+            if (prevSecret === undefined) delete process.env.JWT_SECRET;
+            else process.env.JWT_SECRET = prevSecret;
+        }
+    });
+
+    await test("21. Platform TANDAVV user auth issues, rotates, and revokes HTTP-only refresh tokens", async () => {
+        const bcrypt = require("bcryptjs");
+        const prevSecret = process.env.JWT_SECRET;
+        process.env.JWT_SECRET = "phase1-test-secret-phase1-test-secret";
+
+        const hashedPassword = await bcrypt.hash("MerchantPass123!", 10);
+        const user = await User.create({
+            name: "Platform Refresh User",
+            email: "platform-refresh@tandavv.in",
+            username: "platformrefreshuser",
+            password: hashedPassword,
+            role: "user",
+            status: "active",
+        });
+
+        const app = require("../app");
+        const server = app.listen(0);
+        const port = server.address().port;
+        const base = `http://127.0.0.1:${port}/api`;
+
+        const parseSetCookies = (res) => {
+            const rawList =
+                typeof res.headers.getSetCookie === "function"
+                    ? res.headers.getSetCookie()
+                    : [];
+            const map = {};
+            for (const header of rawList) {
+                const first = String(header || "").split(";")[0] || "";
+                const eq = first.indexOf("=");
+                if (eq > 0) {
+                    map[first.slice(0, eq).trim()] = {
+                        value: first.slice(eq + 1).trim(),
+                        raw: header,
+                    };
+                }
+            }
+            return map;
+        };
+
+        try {
+            // Login sets both HttpOnly `token` and `refresh_token` cookies
+            const loginRes = await fetch(`${base}/auth/login`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    email: "platform-refresh@tandavv.in",
+                    password: "MerchantPass123!",
+                }),
+            });
+            assert.equal(loginRes.status, 200);
+            const cookies = parseSetCookies(loginRes);
+            assert.ok(cookies.token?.value);
+            assert.ok(cookies.refresh_token?.value);
+            assert.ok(/HttpOnly/i.test(cookies.token.raw));
+            assert.ok(/HttpOnly/i.test(cookies.refresh_token.raw));
+
+            // Access cookie accesses /auth/me; refresh_token swapped into `token` is rejected
+            const meOk = await fetch(`${base}/auth/me`, {
+                headers: { Cookie: `token=${cookies.token.value}` },
+            });
+            assert.equal(meOk.status, 200);
+
+            const refreshAsAccess = await fetch(`${base}/auth/me`, {
+                headers: { Cookie: `token=${cookies.refresh_token.value}` },
+            });
+            assert.equal(refreshAsAccess.status, 401);
+
+            // POST /api/auth/refresh rotates both cookies cleanly
+            const refreshRes = await fetch(`${base}/auth/refresh`, {
+                method: "POST",
+                headers: { Cookie: `refresh_token=${cookies.refresh_token.value}` },
+            });
+            assert.equal(refreshRes.status, 200);
+            const refreshJson = await refreshRes.json();
+            assert.equal(String(refreshJson.user.id), String(user._id));
+
+            const rotated = parseSetCookies(refreshRes);
+            assert.ok(rotated.token?.value);
+            assert.ok(rotated.refresh_token?.value);
+            assert.notEqual(rotated.refresh_token.value, cookies.refresh_token.value);
+
+            const meAfterRefresh = await fetch(`${base}/auth/me`, {
+                headers: { Cookie: `token=${rotated.token.value}` },
+            });
+            assert.equal(meAfterRefresh.status, 200);
+
+            // Reusing the old refresh_token is rejected
+            const reuseOld = await fetch(`${base}/auth/refresh`, {
+                method: "POST",
+                headers: { Cookie: `refresh_token=${cookies.refresh_token.value}` },
+            });
+            assert.equal(reuseOld.status, 401);
+
+            // Logout revokes current refresh_token and clears cookies
+            const logoutRes = await fetch(`${base}/auth/logout`, {
+                method: "POST",
+                headers: { Cookie: `refresh_token=${rotated.refresh_token.value}` },
+            });
+            assert.equal(logoutRes.status, 200);
+
+            const refreshAfterLogout = await fetch(`${base}/auth/refresh`, {
+                method: "POST",
+                headers: { Cookie: `refresh_token=${rotated.refresh_token.value}` },
+            });
+            assert.equal(refreshAfterLogout.status, 401);
         } finally {
             await new Promise((resolve) => server.close(resolve));
             if (prevSecret === undefined) delete process.env.JWT_SECRET;

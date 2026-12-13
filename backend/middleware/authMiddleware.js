@@ -23,6 +23,13 @@ const verifyToken = async (req, res, next) => {
     try {
         const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
+        if (decoded?.scope === "platform_refresh") {
+            return res.status(401).json({
+                success: false,
+                message: "Invalid access token.",
+            });
+        }
+
         const userId = decoded.id || decoded.userId;
 
         if (!userId) {

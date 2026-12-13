@@ -114,6 +114,13 @@ const userSchema = new mongoose.Schema(
             default: false,
             select: false,
         },
+
+        // SHA-256 hashes of active HTTP-only refresh tokens
+        refreshTokenHashes: {
+            type: [String],
+            default: [],
+            select: false,
+        },
     },
     {
         timestamps: true,
