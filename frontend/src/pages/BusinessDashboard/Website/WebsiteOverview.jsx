@@ -129,6 +129,7 @@ export default function WebsiteOverview() {
       await apiFetch(`/config/${encodeURIComponent(targetStoreId)}/primary`, {
         method: "PATCH",
       });
+      window.dispatchEvent(new CustomEvent("tandavv:workspace-updated"));
       fetchWebsiteData();
     } catch (err) {
       console.error("Failed to switch primary website:", err);
@@ -175,7 +176,7 @@ export default function WebsiteOverview() {
       };
     }
 
-    if (effectivePlan === "starter") {
+    if (!allowSubdomain && !allowCustomDomain) {
       return {
         label: "Starter URL (/s/:slug)",
         color: "bg-blue-50 text-blue-700",

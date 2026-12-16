@@ -29,6 +29,7 @@ import Pages from "./pages/BusinessDashboard/Website/Pages";
 import Domain from "./pages/BusinessDashboard/Website/Domain";
 import DomainSettings from "./pages/BusinessDashboard/Website/DomainSettings";
 import ManagePages from "./pages/BusinessDashboard/Website/ManagePages";
+import SEOSettings from "./pages/BusinessDashboard/Website/SEOSettings";
 
 import Products from "./pages/BusinessDashboard/Products/Products";
 import AddProduct from "./pages/BusinessDashboard/Products/AddProduct";
@@ -238,6 +239,7 @@ const renderBusinessRoutes = ({ portalsEnabled, fallbackTo = "/dashboard" }) => 
         <Route path="website/domain" element={<Domain />} />
         <Route path="website/domain/settings" element={<DomainSettings />} />
         <Route path="website/manage-pages" element={<ManagePages />} />
+        <Route path="website/seo" element={<SEOSettings />} />
 
         {/* Products */}
         <Route path="products" element={<Products />} />

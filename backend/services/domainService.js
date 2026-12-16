@@ -611,11 +611,24 @@ const getUserDomainOverview = async (userId) => {
             (storeKey && entitlementsByStore.get(storeKey)) ||
             getPlanEntitlements(purchase?.plan || st?.plan || "starter");
 
+        const isDomainAllowedByPlan = (d) =>
+            (d.domainType === "custom" && Boolean(ents.allowCustomDomain)) ||
+            (d.domainType === "subdomain" && Boolean(ents.allowSubdomain));
+
         const activeDomain =
             storeDomains.find(
-                (d) => d.isPrimary && d.status === "active" && d.isRoutingReady
+                (d) =>
+                    isDomainAllowedByPlan(d) &&
+                    d.isPrimary &&
+                    d.status === "active" &&
+                    d.isRoutingReady
             ) ||
-            storeDomains.find((d) => d.status === "active" && d.isRoutingReady) ||
+            storeDomains.find(
+                (d) =>
+                    isDomainAllowedByPlan(d) &&
+                    d.status === "active" &&
+                    d.isRoutingReady
+            ) ||
             null;
 
         const tplDoc =

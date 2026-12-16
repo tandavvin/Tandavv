@@ -8,6 +8,27 @@
  * - pro: `/s/:slug` and `*.tandavv.in` subdomain allowed; custom domain blocked.
  * - business_growth: `/s/:slug`, subdomain, and custom domain allowed.
  */
+export function getPlatformSlugOrigin() {
+    const hostname =
+        typeof window !== "undefined" ? window.location.hostname.toLowerCase() : "";
+    const isTandavvHost =
+        hostname === "tandavv.in" || hostname.endsWith(".tandavv.in");
+
+    if (isTandavvHost) {
+        return "https://tandavv.in";
+    }
+
+    return typeof window !== "undefined"
+        ? window.location.origin
+        : "https://tandavv.in";
+}
+
+export function getPlatformStoreSlugUrl(slug) {
+    const cleanSlug = slug ? String(slug).trim() : "";
+    if (!cleanSlug) return null;
+    return `${getPlatformSlugOrigin()}/s/${cleanSlug}`;
+}
+
 export function resolvePlanStoreUrls(store, entitlements = null, domains = []) {
     if (!store) {
         return {
@@ -40,13 +61,8 @@ export function resolvePlanStoreUrls(store, entitlements = null, domains = []) {
         typeof window !== "undefined" ? window.location.hostname.toLowerCase() : "";
     const isTandavvHost =
         hostname === "tandavv.in" || hostname.endsWith(".tandavv.in");
-    const slugOrigin = isTandavvHost
-        ? "https://tandavv.in"
-        : typeof window !== "undefined"
-          ? window.location.origin
-          : "https://tandavv.in";
 
-    const slugUrl = slug ? `${slugOrigin}/s/${slug}` : null;
+    const slugUrl = getPlatformStoreSlugUrl(slug);
     const subdomainHost =
         allowSubdomain && slug ? `${slug}.tandavv.in` : null;
 

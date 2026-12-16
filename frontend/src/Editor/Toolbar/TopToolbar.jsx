@@ -45,7 +45,7 @@ export default function TopToolbar({
 
     const planUrls = resolvePlanStoreUrls(
         { slug: meta?.slug, plan: meta?.plan || "starter" },
-        null,
+        meta?.entitlements || null,
         meta?.domains || []
     );
 

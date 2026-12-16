@@ -88,6 +88,7 @@ export default function TemplateEditor() {
         published: false,
         slug: "",
         plan: "starter",
+        entitlements: null,
         domains: [],
     });
     const [savedConfig, setSavedConfig] = useState(null);
@@ -456,23 +457,32 @@ export default function TemplateEditor() {
                     published: !!res.data.published,
                     slug: res.data.slug || "",
                     plan: res.data.plan || "starter",
+                    entitlements: null,
                     domains: [],
                 });
 
                 apiFetch("/domains/overview")
                     .then((domainRes) => {
                         if (cancelled) return;
-                        const storesList = Array.isArray(domainRes?.data?.stores)
-                            ? domainRes.data.stores
+                        const itemsList = Array.isArray(domainRes?.data?.items)
+                            ? domainRes.data.items
                             : [];
-                        const match = storesList.find(
-                            (s) => String(s._id) === String(res.data._id || storeId)
+                        const match = itemsList.find(
+                            (item) =>
+                                String(item?.store?.id || "") ===
+                                String(res.data._id || storeId)
                         );
                         if (match) {
                             setMeta((prev) => ({
                                 ...prev,
-                                plan: match.effectivePlan || match.plan || prev.plan,
-                                domains: Array.isArray(match.domains) ? match.domains : [],
+                                plan:
+                                    match.entitlements?.effectivePlan ||
+                                    match.store?.plan ||
+                                    prev.plan,
+                                entitlements: match.entitlements || null,
+                                domains: Array.isArray(match.domains)
+                                    ? match.domains
+                                    : [],
                             }));
                         }
                     })

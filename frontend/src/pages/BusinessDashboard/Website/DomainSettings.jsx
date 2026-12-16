@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { apiFetch } from "../../../utils/api";
+import { resolvePlanStoreUrls } from "../../../utils/storeUrl";
 
 const PLAN_LABELS = {
   starter: "Starter",
@@ -169,8 +170,11 @@ export default function DomainSettings() {
         if (!subAllowed && customAllowed) {
           setDomainType("custom");
           setDomain("");
-        } else {
+        } else if (subAllowed) {
+          setDomainType("subdomain");
           setDomain(currentStore.slug ? `${currentStore.slug}.tandavv.in` : "");
+        } else {
+          setDomain("");
         }
       })
       .catch((err) => {
@@ -458,6 +462,15 @@ export default function DomainSettings() {
   }
 
   // --------------------------------------------------
+  // DERIVED PLAN STORE URLS
+  // --------------------------------------------------
+
+  const {
+    slugUrl: starterSlugUrl,
+    liveUrl: storeLiveUrl,
+  } = resolvePlanStoreUrls(store, entitlements, domains);
+
+  // --------------------------------------------------
   // UI
   // --------------------------------------------------
 
@@ -535,16 +548,30 @@ export default function DomainSettings() {
         </div>
 
         <div className="mt-5 rounded-lg bg-gray-50 p-4">
-          <p className="text-xs font-medium uppercase tracking-wide text-gray-500">
-            Your TANDAVV storefront path
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-medium uppercase tracking-wide text-gray-500">
+              Your TANDAVV storefront URL
+            </p>
+            {store.published && (starterSlugUrl || storeLiveUrl) && (
+              <a
+                href={starterSlugUrl || storeLiveUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs font-semibold text-orange-600 hover:underline"
+              >
+                Open Storefront ↗
+              </a>
+            )}
+          </div>
 
           <p className="mt-2 break-all font-semibold text-gray-900">
-            /s/{store.slug}
+            {starterSlugUrl || "Publish your storefront in the editor to generate your /s/:slug URL"}
           </p>
 
           <p className="mt-1 text-xs text-gray-500">
-            This URL is available independently of custom domain registration.
+            {!canRegisterSubdomain && !canRegisterCustomDomain
+              ? "Starter plan stores use https://tandavv.in/s/:slug. Custom domains and *.tandavv.in subdomains require Pro or Business Growth."
+              : "This URL remains available independently of custom domain registration."}
           </p>
         </div>
       </div>

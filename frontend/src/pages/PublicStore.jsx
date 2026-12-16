@@ -201,6 +201,7 @@ function PublicStore({ domainMode = false }) {
         storeMeta: null,
         config: null,
         notFound: false,
+        restricted: false,
         suspended: false,
         error: "",
     });
@@ -291,6 +292,7 @@ function PublicStore({ domainMode = false }) {
                     storeMeta: null,
                     config: null,
                     notFound: err.status === 404,
+                    restricted: err.code === "SUBSCRIPTION_DOMAIN_RESTRICTED",
                     suspended: err.code === "STORE_SUSPENDED",
                     error: err.message,
                 });
@@ -315,6 +317,15 @@ function PublicStore({ domainMode = false }) {
 
     if (current.suspended) {
         return <SuspendedStore />;
+    }
+
+    if (current.restricted) {
+        return (
+            <NotFound
+                title="Domain not active on this plan"
+                text={current.error}
+            />
+        );
     }
 
     if (current.notFound) {

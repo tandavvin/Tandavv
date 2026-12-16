@@ -501,10 +501,10 @@ export default function LandingPage() {
         </div>
         <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-4">
           {[
-            { step: "01", title: "Create Your Account", desc: "Sign up on Tandavv in seconds and set up your brand profile.", icon: "👤" },
-            { step: "02", title: "Pick a Pro Template", desc: "Choose from curated industry-specific storefront designs tailored to convert.", icon: "🎯" },
-            { step: "03", title: "Customize & Add Products", desc: "Personalize text, images, and upload products using our easy visual builder.", icon: "✨" },
-            { step: "04", title: "Launch & Grow", desc: "Publish your store instantly to a custom subdomain or your own domain name.", icon: "🚀" },
+            { step: "01", title: "Create Your Account", desc: "Sign up on Tandavv in seconds and set up your brand profile."},
+            { step: "02", title: "Pick a Pro Template", desc: "Choose from curated industry-specific storefront designs tailored to convert."},
+            { step: "03", title: "Customize & Add Products", desc: "Personalize text, images, and upload products using our easy visual builder."},
+            { step: "04", title: "Launch & Grow", desc: "Publish your store instantly to a custom subdomain or your own domain name."},
           ].map((s) => (
             <div key={s.step} className="group relative space-y-4 rounded-3xl border border-slate-100 bg-slate-50 p-8 transition hover:border-orange-200">
               <div className="flex items-center justify-between">

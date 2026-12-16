@@ -1,7 +1,7 @@
 // src/pages/BusinessDashboard/Overview.jsx
 
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
     IndianRupee,
@@ -63,6 +63,8 @@ function formatDate(date) {
 function WebsiteStatus({
     stores,
     primaryStore,
+    primaryEntitlements,
+    primaryDomains,
     loading,
     error,
     onRetry,
@@ -134,7 +136,11 @@ function WebsiteStatus({
         allowCustomDomain,
         displayUrl,
         liveUrl,
-    } = resolvePlanStoreUrls(primaryStoreToRender);
+    } = resolvePlanStoreUrls(
+        primaryStoreToRender,
+        primaryEntitlements,
+        primaryDomains
+    );
 
     return (
         <section className="rounded-2xl border border-gray-200 bg-white p-5">
@@ -298,6 +304,7 @@ function WebsiteStatus({
 
 export default function Overview() {
     const [stores, setStores] = useState([]);
+    const [domainOverviewItems, setDomainOverviewItems] = useState([]);
     const [loadingStores, setLoadingStores] = useState(true);
     const [storeError, setStoreError] = useState("");
     const [reloadKey, setReloadKey] = useState(0);
@@ -311,8 +318,16 @@ export default function Overview() {
     useEffect(() => {
         const controller = new AbortController();
 
-        apiFetch("/config/all", { signal: controller.signal })
-            .then((response) => {
+        Promise.all([
+            apiFetch("/config/all", { signal: controller.signal }),
+            apiFetch("/domains/overview", { signal: controller.signal }).catch(
+                (err) => {
+                    if (err.name === "AbortError") throw err;
+                    return null;
+                }
+            ),
+        ])
+            .then(([response, domainRes]) => {
                 const storeList = Array.isArray(response.data)
                     ? response.data
                     : Array.isArray(response.stores)
@@ -321,8 +336,13 @@ export default function Overview() {
                             ? response.data.stores
                             : [];
 
+                const overviewItems = Array.isArray(domainRes?.data?.items)
+                    ? domainRes.data.items
+                    : [];
+
                 setStoreError("");
                 setStores(storeList);
+                setDomainOverviewItems(overviewItems);
             })
             .catch((error) => {
                 if (error.name === "AbortError") return;
@@ -338,8 +358,21 @@ export default function Overview() {
         return () => controller.abort();
     }, [reloadKey]);
 
+    const overviewByStoreId = useMemo(() => {
+        const map = new Map();
+        for (const item of domainOverviewItems) {
+            if (item?.store?.id) {
+                map.set(String(item.store.id), item);
+            }
+        }
+        return map;
+    }, [domainOverviewItems]);
+
     const primaryStore =
         stores.find((store) => store.isPrimary === true) || stores[0] || null;
+    const primaryOverview = primaryStore?._id
+        ? overviewByStoreId.get(String(primaryStore._id)) || null
+        : null;
 
     const activePublishedStore =
         primaryStore &&
@@ -354,8 +387,16 @@ export default function Overview() {
                       store.slug
               );
 
+    const activeOverview = activePublishedStore?._id
+        ? overviewByStoreId.get(String(activePublishedStore._id)) || null
+        : null;
+
     const viewWebsiteUrl = activePublishedStore
-        ? `${window.location.origin}/s/${activePublishedStore.slug}`
+        ? resolvePlanStoreUrls(
+              activePublishedStore,
+              activeOverview?.entitlements || null,
+              activeOverview?.domains || []
+          ).liveUrl
         : null;
 
     const editWebsiteTarget = primaryStore?._id
@@ -420,6 +461,8 @@ export default function Overview() {
                 <WebsiteStatus
                     stores={stores}
                     primaryStore={primaryStore}
+                    primaryEntitlements={primaryOverview?.entitlements || null}
+                    primaryDomains={primaryOverview?.domains || []}
                     loading={loadingStores}
                     error={storeError}
                     onRetry={triggerReload}

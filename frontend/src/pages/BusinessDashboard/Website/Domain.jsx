@@ -21,6 +21,7 @@ import {
 
 import { apiFetch } from "../../../utils/api";
 import { formatPaiseToINR } from "../../../utils/templateApi";
+import { resolvePlanStoreUrls } from "../../../utils/storeUrl";
 
 const FILTER_OPTIONS = [
   { id: "all", label: "All Purchases" },
@@ -360,11 +361,8 @@ export default function Domain() {
             const sub = item.subscription || null;
             const domainList = Array.isArray(item.domains) ? item.domains : [];
 
-            const liveUrl = item.activeDomain
-              ? `https://${item.activeDomain}`
-              : st?.pathUrl
-              ? `${window.location.origin}${st.pathUrl}`
-              : null;
+            const planUrls = resolvePlanStoreUrls(st, ent, domainList);
+            const liveUrl = st?.published ? planUrls.liveUrl : null;
 
             return (
               <section
@@ -477,8 +475,8 @@ export default function Domain() {
                       >
                         <Globe size={14} />
                         {ent.allowSubdomain || ent.allowCustomDomain
-                          ? "Domains"
-                          : "Domain"}
+                          ? "Manage Domains"
+                          : "Storefront URL"}
                       </button>
                     )}
 
@@ -510,9 +508,7 @@ export default function Domain() {
                       </span>
                     </div>
                     <p className="mt-2 truncate text-xs font-semibold text-gray-900">
-                      {st?.pathUrl
-                        ? `${window.location.origin}${st.pathUrl}`
-                        : "Publish website to generate slug"}
+                      {planUrls.slugUrl || "Publish website to generate slug"}
                     </p>
                   </div>
 
@@ -537,7 +533,7 @@ export default function Domain() {
                     <p className="mt-2 truncate text-xs font-semibold text-gray-900">
                       {ent.allowSubdomain
                         ? st?.suggestedSubdomain || "Set store slug to enable subdomain"
-                        : "Not included in current template plan"}
+                        : "Blocked on Starter (Requires Pro or Business)"}
                     </p>
                   </div>
 
@@ -562,7 +558,7 @@ export default function Domain() {
                     <p className="mt-2 truncate text-xs font-semibold text-gray-900">
                       {ent.allowCustomDomain
                         ? item.activeDomain || "Connect www.yourdomain.com"
-                        : "Upgrade plan for custom domain support"}
+                        : "Blocked (Requires Business Growth plan)"}
                     </p>
                   </div>
                 </div>
@@ -576,7 +572,9 @@ export default function Domain() {
                   {domainList.length === 0 ? (
                     <p className="mt-2 text-xs text-gray-500">
                       No custom domains or subdomains registered yet for this template storefront.
-                      {st?.pathUrl ? ` Currently accessible via ${st.pathUrl}.` : ""}
+                      {planUrls.slugUrl
+                        ? ` Currently accessible via ${planUrls.slugUrl}.`
+                        : ""}
                     </p>
                   ) : (
                     <div className="mt-3 divide-y divide-gray-100 rounded-xl border border-gray-200">

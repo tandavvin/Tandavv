@@ -224,11 +224,16 @@ const resolvePublicStore = async (inputDomain) => {
         (resolvedDomainType === "subdomain" &&
             !entitlements.allowSubdomain)
     ) {
-        throw new AppError(
-            403,
-            "This domain is temporarily inactive because the storefront's paid subscription has expired.",
-            { code: "SUBSCRIPTION_DOMAIN_RESTRICTED" }
-        );
+        const restrictedMessage = entitlements.isDowngraded
+            ? "This domain is temporarily inactive because the storefront's paid subscription has expired."
+            : resolvedDomainType === "custom"
+              ? "Custom domains are not enabled on this storefront's current plan."
+              : `TANDAVV subdomains are not included in the Starter plan. Visit this storefront at tandavv.in/s/${store.slug || ""}.`;
+
+        throw new AppError(403, restrictedMessage, {
+            code: "SUBSCRIPTION_DOMAIN_RESTRICTED",
+            ...(store.slug ? { storefrontPath: `/s/${store.slug}` } : {}),
+        });
     }
 
     return preparePublicStore(store);

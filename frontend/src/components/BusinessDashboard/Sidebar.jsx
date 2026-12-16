@@ -1,14 +1,11 @@
 // components/BusinessDashboard/Sidebar.jsx
 
-
-import { useEffect, useState } from "react";
-import { NavLink, useLocation } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { NavLink, Link, useLocation } from "react-router-dom";
 
 import {
   LayoutDashboard,
   Globe,
-  FileText,
-  Files,
   Package,
   ShoppingCart,
   Users,
@@ -23,130 +20,128 @@ import {
   LayoutTemplate,
   Receipt,
   Inbox,
+  Sparkles,
+  AlertTriangle,
 } from "lucide-react";
 
 import { apiFetch, getStoredUser } from "../../utils/api";
 import { buildPortalUrl, isSubdomainPortalsEnabled } from "../../utils/portalHost";
 
-const groups = [
-  {
-    label: "WORKSPACE",
-    items: [
-      {
-        label: "Overview",
-        to: "/dashboard",
-        Icon: LayoutDashboard,
-      },
-      {
-        label: "Inbox",
-        to: "/dashboard/notifications",
-        Icon: Inbox,
-      },
-      {
-        label: "My Website",
-        Icon: Globe,
-        children: [
-          {
-            label: "Website Overview",
-            to: "/dashboard/website",
-          },
-          {
-            label: "Pages",
-            to: "/dashboard/website/pages",
-          },
-          {
-            label: "Domains",
-            to: "/dashboard/website/domain",
-          },
-          {
-            label: "SEO Settings",
-            to: "/dashboard/website/seo"
-          }
-        ],
-      },
-      {
-        label: "Products",
-        to: "/dashboard/products",
-        Icon: Package,
-      },
-      {
-        label: "Orders",
-        to: "/dashboard/orders",
-        Icon: ShoppingCart,
-      },
-      {
-        label: "Customers",
-        to: "/dashboard/customers",
-        Icon: Users,
-      },
-      {
-        label: "Templates",
-        to: "/dashboard/templates",
-        Icon: LayoutTemplate,
-      },
-      {
-        label: "Purchases",
-        to: "/dashboard/purchases",
-        Icon: Receipt,
-      },
-    ],
+const DEFAULT_PLAN_CAPABILITIES = {
+  starter: {
+    planId: "starter",
+    planName: "Starter Plan",
+    allowSubdomain: false,
+    allowCustomDomain: false,
+    allowTeamManagement: false,
+    allowSeo: true,
+    seoLevel: "basic",
+    maxStores: 1,
+    maxProducts: 10,
   },
-  {
-    label: "GROW YOUR BUSINESS",
-    items: [
-      {
-        label: "Marketing",
-        to: "/dashboard/marketing",
-        Icon: Megaphone,
-      },
-      {
-        label: "Analytics",
-        to: "/dashboard/analytics",
-        Icon: ChartNoAxesCombined,
-      },
-      {
-        label: "Team Management",
-        to: "/dashboard/team",
-        Icon: UserRoundCog,
-      },
-      {
-        label: "Billing",
-        to: "/dashboard/billing",
-        Icon: CreditCard,
-      },
-    ],
+  pro: {
+    planId: "pro",
+    planName: "Pro Storefront Plan",
+    allowSubdomain: true,
+    allowCustomDomain: false,
+    allowTeamManagement: false,
+    allowSeo: true,
+    seoLevel: "advanced",
+    maxStores: 1,
+    maxProducts: null,
   },
-  {
-    label: "PREFERENCES",
-    items: [
-      {
-        label: "Settings",
-        to: "/dashboard/settings",
-        Icon: Settings,
-      },
-      {
-        label: "Help & Support",
-        to: "/dashboard/support",
-        Icon: Headset,
-      },
-    ],
+  business_growth: {
+    planId: "business_growth",
+    planName: "Business Growth Plan",
+    allowSubdomain: true,
+    allowCustomDomain: true,
+    allowTeamManagement: true,
+    allowSeo: true,
+    seoLevel: "advanced",
+    maxStores: 3,
+    maxProducts: null,
   },
-];
+};
 
-const formatPlanName = (plan) => {
+const formatPlanName = (plan, customName = "") => {
+  if (customName && String(customName).trim()) {
+    const trimmed = String(customName).trim();
+    return /plan$/i.test(trimmed) ? trimmed : `${trimmed} Plan`;
+  }
+
   const plans = {
     starter: "Starter Plan",
-    pro: "Pro Plan",
+    pro: "Pro Storefront Plan",
     business_growth: "Business Growth Plan",
     free: "Free Plan",
   };
 
-  if (!plan) return "Free Plan";
+  if (!plan) return "Starter Plan";
 
   return (
-    plans[plan.toLowerCase()] ||
-    `${plan.replace(/[_-]/g, " ")} Plan`
+    plans[String(plan).toLowerCase()] ||
+    `${String(plan).replace(/[_-]/g, " ")} Plan`
   );
+};
+
+const buildWorkspaceFromStore = (store, ent = null) => {
+  if (!store?._id) {
+    return {
+      hasStore: false,
+      storeId: "",
+      name: "No Storefront Yet",
+      slug: "",
+      templateId: "modern-store",
+      planId: "starter",
+      planLabel: "No Template Selected",
+      allowSubdomain: false,
+      allowCustomDomain: false,
+      allowTeamManagement: false,
+      allowSeo: false,
+      seoLevel: "none",
+      maxStores: 0,
+      maxProducts: 0,
+      isInGracePeriod: false,
+      graceDaysRemaining: 0,
+      isDowngraded: false,
+    };
+  }
+
+  const normalizedPlan = String(
+    ent?.effectivePlan || store.plan || "starter"
+  ).toLowerCase();
+  const fallback =
+    DEFAULT_PLAN_CAPABILITIES[normalizedPlan] || DEFAULT_PLAN_CAPABILITIES.starter;
+
+  return {
+    hasStore: true,
+    storeId: String(store._id),
+    name: store.storeName || "My Storefront",
+    slug: store.slug || "",
+    templateId:
+      store.templateId && store.templateId !== "default"
+        ? store.templateId
+        : "modern-store",
+    planId: normalizedPlan,
+    planLabel: formatPlanName(normalizedPlan, ent?.planName),
+    allowSubdomain: ent ? Boolean(ent.allowSubdomain) : fallback.allowSubdomain,
+    allowCustomDomain: ent
+      ? Boolean(ent.allowCustomDomain)
+      : fallback.allowCustomDomain,
+    allowTeamManagement: ent
+      ? Boolean(ent.allowTeamManagement)
+      : fallback.allowTeamManagement,
+    allowSeo: ent ? ent.allowSeo !== false : fallback.allowSeo,
+    seoLevel: ent?.seoLevel || fallback.seoLevel,
+    maxStores: Number(ent?.maxStores || fallback.maxStores || 1),
+    maxProducts:
+      ent && ent.maxProducts !== undefined
+        ? ent.maxProducts
+        : fallback.maxProducts,
+    isInGracePeriod: Boolean(ent?.isInGracePeriod),
+    graceDaysRemaining: Number(ent?.graceDaysRemaining || 0),
+    isDowngraded: Boolean(ent?.isDowngraded),
+  };
 };
 
 export default function Sidebar({
@@ -157,59 +152,221 @@ export default function Sidebar({
 }) {
   const location = useLocation();
 
-  const [workspace, setWorkspace] = useState({
-    name: "My Business",
-    plan: "Free Plan",
-  });
-
+  const [workspace, setWorkspace] = useState(() => buildWorkspaceFromStore(null));
   const [workspaceLoading, setWorkspaceLoading] = useState(true);
 
-  // Automatically expand My Website on its routes.
-  const [websiteOpen, setWebsiteOpen] = useState(
-    location.pathname.startsWith("/dashboard/website")
-  );
+  const isWebsiteRoute = location.pathname.startsWith("/dashboard/website");
+  const [websiteManualOpen, setWebsiteManualOpen] = useState(null);
+  const websiteOpen =
+    websiteManualOpen !== null ? websiteManualOpen : isWebsiteRoute;
+
+  const refreshWorkspace = useCallback(async () => {
+    try {
+      const response = await apiFetch("/config");
+      const store = response?.data || null;
+
+      if (!store?._id) {
+        setWorkspace(buildWorkspaceFromStore(null));
+        return;
+      }
+
+      const entRes = await apiFetch(
+        `/subscriptions/store/${encodeURIComponent(store._id)}/entitlements`
+      ).catch(() => null);
+
+      setWorkspace(buildWorkspaceFromStore(store, entRes?.data || null));
+    } catch (error) {
+      console.error("Failed to load workspace information:", error);
+    } finally {
+      setWorkspaceLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    if (location.pathname.startsWith("/dashboard/website")) {
-      setWebsiteOpen(true);
-    }
+    let active = true;
+
+    apiFetch("/config")
+      .then(async (response) => {
+        if (!active) return;
+        const store = response?.data || null;
+
+        if (!store?._id) {
+          setWorkspace(buildWorkspaceFromStore(null));
+          return;
+        }
+
+        const entRes = await apiFetch(
+          `/subscriptions/store/${encodeURIComponent(store._id)}/entitlements`
+        ).catch(() => null);
+
+        if (!active) return;
+        setWorkspace(buildWorkspaceFromStore(store, entRes?.data || null));
+      })
+      .catch((error) => {
+        console.error("Failed to load workspace information:", error);
+      })
+      .finally(() => {
+        if (active) {
+          setWorkspaceLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
   }, [location.pathname]);
 
   useEffect(() => {
-    let mounted = true;
-
-    const loadWorkspace = async () => {
-      try {
-        const response = await apiFetch("/config");
-        const store = response?.data;
-
-        if (mounted && store) {
-          setWorkspace({
-            name: store.storeName || "My Business",
-            plan: formatPlanName(store.plan),
-          });
-        }
-      } catch (error) {
-        console.error(
-          "Failed to load workspace information:",
-          error
-        );
-      } finally {
-        if (mounted) {
-          setWorkspaceLoading(false);
-        }
-      }
+    const onWorkspaceUpdated = () => {
+      refreshWorkspace();
     };
-
-    loadWorkspace();
-
+    window.addEventListener("tandavv:workspace-updated", onWorkspaceUpdated);
     return () => {
-      mounted = false;
+      window.removeEventListener("tandavv:workspace-updated", onWorkspaceUpdated);
     };
-  }, []);
+  }, [refreshWorkspace]);
+
+  const groups = useMemo(() => {
+    const canUseInbox = getStoredUser()?.canUseInbox !== false;
+
+    if (!workspaceLoading && !workspace.hasStore) {
+      return [
+        {
+          label: "WORKSPACE",
+          items: [
+            { label: "Overview", to: "/dashboard", Icon: LayoutDashboard },
+            ...(canUseInbox
+              ? [{ label: "Inbox", to: "/dashboard/notifications", Icon: Inbox }]
+              : []),
+            { label: "Templates", to: "/dashboard/templates", Icon: LayoutTemplate },
+            { label: "Purchases", to: "/dashboard/purchases", Icon: Receipt },
+          ],
+        },
+        {
+          label: "ACCOUNT",
+          items: [
+            { label: "Billing", to: "/dashboard/billing", Icon: CreditCard },
+            { label: "Settings", to: "/dashboard/settings", Icon: Settings },
+            { label: "Help & Support", to: "/dashboard/support", Icon: Headset },
+          ],
+        },
+      ];
+    }
+
+    const domainChildLabel =
+      workspace.allowSubdomain || workspace.allowCustomDomain
+        ? "Domains"
+        : "Site URL";
+
+    const domainBadge = workspace.allowCustomDomain
+      ? "Custom"
+      : workspace.allowSubdomain
+        ? "Subdomain"
+        : "/s/:slug";
+
+    const websiteChildren = [
+      { label: "Website Overview", to: "/dashboard/website" },
+      { label: "Pages", to: "/dashboard/website/pages" },
+      { label: domainChildLabel, to: "/dashboard/website/domain", badge: domainBadge },
+      ...(workspace.allowSeo && workspace.seoLevel !== "none"
+        ? [
+            {
+              label: "SEO Settings",
+              to: "/dashboard/website/seo",
+              badge: workspace.seoLevel === "advanced" ? "Advanced" : "Basic",
+            },
+          ]
+        : []),
+    ];
+
+    const growBusinessItems = [
+      { label: "Marketing", to: "/dashboard/marketing", Icon: Megaphone },
+      ...(workspace.planId !== "starter"
+        ? [
+            {
+              label: "Analytics",
+              to: "/dashboard/analytics",
+              Icon: ChartNoAxesCombined,
+            },
+          ]
+        : []),
+      ...(workspace.allowTeamManagement
+        ? [
+            {
+              label: "Team Management",
+              to: "/dashboard/team",
+              Icon: UserRoundCog,
+            },
+          ]
+        : []),
+      { label: "Billing", to: "/dashboard/billing", Icon: CreditCard },
+    ];
+
+    return [
+      {
+        label: "WORKSPACE",
+        items: [
+          { label: "Overview", to: "/dashboard", Icon: LayoutDashboard },
+          ...(canUseInbox
+            ? [{ label: "Inbox", to: "/dashboard/notifications", Icon: Inbox }]
+            : []),
+          {
+            label: "My Website",
+            Icon: Globe,
+            children: websiteChildren,
+          },
+          {
+            label: "Products",
+            to: "/dashboard/products",
+            Icon: Package,
+            badge:
+              workspace.maxProducts !== null && workspace.maxProducts > 0
+                ? `Max ${workspace.maxProducts}`
+                : null,
+          },
+          { label: "Orders", to: "/dashboard/orders", Icon: ShoppingCart },
+          { label: "Customers", to: "/dashboard/customers", Icon: Users },
+          { label: "Templates", to: "/dashboard/templates", Icon: LayoutTemplate },
+          { label: "Purchases", to: "/dashboard/purchases", Icon: Receipt },
+        ],
+      },
+      {
+        label: "GROW YOUR BUSINESS",
+        items: growBusinessItems,
+      },
+      {
+        label: "PREFERENCES",
+        items: [
+          { label: "Settings", to: "/dashboard/settings", Icon: Settings },
+          { label: "Help & Support", to: "/dashboard/support", Icon: Headset },
+        ],
+      },
+    ];
+  }, [workspace, workspaceLoading]);
+
+  const planSummaryText = useMemo(() => {
+    if (!workspace.hasStore) return "";
+    const parts = [];
+    if (workspace.maxStores > 1) {
+      parts.push(`Up to ${workspace.maxStores} stores`);
+    }
+    parts.push(
+      workspace.maxProducts === null
+        ? "Unlimited products"
+        : `${workspace.maxProducts} products`
+    );
+    parts.push(
+      workspace.allowCustomDomain
+        ? "Custom domain"
+        : workspace.allowSubdomain
+          ? "Subdomain"
+          : "/s/:slug URL"
+    );
+    return parts.join(" · ");
+  }, [workspace]);
 
   const linkClass = ({ isActive }) =>
-    `flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium transition ${
+    `flex items-center justify-between gap-2 rounded-xl px-3 py-3 text-sm font-medium transition ${
       isActive
         ? "bg-[#FF7200] text-white shadow-md shadow-orange-200"
         : "text-gray-600 hover:bg-orange-50 hover:text-[#FF7200]"
@@ -255,7 +412,7 @@ export default function Sidebar({
           </button>
         </div>
 
-        {/* Current Workspace */}
+        {/* Current Workspace & Template Plan */}
         <div className="mx-4 mt-5 rounded-xl border border-orange-100 bg-orange-50 p-3">
           <p className="text-[10px] font-bold tracking-widest text-gray-500">
             CURRENT WORKSPACE
@@ -268,17 +425,57 @@ export default function Sidebar({
               className="truncate text-sm font-semibold text-gray-900"
               title={workspace.name}
             >
-              {workspaceLoading
-                ? "Loading workspace..."
-                : workspace.name}
+              {workspaceLoading ? "Loading workspace..." : workspace.name}
             </span>
           </div>
 
-          <p className="mt-1 pl-6 text-xs text-gray-500">
-            {workspaceLoading
-              ? "Loading plan..."
-              : workspace.plan}
+          <p className="mt-1 pl-6 text-xs font-medium text-gray-700">
+            {workspaceLoading ? "Loading plan..." : workspace.planLabel}
           </p>
+
+          {!workspaceLoading && workspace.hasStore && (
+            <>
+              <p className="mt-1 pl-6 text-[10px] leading-relaxed text-gray-500">
+                {planSummaryText}
+              </p>
+
+              {workspace.isInGracePeriod && (
+                <p className="mt-1.5 inline-flex items-center gap-1 pl-6 text-[10px] font-semibold text-amber-700">
+                  <AlertTriangle size={11} />
+                  Grace period ({workspace.graceDaysRemaining}d left)
+                </p>
+              )}
+
+              {!workspace.allowCustomDomain && (
+                <div className="mt-2 pl-6">
+                  <Link
+                    to={`/dashboard/templates/${encodeURIComponent(
+                      workspace.templateId
+                    )}/checkout?storeId=${encodeURIComponent(
+                      workspace.storeId
+                    )}&mode=upgrade`}
+                    onClick={onClose}
+                    className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-[#EA580C] shadow-xs ring-1 ring-orange-200 transition hover:bg-orange-100"
+                  >
+                    <Sparkles size={11} />
+                    Upgrade Plan
+                  </Link>
+                </div>
+              )}
+            </>
+          )}
+
+          {!workspaceLoading && !workspace.hasStore && (
+            <div className="mt-2 pl-6">
+              <Link
+                to="/dashboard/templates"
+                onClick={onClose}
+                className="inline-flex items-center gap-1 rounded-lg bg-[#FF7200] px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-orange-600"
+              >
+                Choose Template →
+              </Link>
+            </div>
+          )}
         </div>
 
         {/* Navigation */}
@@ -295,17 +492,13 @@ export default function Sidebar({
                   if (item.children) {
                     const Icon = item.Icon;
                     const isWebsiteActive =
-                      location.pathname.startsWith(
-                        "/dashboard/website"
-                      );
+                      location.pathname.startsWith("/dashboard/website");
 
                     return (
                       <div key={item.label}>
                         <button
                           type="button"
-                          onClick={() =>
-                            setWebsiteOpen((prev) => !prev)
-                          }
+                          onClick={() => setWebsiteManualOpen(!websiteOpen)}
                           className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-medium transition ${
                             isWebsiteActive
                               ? "bg-orange-50 text-[#FF7200]"
@@ -325,14 +518,29 @@ export default function Sidebar({
                                 end
                                 onClick={onClose}
                                 className={({ isActive }) =>
-                                  `block rounded-lg px-3 py-2.5 text-sm font-medium transition ${
+                                  `flex items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-sm font-medium transition ${
                                     isActive
                                       ? "bg-[#FF7200] text-white shadow-sm shadow-orange-200"
                                       : "text-gray-500 hover:bg-orange-50 hover:text-[#FF7200]"
                                   }`
                                 }
                               >
-                                {child.label}
+                                {({ isActive }) => (
+                                  <>
+                                    <span className="truncate">{child.label}</span>
+                                    {child.badge && (
+                                      <span
+                                        className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
+                                          isActive
+                                            ? "bg-white/20 text-white"
+                                            : "bg-gray-100 text-gray-500"
+                                        }`}
+                                      >
+                                        {child.badge}
+                                      </span>
+                                    )}
+                                  </>
+                                )}
                               </NavLink>
                             ))}
                           </div>
@@ -341,14 +549,7 @@ export default function Sidebar({
                     );
                   }
 
-                  // Normal sidebar links
                   const Icon = item.Icon;
-                  if (
-                    item.to === "/dashboard/notifications" &&
-                    getStoredUser()?.canUseInbox === false
-                  ) {
-                    return null;
-                  }
                   const openExternalInbox =
                     item.to === "/dashboard/notifications" &&
                     isSubdomainPortalsEnabled();
@@ -377,8 +578,25 @@ export default function Sidebar({
                       onClick={onClose}
                       className={linkClass}
                     >
-                      <Icon size={18} />
-                      <span>{item.label}</span>
+                      {({ isActive }) => (
+                        <>
+                          <span className="flex min-w-0 items-center gap-3">
+                            <Icon size={18} className="shrink-0" />
+                            <span className="truncate">{item.label}</span>
+                          </span>
+                          {item.badge && (
+                            <span
+                              className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                isActive
+                                  ? "bg-white/20 text-white"
+                                  : "bg-orange-50 text-[#EA580C]"
+                              }`}
+                            >
+                              {item.badge}
+                            </span>
+                          )}
+                        </>
+                      )}
                     </NavLink>
                   );
                 })}

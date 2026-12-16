@@ -129,18 +129,17 @@ export function PublishModal({ store, storeName, busy, error, onClose, onPublish
     });
 
     const slugValid = /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) && slug.length >= 3;
-    const plan = String(store?.plan || "starter").toLowerCase();
+    const plan = String(
+        store?.entitlements?.effectivePlan || store?.plan || "starter"
+    ).toLowerCase();
 
     const planUrls = resolvePlanStoreUrls(
         { slug, plan },
-        null,
+        store?.entitlements || null,
         store?.domains || []
     );
 
-    const liveUrl =
-        plan === "starter"
-            ? planUrls.slugUrl || `https://tandavv.in/s/${slug}`
-            : planUrls.liveUrl || `https://tandavv.in/s/${slug}`;
+    const liveUrl = planUrls.liveUrl || planUrls.slugUrl || `https://tandavv.in/s/${slug}`;
 
     useEffect(() => {
         if (!slugValid) return undefined;
@@ -203,7 +202,7 @@ export function PublishModal({ store, storeName, busy, error, onClose, onPublish
     const isAvailable =
         availability.slugChecked === slug && availability.available === true;
 
-    const isSubdomainPlan = plan === "pro" || plan === "business_growth";
+    const isSubdomainPlan = Boolean(planUrls.allowSubdomain);
     const prefixLabel = isSubdomainPlan ? "https://" : "https://tandavv.in/s/";
     const suffixLabel = isSubdomainPlan ? ".tandavv.in" : "";
 
