@@ -1,5 +1,4 @@
 
-import React from "react";
 import { Link } from "react-router-dom";
 import {
   Sparkles,
@@ -20,6 +19,7 @@ import {
 import Navbar from "./Components/Navbar";
 import Footer from "./Components/Footer";
 import SEO from "../components/SEO";
+import OrganizationSchema from "../components/OrganizationSchema";
 
 const features = [
   {
@@ -109,6 +109,7 @@ function SectionLabel({ children }) {
 export default function About() {
   return (
     <div className="min-h-screen bg-white font-sans text-slate-800">
+      <OrganizationSchema />
       <SEO
         title="About TANDAVV – Our Mission and Vision"
         description="Learn about TANDAVV, a website builder designed to help businesses create, customize, and manage professional online storefronts using ready-made templates and easy-to-use tools."

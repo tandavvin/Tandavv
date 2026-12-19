@@ -31,6 +31,7 @@ const configRoutes = require("./routes/configRoutes");
 const authRoutes = require("./routes/authRoutes");
 const storeAuthRoutes = require("./routes/storeAuthRoutes");
 const publicRoutes = require("./routes/publicRoutes");
+const { getSitemapXml } = require("./controllers/publicController");
 const uploadRoutes = require("./routes/uploadRoutes");
 const adminRoutes = require("./routes/adminRoutes");
 const notificationRoutes = require("./routes/notificationRoutes");
@@ -263,9 +264,20 @@ app.use("/api/subscriptions", subscriptionRoutes);
 app.use("/api/invoices", invoiceRoutes);
 app.use("/api/billing", billingRoutes);
 
-// ---------- Health checks ----------
+// ---------- Health & SEO checks ----------
 app.get("/", (req, res) => {
     res.send("Tandav Multi-Tenant SaaS API is running...");
+});
+
+app.get("/sitemap.xml", getSitemapXml);
+
+app.get("/:keyFile", (req, res, next) => {
+    const indexNowKey = String(process.env.INDEXNOW_KEY || "").trim();
+    if (indexNowKey && req.params.keyFile === `${indexNowKey}.txt`) {
+        res.setHeader("Content-Type", "text/plain; charset=utf-8");
+        return res.status(200).send(indexNowKey);
+    }
+    return next();
 });
 
 app.get("/api/health", (req, res) => {

@@ -1,5 +1,9 @@
-
 User-agent: *
 Allow: /
+Disallow: /dashboard
+Disallow: /admin
+Disallow: /inbox
+Disallow: /editor
 
 Sitemap: https://tandavv.in/sitemap.xml
+Sitemap: https://api.tandavv.in/sitemap.xml

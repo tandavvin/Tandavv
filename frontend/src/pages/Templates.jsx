@@ -3,11 +3,13 @@
 import Navbar from "./Components/Navbar";
 import Footer from "./Components/Footer";
 import SEO from "../components/SEO";
+import OrganizationSchema from "../components/OrganizationSchema";
 import TemplateMarketplace from "./BusinessDashboard/Templates/TemplateMarketplace";
 
 export default function Templates() {
   return (
     <div className="min-h-screen bg-slate-50 font-sans text-slate-800">
+      <OrganizationSchema />
       <SEO
         title="Website Templates for Every Business"
         description="Explore professional website templates for fashion, restaurant, healthcare, education, electronics and more. Customize and launch with TANDAVV."

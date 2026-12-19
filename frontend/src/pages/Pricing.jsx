@@ -17,6 +17,7 @@ import {
 import Navbar from "./Components/Navbar";
 import Footer from "./Components/Footer";
 import SEO from "../components/SEO";
+import OrganizationSchema from "../components/OrganizationSchema";
 
 const plans = [
   {
@@ -265,6 +266,7 @@ export default function Pricing() {
 
   return (
     <div className="min-h-screen bg-[#fafaf9] text-gray-900">
+      <OrganizationSchema faqs={faqs} />
       <SEO
         title="Pricing Plans for Your Business"
         description="Explore TANDAVV pricing plans. Start building your online store for free or choose a paid plan with premium templates, custom domains, advanced SEO, and business growth features."

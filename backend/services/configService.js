@@ -11,6 +11,7 @@ const {
     isPlainObject,
 } = require("../utils/sanitize");
 const { getStoreEntitlements } = require("./entitlementService");
+const { submitStoreUrlsOnPublish } = require("./seoBotService");
 const { AppError } = require("../utils/AppError");
 
 const isValidId = (id) =>
@@ -453,6 +454,10 @@ const publishStore = async (userId, id, { published, slug } = {}) => {
             throw new AppError(409, "That address is already taken");
         }
         throw error;
+    }
+
+    if (published) {
+        void submitStoreUrlsOnPublish(store);
     }
 
     return {
