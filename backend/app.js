@@ -101,9 +101,7 @@ const allowedOrigins = new Set([
 ]);
 
 
-app.use(
-    cors({
-        origin: async (origin, callback) => {
+const corsOriginValidator = async (origin, callback) => {
             if (!origin) {
                 return callback(null, true);
             }
@@ -202,8 +200,13 @@ app.use(
                 console.error("CORS validation error:", error.message);
                 return callback(new Error("Origin not allowed by CORS"));
             }
-        },
+        };
 
+app.corsOriginValidator = corsOriginValidator;
+
+app.use(
+    cors({
+        origin: corsOriginValidator,
         credentials: true,
     })
 );

@@ -25,6 +25,7 @@ import {
     clearSession,
     getStoredUser,
 } from "../../utils/api";
+import { subscribeToRealtimeEvents } from "../../utils/socket";
 import {
     buildPortalUrl,
     isSubdomainPortalsEnabled,
@@ -95,7 +96,7 @@ const AdminHeader = ({ onToggleSidebar, currentUser: propUser }) => {
         if (!hasInboxAccess) return undefined;
 
         let active = true;
-        const pollNotifications = () => {
+        const fetchLatestNotifications = () => {
             apiFetch("/notifications?box=inbox&limit=8")
                 .then((res) => {
                     if (!active) return;
@@ -103,15 +104,20 @@ const AdminHeader = ({ onToggleSidebar, currentUser: propUser }) => {
                     setNotifications(Array.isArray(res?.data) ? res.data : []);
                 })
                 .catch(() => {
-                    // Header indicator ignores transient polling failures
+                    // Header indicator ignores transient fetch failures
                 });
         };
 
-        pollNotifications();
-        const timer = setInterval(pollNotifications, 25000);
+        fetchLatestNotifications();
+
+        const unsubscribe = subscribeToRealtimeEvents({
+            onNotificationNew: fetchLatestNotifications,
+            onInboxSync: fetchLatestNotifications,
+        });
+
         return () => {
             active = false;
-            clearInterval(timer);
+            unsubscribe();
         };
     }, [hasInboxAccess]);
 

@@ -5,6 +5,7 @@ const Notification = require("../models/Notification");
 const User = require("../models/User");
 const StoreConfig = require("../models/StoreConfig");
 const { AppError } = require("../utils/AppError");
+const { emitNotificationNew, emitInboxSync } = require("../config/socket");
 const { resolveCcRecipients } = require("./notificationService");
 
 const isValidId = (id) =>
@@ -130,6 +131,8 @@ const markAdminNotificationRead = async (adminUserId, notificationId) => {
         throw new AppError(404, "Notification not found.");
     }
 
+    emitInboxSync(adminUserId, { reason: "read", notificationId: String(updated._id) });
+
     return updated;
 };
 
@@ -141,6 +144,8 @@ const markAllAdminNotificationsRead = async (adminUserId) => {
         { userId: adminUserId, readAt: null },
         { $set: { readAt: new Date() } }
     );
+
+    emitInboxSync(adminUserId, { reason: "read_all" });
 
     return result.modifiedCount || 0;
 };
@@ -301,8 +306,9 @@ const sendNotificationToUser = async (
         },
     });
 
+    let ccCreatedRows = [];
     if (ccRecipients.length > 0) {
-        await Promise.all(
+        ccCreatedRows = await Promise.all(
             ccRecipients.map((ccUser) =>
                 Notification.create({
                     userId: ccUser._id,
@@ -324,6 +330,26 @@ const sendNotificationToUser = async (
     }
 
     const plain = created.toObject ? created.toObject() : created;
+
+    emitNotificationNew(targetUser._id, {
+        notification: plain,
+        deliveryRole: "to",
+    });
+
+    for (const ccRow of ccCreatedRows) {
+        const plainCc = ccRow.toObject ? ccRow.toObject() : ccRow;
+        emitNotificationNew(ccRow.userId, {
+            notification: plainCc,
+            deliveryRole: "cc",
+        });
+    }
+
+    if (senderUser?.id) {
+        emitInboxSync(senderUser.id, {
+            reason: "admin_sent",
+            notificationId: String(created._id),
+        });
+    }
 
     return {
         ...plain,

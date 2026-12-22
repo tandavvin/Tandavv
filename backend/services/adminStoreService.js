@@ -6,6 +6,7 @@ const User = require("../models/User");
 const Notification = require("../models/Notification");
 const sendEmail = require("../utils/sendEmail");
 const StoreDomain = require("../models/StoreDomain");
+const { emitNotificationNew, emitStoreStatusChanged } = require("../config/socket");
 const { AppError } = require("../utils/AppError");
 
 const isValidId = (id) =>
@@ -251,7 +252,7 @@ const notifyStoreOwner = async ({ store, type, reason = "" }) => {
             : `Your store ${store.storeName} has been reactivated and is available again.`;
 
         try {
-            await Notification.create({
+            const created = await Notification.create({
                 userId: owner._id,
                 storeId: store._id,
                 type,
@@ -262,6 +263,14 @@ const notifyStoreOwner = async ({ store, type, reason = "" }) => {
                     slug: store.slug,
                     ...(isSuspended ? { reason } : {}),
                 },
+            });
+            emitNotificationNew(owner._id, {
+                notification: created.toObject ? created.toObject() : created,
+                deliveryRole: "to",
+            });
+            emitStoreStatusChanged(owner._id, {
+                storeId: String(store._id),
+                status: isSuspended ? "suspended" : "active",
             });
         } catch (notificationError) {
             console.error("Failed to create store notification:", notificationError);

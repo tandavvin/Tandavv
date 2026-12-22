@@ -1,5 +1,6 @@
 // server.js 
 
+const http = require("http");
 const dotenv = require("dotenv");
 const dns = require("dns");
 
@@ -7,6 +8,7 @@ const dns = require("dns");
 dotenv.config({ quiet: true });
 
 const connectDB = require("./config/db");
+const { initSocketServer } = require("./config/socket");
 const StoreConfig = require("./models/StoreConfig");
 const {
   processExpiredSubscriptions,
@@ -121,8 +123,11 @@ connectDB()
 
     startSubscriptionExpiryScheduler();
 
-    app.listen(PORT, () => {
-      console.log(`Server running on port ${PORT}`);
+    const server = http.createServer(app);
+    initSocketServer(server, { corsOrigin: app.corsOriginValidator });
+
+    server.listen(PORT, () => {
+      console.log(`Server running on port ${PORT} (with Socket.IO)`);
     });
   })
   .catch((error) => {

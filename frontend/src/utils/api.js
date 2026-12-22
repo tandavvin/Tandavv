@@ -67,7 +67,7 @@ const SKIP_AUTO_REFRESH_PREFIXES = [
     "/auth/google/exchange",
 ];
 
-async function refreshPlatformUserSession() {
+export async function refreshPlatformUserSession() {
     if (!activeUserRefreshPromise) {
         activeUserRefreshPromise = fetch(`${API_URL}/auth/refresh`, {
             method: "POST",

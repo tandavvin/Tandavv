@@ -11,6 +11,7 @@ const { validateDomain } = require("../utils/domainUtils");
 const { getVerificationRecord } = require("../utils/dnsVerification");
 const { getStoreEntitlements } = require("./entitlementService");
 const { getPlanEntitlements } = require("../config/plans");
+const { emitNotificationNew } = require("../config/socket");
 const { AppError } = require("../utils/AppError");
 
 const validatePlanDomain = (
@@ -313,7 +314,7 @@ const registerDomain = async (userId, { domain, domainType, storeId } = {}) => {
             ...new Set(adminRecipients.map((a) => String(a._id)).filter(Boolean)),
         ];
 
-        await Promise.all(
+        const createdNotifications = await Promise.all(
             uniqueAdminIds.map((adminId) =>
                 Notification.create({
                     userId: adminId,
@@ -336,6 +337,13 @@ const registerDomain = async (userId, { domain, domainType, storeId } = {}) => {
                 })
             )
         );
+
+        for (const notif of createdNotifications) {
+            emitNotificationNew(notif.userId, {
+                notification: notif.toObject ? notif.toObject() : notif,
+                deliveryRole: "to",
+            });
+        }
     } catch (notifyErr) {
         console.error("Domain registration admin notification error:", notifyErr);
     }

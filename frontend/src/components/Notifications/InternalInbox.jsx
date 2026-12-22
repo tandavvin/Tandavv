@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 
 import { apiFetch, getStoredUser } from "../../utils/api";
+import { subscribeToRealtimeEvents } from "../../utils/socket";
 import { buildPortalUrl, isSubdomainPortalsEnabled } from "../../utils/portalHost";
 
 const ITEMS_PER_PAGE = 25;
@@ -405,6 +406,19 @@ export default function InternalInbox({
 
         return () => controller.abort();
     }, [box, page, statusFilter, effectiveTypeFilter, debouncedSearch, refreshKey]);
+
+    // Real-time inbox updates via Socket.IO (new internal mail, domain alerts, read/bin sync)
+    useEffect(() => {
+        const handleRealtimeSync = () => {
+            setPage(1);
+            setRefreshKey((k) => k + 1);
+        };
+
+        return subscribeToRealtimeEvents({
+            onNotificationNew: handleRealtimeSync,
+            onInboxSync: handleRealtimeSync,
+        });
+    }, []);
 
     useEffect(() => {
         if (!showCompose) return undefined;

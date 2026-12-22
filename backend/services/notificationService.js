@@ -4,6 +4,7 @@ const mongoose = require("mongoose");
 const Notification = require("../models/Notification");
 const User = require("../models/User");
 const StoreConfig = require("../models/StoreConfig");
+const { emitNotificationNew, emitInboxSync } = require("../config/socket");
 const { AppError } = require("../utils/AppError");
 
 const isValidId = (id) => mongoose.isValidObjectId(id);
@@ -507,8 +508,9 @@ const sendInternalMail = async (
         metadata: primaryMetadata,
     });
 
+    let ccCreatedRows = [];
     if (ccRecipients.length > 0) {
-        await Promise.all(
+        ccCreatedRows = await Promise.all(
             ccRecipients.map((ccUser) => {
                 const ccMetadata = {
                     ...sharedMetadata,
@@ -540,6 +542,24 @@ const sendInternalMail = async (
         .populate("senderId", "name email username role adminTitle")
         .populate("storeId", "storeName slug plan")
         .lean();
+
+    emitNotificationNew(recipient._id, {
+        notification: populated,
+        deliveryRole: "to",
+    });
+
+    for (const ccRow of ccCreatedRows) {
+        emitNotificationNew(ccRow.userId, {
+            notification: {
+                ...(ccRow.toObject ? ccRow.toObject() : ccRow),
+                senderId: populated?.senderId || senderId,
+                storeId: populated?.storeId || null,
+            },
+            deliveryRole: "cc",
+        });
+    }
+
+    emitInboxSync(senderId, { reason: "mail_sent", notificationId: String(created._id) });
 
     return populated;
 };
@@ -574,6 +594,8 @@ const markAsRead = async (userId, notificationId) => {
         throw new AppError(404, "Notification not found");
     }
 
+    emitInboxSync(userId, { reason: "read", notificationId: String(notification._id) });
+
     return notification;
 };
 
@@ -585,6 +607,8 @@ const markAllAsRead = async (userId) => {
         { userId, readAt: null, deletedByRecipientAt: null, purgedByRecipientAt: null },
         { $set: { readAt: new Date() } }
     );
+
+    emitInboxSync(userId, { reason: "read_all" });
 
     return result.modifiedCount;
 };
@@ -656,6 +680,8 @@ const deleteNotification = async (
 
     const storage = await getUserInboxStorageSummary(userId);
 
+    emitInboxSync(userId, { reason: "delete", notificationId: String(doc._id) });
+
     return {
         notificationId: String(doc._id),
         purged: result.purged,
@@ -692,6 +718,7 @@ const bulkDeleteNotifications = async (
     }
 
     const storage = await getUserInboxStorageSummary(userId);
+    emitInboxSync(userId, { reason: "bulk_delete", count });
     return {
         count,
         purgedCount,
@@ -729,6 +756,8 @@ const recoverNotification = async (userId, notificationId) => {
 
     const storage = await getUserInboxStorageSummary(userId);
 
+    emitInboxSync(userId, { reason: "recover", notificationId: String(doc._id) });
+
     return {
         notificationId: String(doc._id),
         recovered: true,
@@ -765,6 +794,7 @@ const bulkRecoverNotifications = async (userId, { ids = [] } = {}) => {
     }
 
     const storage = await getUserInboxStorageSummary(userId);
+    emitInboxSync(userId, { reason: "bulk_recover", count });
     return { count, storage };
 };
 

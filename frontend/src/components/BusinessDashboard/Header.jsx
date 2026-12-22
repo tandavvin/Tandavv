@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 
 import { apiFetch, clearSession } from "../../utils/api";
+import { subscribeToRealtimeEvents } from "../../utils/socket";
 import {
     buildPortalUrl,
     isSubdomainPortalsEnabled,
@@ -103,7 +104,7 @@ export default function Header({ onMenu, showMenuOnDesktop = false }) {
         }
     };
 
-    // Fetch store status and refresh every 30 seconds.
+    // Fetch store status on mount and update in real time via Socket.IO.
     useEffect(() => {
         let isMounted = true;
 
@@ -141,18 +142,20 @@ export default function Header({ onMenu, showMenuOnDesktop = false }) {
 
         fetchStoreStatus();
 
-        const interval = setInterval(fetchStoreStatus, 30000);
+        const unsubscribe = subscribeToRealtimeEvents({
+            onStoreStatus: fetchStoreStatus,
+        });
 
         return () => {
             isMounted = false;
-            clearInterval(interval);
+            unsubscribe();
         };
     }, []);
 
-    // Initial notification fetch and automatic refresh.
+    // Initial notification fetch and real-time Socket.IO subscription.
     useEffect(() => {
         let active = true;
-        const pollNotifications = () => {
+        const syncNotifications = () => {
             Promise.all([
                 apiFetch("/notifications"),
                 apiFetch("/notifications/unread-count"),
@@ -169,13 +172,16 @@ export default function Header({ onMenu, showMenuOnDesktop = false }) {
                 });
         };
 
-        pollNotifications();
+        syncNotifications();
 
-        const interval = setInterval(pollNotifications, 30000);
+        const unsubscribe = subscribeToRealtimeEvents({
+            onNotificationNew: syncNotifications,
+            onInboxSync: syncNotifications,
+        });
 
         return () => {
             active = false;
-            clearInterval(interval);
+            unsubscribe();
         };
     }, []);
 
