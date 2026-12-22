@@ -2907,6 +2907,112 @@ async function test(name, fn) {
         }
     });
 
+    // 22. Plan-Based 50-Element Permission System & Downgrade Content Preservation
+    await test("22. 50-element plan permissions gate Starter (10/50), Pro (40/50), Business (50/50) and preserve existing content on downgrade", async () => {
+        const planFeatures = require("../config/planFeatures");
+        assert.equal(planFeatures.ELEMENTS.length, 50);
+        assert.equal(planFeatures.getElementAccessSummary("starter").maxElements, 10);
+        assert.equal(planFeatures.getElementAccessSummary("pro").maxElements, 40);
+        assert.equal(planFeatures.getElementAccessSummary("business_growth").maxElements, 50);
+
+        const ownerId = oid();
+        const starterStore = await StoreConfig.create({
+            userId: ownerId,
+            storeName: "Starter Element Store",
+            plan: "starter",
+            slug: `starter-el-${Date.now()}`,
+        });
+
+        // Basic element (heading) is allowed on Starter
+        const basicSaved = await configService.updateConfig(
+            String(ownerId),
+            String(starterStore._id),
+            {
+                customSections: {
+                    "element-1": {
+                        type: "element",
+                        kind: "heading",
+                        libraryElementId: "heading",
+                        data: { text: "Allowed Basic Heading" },
+                    },
+                },
+            }
+        );
+        assert.equal(basicSaved.customSections["element-1"].data.text, "Allowed Basic Heading");
+
+        // Pro element (product-grid) is blocked on Starter
+        await assert.rejects(
+            () =>
+                configService.updateConfig(String(ownerId), String(starterStore._id), {
+                    customSections: {
+                        ...basicSaved.customSections,
+                        "element-2": {
+                            type: "element",
+                            kind: "commerce_widget",
+                            libraryElementId: "product-grid",
+                            data: { widgetType: "product-grid" },
+                        },
+                    },
+                }),
+            (err) => err.status === 403 && err.extra?.code === "ELEMENT_PLAN_RESTRICTED"
+        );
+
+        // Business Growth store allows premium element (mega-menu)
+        const bizStore = await StoreConfig.create({
+            userId: ownerId,
+            storeName: "Biz Element Store",
+            plan: "business_growth",
+            slug: `biz-el-${Date.now()}`,
+        });
+
+        const bizSaved = await configService.updateConfig(String(ownerId), String(bizStore._id), {
+            customSections: {
+                "element-mega": {
+                    type: "element",
+                    kind: "interactive_widget",
+                    libraryElementId: "mega-menu",
+                    data: { widgetType: "mega-menu", title: "Existing Mega Menu" },
+                },
+            },
+        });
+        assert.equal(bizSaved.customSections["element-mega"].data.title, "Existing Mega Menu");
+
+        // Simulate downgrade to Starter: existing mega-menu stays editable & preserved,
+        // while inserting a NEW restricted element (countdown-timer) is blocked.
+        bizStore.plan = "starter";
+        const preservedEdit = await configService.updateConfig(
+            String(ownerId),
+            String(bizStore._id),
+            {
+                customSections: {
+                    "element-mega": {
+                        ...bizSaved.customSections["element-mega"],
+                        data: { widgetType: "mega-menu", title: "Updated Existing Mega Menu" },
+                    },
+                },
+            }
+        );
+        assert.equal(
+            preservedEdit.customSections["element-mega"].data.title,
+            "Updated Existing Mega Menu"
+        );
+
+        await assert.rejects(
+            () =>
+                configService.updateConfig(String(ownerId), String(bizStore._id), {
+                    customSections: {
+                        ...preservedEdit.customSections,
+                        "countdown-1": {
+                            type: "countdown",
+                            libraryElementId: "countdown-timer",
+                            heading: "Flash Sale",
+                        },
+                    },
+                }),
+            (err) => err.status === 403 && err.extra?.code === "ELEMENT_PLAN_RESTRICTED"
+        );
+    });
+
     console.log(results.join("\n"));
     console.log(`\n${passed}/${results.length} Phase 1 checks passed`);
 })();

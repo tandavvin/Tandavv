@@ -11,6 +11,7 @@ const {
     isPlainObject,
 } = require("../utils/sanitize");
 const { getStoreEntitlements } = require("./entitlementService");
+const { findRestrictedNewElement } = require("../config/planFeatures");
 const { submitStoreUrlsOnPublish } = require("./seoBotService");
 const { AppError } = require("../utils/AppError");
 
@@ -171,8 +172,10 @@ const updateConfig = async (userId, storeId, payload = {}) => {
     const hasProductUpdate = Array.isArray(update.products?.items);
     const hasSeoUpdate =
         isPlainObject(update.seo) && Object.keys(update.seo).length > 0;
+    const hasElementOrSectionUpdate =
+        isPlainObject(update.customSections) || Array.isArray(update.pages);
 
-    if (hasProductUpdate || hasSeoUpdate) {
+    if (hasProductUpdate || hasSeoUpdate || hasElementOrSectionUpdate) {
         const existingStore = await StoreConfig.findOne({ _id: storeId, userId });
         if (!existingStore) {
             throw new AppError(404, "Store not found or access denied");
@@ -189,6 +192,29 @@ const updateConfig = async (userId, storeId, payload = {}) => {
                 `SEO settings are disabled on your ${entitlements.planName} plan.`,
                 { code: "SEO_NOT_INCLUDED" }
             );
+        }
+
+        if (hasElementOrSectionUpdate) {
+            const restrictedEl = findRestrictedNewElement(
+                existingStore,
+                update,
+                entitlements.effectivePlan
+            );
+            if (restrictedEl) {
+                const requiredPlanLabel =
+                    restrictedEl.requiredPlan === "business_growth"
+                        ? "Business Growth"
+                        : "Pro Storefront";
+                throw new AppError(
+                    403,
+                    `${restrictedEl.name} requires the ${requiredPlanLabel} plan. Upgrade your plan to insert this element.`,
+                    {
+                        code: "ELEMENT_PLAN_RESTRICTED",
+                        elementId: restrictedEl.id,
+                        requiredPlan: restrictedEl.requiredPlan,
+                    }
+                );
+            }
         }
 
         if (hasProductUpdate) {

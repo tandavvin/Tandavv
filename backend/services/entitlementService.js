@@ -8,6 +8,7 @@ const StoreConfig = require("../models/StoreConfig");
 const Subscription = require("../models/Subscription");
 const Template = require("../models/Template");
 const { getPlanEntitlements } = require("../config/plans");
+const { getElementAccessSummary } = require("../config/planFeatures");
 const subscriptionService = require("./subscriptionService");
 const { AppError } = require("../utils/AppError");
 
@@ -98,6 +99,7 @@ const getStoreEntitlements = async (storeId, existingStore = null, now = new Dat
         gstMode: planCapabilities.gstMode,
         allowSeo: planCapabilities.allowSeo,
         seoLevel: planCapabilities.seoLevel,
+        elementAccess: getElementAccessSummary(planCapabilities.planId),
     };
 };
 

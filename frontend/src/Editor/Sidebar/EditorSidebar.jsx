@@ -63,6 +63,8 @@ export default function EditorSidebar({
     onAddPage,
     onRenamePage,
     onDeletePage,
+    storeMeta,
+    onRequestUpgrade,
 }) {
     const [activePanel, setActivePanel] = useState("sections");
     const [isCollapsed, setIsCollapsed] = useState(false);
@@ -222,9 +224,12 @@ export default function EditorSidebar({
                         {activePanel === "add" && (
                             <AddComponentTab
                                 onSelectComponent={onSelectComponent}
+                                onRequestUpgrade={onRequestUpgrade}
                                 selectedSectionType={
                                     config?.custom?.[activeSection]?.type
                                 }
+                                plan={storeMeta?.entitlements?.effectivePlan || storeMeta?.plan || "starter"}
+                                storeMeta={storeMeta}
                             />
                         )}
 

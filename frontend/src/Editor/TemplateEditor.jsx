@@ -5,12 +5,15 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 
 import Storefront from "../Templates/Storefront";
 import EditorSidebar from "./Sidebar/EditorSidebar";
+import UpgradeElementModal from "./Sidebar/UpgradeElementModal";
 import PropertiesInspector from "./Properties/PropertiesInspector";
 import TopToolbar from "./Toolbar/TopToolbar";
 import { AddSectionModal, PublishModal } from "./modals";
 import { configFromDoc, configToPayload, CORE_IDS, createPage } from "./storeConfig";
 import { CUSTOM_TYPES, makeCustomSection, nextSectionId } from "./customSectionsConfig";
 import { makeContainerChild, makeElementData } from "./elementCatalog";
+import { canUseElement, ELEMENTS_BY_ID } from "./Registry/componentRegistry";
+import { canUseSection } from "./Registry/sectionRegistry";
 import { NAVBAR_PRESETS } from "./navbarConfig";
 import { switchHeroVariant } from "./heroConfig";
 import { apiFetch, getStoredUser, isUnauthorized } from "../utils/api";
@@ -87,10 +90,12 @@ export default function TemplateEditor() {
         storeId: storeId || "",
         published: false,
         slug: "",
+        templateId: "modern-store",
         plan: "starter",
         entitlements: null,
         domains: [],
     });
+    const [upgradePrompt, setUpgradePrompt] = useState(null);
     const [savedConfig, setSavedConfig] = useState(null);
     const [saving, setSaving] = useState(false);
 
@@ -456,38 +461,46 @@ export default function TemplateEditor() {
                     storeId: res.data._id || storeId || "",
                     published: !!res.data.published,
                     slug: res.data.slug || "",
+                    templateId: res.data.templateId || "modern-store",
                     plan: res.data.plan || "starter",
                     entitlements: null,
                     domains: [],
                 });
 
-                apiFetch("/domains/overview")
-                    .then((domainRes) => {
+                const resolvedStoreId = String(res.data._id || storeId || "");
+                Promise.all([
+                    apiFetch("/domains/overview").catch(() => null),
+                    resolvedStoreId
+                        ? apiFetch(
+                              `/subscriptions/store/${encodeURIComponent(resolvedStoreId)}/entitlements`
+                          ).catch(() => null)
+                        : Promise.resolve(null),
+                ])
+                    .then(([domainRes, entRes]) => {
                         if (cancelled) return;
                         const itemsList = Array.isArray(domainRes?.data?.items)
                             ? domainRes.data.items
                             : [];
                         const match = itemsList.find(
                             (item) =>
-                                String(item?.store?.id || "") ===
-                                String(res.data._id || storeId)
+                                String(item?.store?.id || "") === resolvedStoreId
                         );
-                        if (match) {
-                            setMeta((prev) => ({
-                                ...prev,
-                                plan:
-                                    match.entitlements?.effectivePlan ||
-                                    match.store?.plan ||
-                                    prev.plan,
-                                entitlements: match.entitlements || null,
-                                domains: Array.isArray(match.domains)
-                                    ? match.domains
-                                    : [],
-                            }));
-                        }
+                        const liveEntitlements =
+                            entRes?.data || match?.entitlements || null;
+                        setMeta((prev) => ({
+                            ...prev,
+                            plan:
+                                liveEntitlements?.effectivePlan ||
+                                match?.store?.plan ||
+                                prev.plan,
+                            entitlements: liveEntitlements,
+                            domains: Array.isArray(match?.domains)
+                                ? match.domains
+                                : prev.domains,
+                        }));
                     })
                     .catch(() => {
-                        // Optional domain overview fetch; fallback plan URL still applies
+                        // Optional entitlement & domain overview fetch; fallback plan still applies
                     });
 
                 if (!window.location.hash) {
@@ -574,11 +587,26 @@ export default function TemplateEditor() {
                 setSavedConfig(snapshot);
             } catch (err) {
                 console.error("Save failed:", err);
+                if (err?.status === 403 && err?.message) {
+                    const matched = Array.from(ELEMENTS_BY_ID.values()).find((el) =>
+                        err.message.toLowerCase().includes(el.name.toLowerCase())
+                    );
+                    setUpgradePrompt(
+                        matched || {
+                            name: "Restricted Element",
+                            desc: err.message,
+                            requiredPlan:
+                                String(meta?.plan || "starter").toLowerCase() === "starter"
+                                    ? "pro"
+                                    : "business_growth",
+                        }
+                    );
+                }
             } finally {
                 setSaving(false);
             }
         },
-        [storeId, selectedPageId]
+        [storeId, selectedPageId, meta?.plan]
     );
 
     // Auto-save
@@ -651,9 +679,34 @@ export default function TemplateEditor() {
         [config.sections, hashId, setConfig, setActiveSection, scrollToSection]
     );
 
+    const effectivePlan = String(
+        meta?.entitlements?.effectivePlan || meta?.plan || "starter"
+    ).toLowerCase();
+
+    const isItemEntitled = useCallback(
+        (item) => {
+            if (!item) return true;
+            if (Array.isArray(item.requiredComponents)) {
+                return canUseSection(effectivePlan, item);
+            }
+            if (item.requiredPlan) {
+                return canUseElement(effectivePlan, item.requiredPlan);
+            }
+            return true;
+        },
+        [effectivePlan]
+    );
+
     const handleAddComponent = useCallback(
         (item, dropTargetId = null, position = "after") => {
             if (!item) return;
+
+            if (!isItemEntitled(item)) {
+                setUpgradePrompt(item);
+                return;
+            }
+
+            const libraryElementId = item.libraryElementId || item.id || "";
 
             if (item.actionType === "navbar_preset") {
                 const preset = NAVBAR_PRESETS.find((p) => p.id === item.presetId);
@@ -722,10 +775,10 @@ export default function TemplateEditor() {
             if (item.actionType === "element") {
                 const activeCustom = config.custom?.[hashId];
                 if (!dropTargetId && activeCustom?.type === "container") {
-                    const child = makeContainerChild(
-                        item.elementKind,
-                        item.elementOverrides || {}
-                    );
+                    const child = makeContainerChild(item.elementKind, {
+                        ...(item.elementOverrides || {}),
+                        ...(libraryElementId ? { libraryElementId } : {}),
+                    });
                     setConfig((prev) => {
                         const curr = prev.custom?.[hashId];
                         if (!curr) return prev;
@@ -755,6 +808,7 @@ export default function TemplateEditor() {
                     item.name,
                     {
                         kind: item.elementKind,
+                        ...(libraryElementId ? { libraryElementId } : {}),
                         data: makeElementData(
                             item.elementKind,
                             item.elementOverrides || {}
@@ -770,27 +824,35 @@ export default function TemplateEditor() {
                 insertCustomSection(
                     item.sectionType || "text",
                     item.sectionLabel || item.name,
-                    item.sectionOverrides || {},
+                    {
+                        ...(item.sectionOverrides || {}),
+                        ...(libraryElementId ? { libraryElementId } : {}),
+                    },
                     dropTargetId,
                     position
                 );
             }
         },
-        [config.custom, hashId, setConfig, setActiveSection, scrollToSection, insertCustomSection]
+        [config.custom, hashId, isItemEntitled, setConfig, setActiveSection, scrollToSection, insertCustomSection]
     );
 
     const handleDropComponentInContainer = useCallback(
         (containerSectionId, item) => {
             if (!item) return;
+            if (!isItemEntitled(item)) {
+                setUpgradePrompt(item);
+                return;
+            }
             if (item.actionType !== "element") {
                 handleAddComponent(item, containerSectionId, "after");
                 return;
             }
 
-            const child = makeContainerChild(
-                item.elementKind,
-                item.elementOverrides || {}
-            );
+            const libraryElementId = item.libraryElementId || item.id || "";
+            const child = makeContainerChild(item.elementKind, {
+                ...(item.elementOverrides || {}),
+                ...(libraryElementId ? { libraryElementId } : {}),
+            });
             setConfig((prev) => {
                 const curr = prev.custom?.[containerSectionId];
                 if (!curr) return prev;
@@ -814,7 +876,7 @@ export default function TemplateEditor() {
             });
             setIsPropertiesOpen(true);
         },
-        [handleAddComponent, setConfig, setActiveSection]
+        [handleAddComponent, isItemEntitled, setConfig, setActiveSection]
     );
 
     const handleMutateSection = useCallback(
@@ -1045,6 +1107,8 @@ export default function TemplateEditor() {
                     onAddPage={handleAddPage}
                     onRenamePage={handleRenamePage}
                     onDeletePage={handleDeletePage}
+                    storeMeta={meta}
+                    onRequestUpgrade={(item) => setUpgradePrompt(item)}
                 />
 
                 <div
@@ -1163,6 +1227,19 @@ export default function TemplateEditor() {
                     onPublish={publish}
                 />
             )}
+
+            <UpgradeElementModal
+                open={Boolean(upgradePrompt)}
+                element={upgradePrompt}
+                currentPlan={effectivePlan}
+                storeId={meta.storeId}
+                templateId={meta.templateId}
+                onClose={() => setUpgradePrompt(null)}
+                onUpgrade={(checkoutUrl) => {
+                    setUpgradePrompt(null);
+                    navigate(checkoutUrl);
+                }}
+            />
         </div>
     );
 }

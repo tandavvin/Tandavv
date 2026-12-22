@@ -203,6 +203,136 @@ function DirectionalBoxControl({ layout = {}, onChangeKey }) {
     );
 }
 
+function renderElementDataFields({ kind, data = {}, setData }) {
+    if (kind === "image") {
+        return (
+            <ImagePreviewEditor
+                label="Image Source"
+                value={data.src}
+                onChange={(val) => setData({ ...data, src: val })}
+            />
+        );
+    }
+
+    if (kind === "button" || kind === "button_group" || kind === "text_link") {
+        return (
+            <div className="space-y-3">
+                <div>
+                    <label className={labelClass}>
+                        {kind === "text_link" ? "Link Label" : "Button Text"}
+                    </label>
+                    <input
+                        value={data.text || ""}
+                        onChange={(e) => setData({ ...data, text: e.target.value })}
+                        className={inputClass}
+                    />
+                </div>
+                <div>
+                    <label className={labelClass}>Link URL</label>
+                    <input
+                        value={data.link || "#"}
+                        onChange={(e) => setData({ ...data, link: e.target.value })}
+                        className={inputClass}
+                    />
+                </div>
+                {kind === "button_group" && (
+                    <div>
+                        <label className={labelClass}>Secondary Button Text</label>
+                        <input
+                            value={data.secondaryText || ""}
+                            onChange={(e) =>
+                                setData({ ...data, secondaryText: e.target.value })
+                            }
+                            className={inputClass}
+                        />
+                    </div>
+                )}
+            </div>
+        );
+    }
+
+    if (kind === "custom_html") {
+        return (
+            <div className="space-y-3">
+                <div>
+                    <label className={labelClass}>Widget Title</label>
+                    <input
+                        value={data.title || ""}
+                        onChange={(e) => setData({ ...data, title: e.target.value })}
+                        className={inputClass}
+                    />
+                </div>
+                <div>
+                    <label className={labelClass}>Custom HTML / Embed Code</label>
+                    <textarea
+                        rows={6}
+                        value={data.html || ""}
+                        onChange={(e) => setData({ ...data, html: e.target.value })}
+                        className={`${inputClass} font-mono`}
+                    />
+                </div>
+            </div>
+        );
+    }
+
+    return (
+        <div className="space-y-3">
+            {"text" in data && (
+                <div>
+                    <label className={labelClass}>Text</label>
+                    <textarea
+                        rows={3}
+                        value={data.text || ""}
+                        onChange={(e) => setData({ ...data, text: e.target.value })}
+                        className={inputClass}
+                    />
+                </div>
+            )}
+            {"title" in data && (
+                <div>
+                    <label className={labelClass}>Title</label>
+                    <input
+                        value={data.title || ""}
+                        onChange={(e) => setData({ ...data, title: e.target.value })}
+                        className={inputClass}
+                    />
+                </div>
+            )}
+            {"subtitle" in data && (
+                <div>
+                    <label className={labelClass}>Subtitle</label>
+                    <textarea
+                        rows={2}
+                        value={data.subtitle || ""}
+                        onChange={(e) => setData({ ...data, subtitle: e.target.value })}
+                        className={inputClass}
+                    />
+                </div>
+            )}
+            {"buttonText" in data && (
+                <div>
+                    <label className={labelClass}>Button Text</label>
+                    <input
+                        value={data.buttonText || ""}
+                        onChange={(e) => setData({ ...data, buttonText: e.target.value })}
+                        className={inputClass}
+                    />
+                </div>
+            )}
+            {"buttonLink" in data && (
+                <div>
+                    <label className={labelClass}>Button Link</label>
+                    <input
+                        value={data.buttonLink || ""}
+                        onChange={(e) => setData({ ...data, buttonLink: e.target.value })}
+                        className={inputClass}
+                    />
+                </div>
+            )}
+        </div>
+    );
+}
+
 export default function PropertiesInspector({
     rightWidth,
     selectedElement,
@@ -1164,69 +1294,11 @@ export default function PropertiesInspector({
                         </select>
                     </div>
 
-                    {childObj.kind === "image" ? (
-                        <ImagePreviewEditor
-                            label="Image Source"
-                            value={data.src}
-                            onChange={(val) => setData({ ...data, src: val })}
-                        />
-                    ) : childObj.kind === "button" || childObj.kind === "button_group" ? (
-                        <div className="space-y-3">
-                            <div>
-                                <label className={labelClass}>Button Text</label>
-                                <input
-                                    value={data.text || ""}
-                                    onChange={(e) => setData({ ...data, text: e.target.value })}
-                                    className={inputClass}
-                                />
-                            </div>
-                            <div>
-                                <label className={labelClass}>Button Link</label>
-                                <input
-                                    value={data.link || "#"}
-                                    onChange={(e) => setData({ ...data, link: e.target.value })}
-                                    className={inputClass}
-                                />
-                            </div>
-                        </div>
-                    ) : (
-                        <div className="space-y-3">
-                            {"text" in data && (
-                                <div>
-                                    <label className={labelClass}>Text</label>
-                                    <textarea
-                                        rows={3}
-                                        value={data.text || ""}
-                                        onChange={(e) => setData({ ...data, text: e.target.value })}
-                                        className={inputClass}
-                                    />
-                                </div>
-                            )}
-                            {"title" in data && (
-                                <div>
-                                    <label className={labelClass}>Title</label>
-                                    <input
-                                        value={data.title || ""}
-                                        onChange={(e) => setData({ ...data, title: e.target.value })}
-                                        className={inputClass}
-                                    />
-                                </div>
-                            )}
-                            {"subtitle" in data && (
-                                <div>
-                                    <label className={labelClass}>Subtitle</label>
-                                    <textarea
-                                        rows={2}
-                                        value={data.subtitle || ""}
-                                        onChange={(e) =>
-                                            setData({ ...data, subtitle: e.target.value })
-                                        }
-                                        className={inputClass}
-                                    />
-                                </div>
-                            )}
-                        </div>
-                    )}
+                    {renderElementDataFields({
+                        kind: childObj.kind,
+                        data,
+                        setData,
+                    })}
                 </div>
             );
         }
@@ -1463,6 +1535,40 @@ export default function PropertiesInspector({
                     >
                         <Plus size={12} /> Add Button
                     </button>
+                </div>
+            );
+        }
+
+        if (customObj?.type === "element") {
+            const elemKind = customObj.kind || "heading";
+            const elemData = customObj.data || {};
+            return (
+                <div className="space-y-4">
+                    <div>
+                        <label className={labelClass}>Element Type</label>
+                        <select
+                            value={elemKind}
+                            onChange={(e) => {
+                                const nextKind = e.target.value;
+                                updateSectionField({
+                                    kind: nextKind,
+                                    data: makeElementData(nextKind, elemData),
+                                });
+                            }}
+                            className={inputClass}
+                        >
+                            {ELEMENT_KIND_OPTIONS.map((o) => (
+                                <option key={o.value} value={o.value}>
+                                    {o.label}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+                    {renderElementDataFields({
+                        kind: elemKind,
+                        data: elemData,
+                        setData: (nextData) => updateSectionField({ data: nextData }),
+                    })}
                 </div>
             );
         }
