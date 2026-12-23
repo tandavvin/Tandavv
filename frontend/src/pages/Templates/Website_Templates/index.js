@@ -2,7 +2,7 @@
 //
 // Central registry mapping each template slug / folder name to its dedicated template component.
 
-import Storefront from "../../../Templates/Storefront";
+import Storefront from "../Storefront";
 
 import ModernStore from "./ModernStore/ModernStore";
 import PortfolioMinimal from "./PortfolioMinimal/PortfolioMinimal";

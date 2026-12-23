@@ -9,9 +9,9 @@ import About from "./Common_Templates/About";
 import Testimonials from "./Common_Templates/Testimonials";
 import Footer from "./Common_Templates/Footer";
 import CustomSection from "./Common_Templates/CustomSection";
-import { themeStyle, useGoogleFont } from "../utils/theme";
-import { buildInlineStyle } from "../Editor/elementCatalog";
-import { CORE_IDS } from "../Editor/storeConfig";
+import { themeStyle, useGoogleFont } from "../../utils/theme";
+import { buildInlineStyle } from "../../Editor/elementCatalog";
+import { CORE_IDS } from "../../Editor/storeConfig";
 
 const SAFE_CSS_PROP_MAP = {
     fontFamily: "font-family",

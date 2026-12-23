@@ -71,8 +71,8 @@ import PurchaseHistory from "./pages/BusinessDashboard/Templates/PurchaseHistory
 import PurchaseDetails from "./pages/BusinessDashboard/Templates/PurchaseDetails";
 
 // Public Pages
-import PublicTemplateDetails from "./pages/PublicTemplateDetails";
-import Templates from "./pages/Templates";
+import PublicTemplateDetails from "./pages/Templates/PublicTemplateDetails";
+import Templates from "./pages/Templates/Templates";
 import Pricing from "./pages/Pricing";
 import About from "./pages/About";
 

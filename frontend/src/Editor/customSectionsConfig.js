@@ -2,7 +2,7 @@
 
 
 import { STYLE_FIELDS } from "./sectionsConfig";
-import { ICON_OPTIONS } from "../Templates/shared/iconMap";
+import { ICON_OPTIONS } from "../pages/Templates/shared/iconMap";
 import {
     ELEMENT_KIND_OPTIONS,
     makeContainerChild,

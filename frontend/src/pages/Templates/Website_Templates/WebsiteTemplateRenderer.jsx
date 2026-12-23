@@ -2,7 +2,7 @@
 //
 // Static component router rendering the dedicated Website_Templates folder design for each slug.
 
-import Storefront from "../../../Templates/Storefront";
+import Storefront from "../Storefront";
 import ModernStore from "./ModernStore/ModernStore";
 import PortfolioMinimal from "./PortfolioMinimal/PortfolioMinimal";
 import CreativeAgency from "./CreativeAgency/CreativeAgency";

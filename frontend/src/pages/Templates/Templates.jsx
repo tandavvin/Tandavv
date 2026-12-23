@@ -1,10 +1,10 @@
 // src/pages/Templates.jsx
 
-import Navbar from "./Components/Navbar";
-import Footer from "./Components/Footer";
-import SEO from "../components/SEO";
-import OrganizationSchema from "../components/OrganizationSchema";
-import TemplateMarketplace from "./BusinessDashboard/Templates/TemplateMarketplace";
+import Navbar from "../Components/Navbar";
+import Footer from "../Components/Footer";
+import SEO from "../../components/SEO";
+import OrganizationSchema from "../../components/OrganizationSchema";
+import TemplateMarketplace from "../BusinessDashboard/Templates/TemplateMarketplace";
 
 export default function Templates() {
   return (

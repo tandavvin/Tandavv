@@ -4,7 +4,7 @@
 // preserving visual editor controls, multi-page projection, and customer auth hooks.
 
 import { useMemo } from "react";
-import Storefront from "../../../Templates/Storefront";
+import Storefront from "../Storefront";
 
 export function createWebsiteTemplate({
     slug,

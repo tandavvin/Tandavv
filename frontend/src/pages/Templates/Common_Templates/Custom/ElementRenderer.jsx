@@ -5,7 +5,7 @@ import SmartLink from "../../shared/SmartLink";
 import { Icon } from "../../shared/icons";
 import { SocialIcon } from "../../shared/socialIcons";
 import { ITEMS_ALIGN, JUSTIFY_ALIGN, TEXT_ALIGN } from "../../shared/sectionStyles";
-import { buildInlineStyle } from "../../../Editor/elementCatalog";
+import { buildInlineStyle } from "../../../../Editor/elementCatalog";
 
 const HEADING_SIZE = {
     h1: "text-3xl @xl:text-5xl font-extrabold tracking-tight",

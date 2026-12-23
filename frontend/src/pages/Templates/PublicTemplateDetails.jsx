@@ -1,10 +1,10 @@
 // src/pages/PublicTemplateDetails.jsx
 
 import { useParams } from "react-router-dom";
-import Navbar from "./Components/Navbar";
-import Footer from "./Components/Footer";
-import SEO from "../components/SEO";
-import TemplateDetails from "./BusinessDashboard/Templates/TemplateDetails";
+import Navbar from "../Components/Navbar";
+import Footer from "../Components/Footer";
+import SEO from "../../components/SEO";
+import TemplateDetails from "../BusinessDashboard/Templates/TemplateDetails";
 
 export default function PublicTemplateDetails() {
   const { templateId } = useParams();
