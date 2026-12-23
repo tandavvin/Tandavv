@@ -529,6 +529,8 @@ function Storefront({
     onLogout,
     onOpenAuth,
     storeSlug = null,
+    rootClassName = "",
+    sectionClassNames = {},
 }) {
     const [darkMode, setDarkMode] = useState(false);
     useGoogleFont(config.theme?.font);
@@ -613,7 +615,7 @@ function Storefront({
                     // ignore
                 }
             }}
-            className="relative isolate min-h-full"
+            className={`relative isolate min-h-full ${rootClassName}`.trim()}
         >
             {visibleSections.map((section, idx) => {
                 const isNavbar = section.id === "navbar";
@@ -626,7 +628,13 @@ function Storefront({
                 const scopeSel = editor ? `#sec-${section.id}` : `#${section.id}`;
                 const scopedCss = buildScopedElementCss(scopeSel, sectionCfg);
 
-                const frameClass = isNavbar ? `${navbar.isSticky ? "sticky top-0" : "relative"} z-50` : "";
+                const templateSectionClass = sectionClassNames?.[section.id] || "";
+                const frameClass = [
+                    isNavbar ? `${navbar.isSticky ? "sticky top-0" : "relative"} z-50` : "",
+                    templateSectionClass,
+                ]
+                    .filter(Boolean)
+                    .join(" ");
 
                 return (
                     <Frame

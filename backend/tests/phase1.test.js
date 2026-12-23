@@ -537,7 +537,7 @@ async function test(name, fn) {
     });
 
     // 4. Template seed & marketplace APIs
-    await test("seedDefaultTemplates is idempotent and seeds the 5 Phase 1 templates", async () => {
+    await test("seedDefaultTemplates is idempotent and seeds distinct multi-page templates", async () => {
         await seedDefaultTemplates();
         await seedDefaultTemplates();
         assert.equal(db.templates.length, DEFAULT_TEMPLATES.length);
@@ -549,6 +549,44 @@ async function test(name, fn) {
         assert.equal(bySlug["fashion-store"].price, 49900);
         assert.equal(bySlug["restaurant-pro"].price, 69900);
         assert.equal(bySlug["electronics-store"].price, 99900);
+
+        const { sanitizePages } = require("../utils/sanitize");
+        const heroVariants = new Set();
+
+        for (const tpl of db.templates) {
+            const pages = tpl.templateConfig?.pages || [];
+            assert.ok(pages.length >= 4, `${tpl.slug} should define at least 4 pages`);
+            const sanitized = sanitizePages(pages);
+            assert.ok(sanitized && sanitized.length === pages.length, `${tpl.slug} pages must survive sanitization`);
+            const home = pages.find((p) => p.isHomePage);
+            assert.ok(home && home.slug === "/", `${tpl.slug} must have "/" home page`);
+            const pageSlugs = new Set(pages.map((p) => p.slug));
+            for (const link of tpl.templateConfig?.navbar?.navLinks || []) {
+                if (String(link.href || "").startsWith("/")) {
+                    assert.ok(pageSlugs.has(link.href), `${tpl.slug} navLink ${link.href} must match a template page`);
+                }
+            }
+            heroVariants.add(tpl.templateConfig?.hero?.variant);
+        }
+        assert.ok(heroVariants.size >= 7, "Templates should span distinct hero variants");
+
+        // Existing v1 single-page DB records upgrade automatically without clobbering admin price
+        await Template.findOneAndUpdate(
+            { slug: "creative-agency" },
+            {
+                $set: {
+                    price: 29900,
+                    isFree: false,
+                    version: "1.0.0",
+                    "templateConfig.pages": [bySlug["creative-agency"].templateConfig.pages[0]],
+                },
+            }
+        );
+        await seedDefaultTemplates();
+        const upgraded = await Template.findOne({ slug: "creative-agency" });
+        assert.equal(upgraded.templateConfig.pages.length, 4);
+        assert.equal(upgraded.price, 29900);
+        await Template.findOneAndUpdate({ slug: "creative-agency" }, { $set: { price: 0, isFree: true } });
     });
 
     await test("template marketplace filtering, details and read-only preview work without touching stores", async () => {
@@ -608,6 +646,7 @@ async function test(name, fn) {
         assert.equal(r.body.data.purchase.status, "completed");
         assert.equal(r.body.data.purchase.amount, 0);
         assert.equal(r.body.data.subscription.plan, "starter");
+        assert.ok(Array.isArray(r.body.data.store.pages) && r.body.data.store.pages.length >= 4);
 
         // Mutating source template must NOT affect already-activated store
         const sourceTpl = db.templates.find((t) => t.slug === "modern-store");

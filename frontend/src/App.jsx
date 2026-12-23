@@ -586,9 +586,10 @@ export default function App() {
                 </>
             )}
 
-            {/* Public Customer Store */}
+            {/* Public Customer Store (supports multi-page /s/:slug/*) */}
             <Route path="/s/:slug" element={<PublicStore />} />
             <Route path="/s/:slug/product/:productId" element={<PublicStore />} />
+            <Route path="/s/:slug/*" element={<PublicStore />} />
 
             {/* Not Found */}
             <Route path="*" element={<NotFound />} />

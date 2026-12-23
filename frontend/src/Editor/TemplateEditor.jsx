@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 
-import Storefront from "../Templates/Storefront";
+import { WebsiteTemplateRenderer } from "../pages/Templates/Website_Templates";
 import EditorSidebar from "./Sidebar/EditorSidebar";
 import UpgradeElementModal from "./Sidebar/UpgradeElementModal";
 import PropertiesInspector from "./Properties/PropertiesInspector";
@@ -1126,7 +1126,8 @@ export default function TemplateEditor() {
                                 "w-full h-full min-h-full"
                                 }`}
                         >
-                            <Storefront
+                            <WebsiteTemplateRenderer
+                                templateSlug={config?.templateId}
                                 config={config}
                                 editor
                                 activeSection={hashId}

@@ -240,6 +240,7 @@ export function configFromDoc(doc = {}) {
 
     return {
         storeName: doc.storeName || "My Store",
+        templateId: doc.templateId || doc.templateSlug || "",
 
         // Shared across all pages.
         navbar: mergeNavbar(doc.navbar),

@@ -17,7 +17,7 @@ import {
     Check,
 } from "lucide-react";
 
-import Storefront from "../../../Templates/Storefront";
+import { WebsiteTemplateRenderer } from "../../Templates/Website_Templates";
 import TemplateLoginModal from "../../../components/BusinessDashboard/Templates/TemplateLoginModal";
 import { configFromDoc } from "../../../Editor/storeConfig";
 import { fetchTemplatePreview, formatPaiseToINR } from "../../../utils/templateApi";
@@ -399,22 +399,36 @@ export default function TemplatePreview({ mode = "dashboard" } = {}) {
                     </div>
 
                     {pages.length > 1 && (
-                        <div className="flex items-center gap-1.5">
-                            <span className="text-[11px] font-semibold text-slate-500">
-                                Page:
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                                Pages:
                             </span>
-                            <select
-                                aria-label="Preview page"
-                                value={activePage?.id || "home"}
-                                onChange={(e) => setSelectedPageId(e.target.value)}
-                                className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-200 focus:border-orange-500 focus:outline-none"
-                            >
-                                {pages.map((p) => (
-                                    <option key={p.id} value={p.id}>
+                            {pages.map((p) => {
+                                const active = (activePage?.id || "home") === p.id;
+                                return (
+                                    <button
+                                        key={p.id}
+                                        type="button"
+                                        onClick={() => {
+                                            setSelectedPageId(p.id);
+                                            setActiveSectionId("top");
+                                            if (previewContainerRef.current) {
+                                                previewContainerRef.current.scrollTo({
+                                                    top: 0,
+                                                    behavior: "smooth",
+                                                });
+                                            }
+                                        }}
+                                        className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                                            active
+                                                ? "bg-orange-600 text-white shadow-xs"
+                                                : "bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white"
+                                        }`}
+                                    >
                                         {p.name}
-                                    </option>
-                                ))}
-                            </select>
+                                    </button>
+                                );
+                            })}
                         </div>
                     )}
                 </div>
@@ -465,7 +479,11 @@ export default function TemplatePreview({ mode = "dashboard" } = {}) {
                         onClickCapture={handlePreviewClickCapture}
                         className="h-full w-full overflow-y-auto overflow-x-hidden bg-white"
                     >
-                        <Storefront config={renderConfig} editor={false} />
+                        <WebsiteTemplateRenderer
+                            templateSlug={template?.slug || templateId}
+                            config={renderConfig}
+                            editor={false}
+                        />
                     </div>
                 </div>
             </main>

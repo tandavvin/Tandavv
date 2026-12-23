@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 
 import Storefront from "../Templates/Storefront";
-import ModernStore from "../Templates/Website_Templates/ModernStore/ModernStore";
+import { WEBSITE_TEMPLATES_MAP } from "./Templates/Website_Templates";
 
 import { getStarter } from "../Editor/starterTemplates";
 import { configFromDoc } from "../Editor/storeConfig";
@@ -51,9 +51,7 @@ const TEMPLATE_STARTER_MAP = {
 
 // Determines which visual layout to render.
 
-const TEMPLATE_COMPONENT_MAP = {
-    "modern-store": ModernStore,
-};
+const TEMPLATE_COMPONENT_MAP = WEBSITE_TEMPLATES_MAP;
 
 /* --------------------------------------------------
    DEVICE CONFIGURATION
