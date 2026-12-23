@@ -21,8 +21,8 @@ const LOGO_ATTACHMENT = {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const USERNAME_RE = /^[a-z0-9_]{3,30}$/;
-const ACCESS_TOKEN_TTL = "15m";
-const REFRESH_TOKEN_TTL = "30d";
+const ACCESS_TOKEN_TTL = "7d";
+const REFRESH_TOKEN_TTL = "14d";
 const MAX_REFRESH_SESSIONS = 10;
 
 const generateToken = (userId) =>
