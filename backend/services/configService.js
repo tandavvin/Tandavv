@@ -3,6 +3,7 @@
 const mongoose = require("mongoose");
 const StoreConfig = require("../models/StoreConfig");
 const StoreDomain = require("../models/StoreDomain");
+const StoreMember = require("../models/StoreMember");
 const {
     buildStoreUpdate,
     slugify,
@@ -12,8 +13,18 @@ const {
 } = require("../utils/sanitize");
 const { getStoreEntitlements } = require("./entitlementService");
 const { findRestrictedNewElement } = require("../config/planFeatures");
+const {
+    ROLE_PERMISSIONS,
+    getEffectiveMemberPermissions,
+} = require("../middleware/rbacMiddleware");
 const { submitStoreUrlsOnPublish } = require("./seoBotService");
 const { AppError } = require("../utils/AppError");
+
+const canQueryStoreMember = () =>
+    typeof StoreMember.find === "function" &&
+    typeof StoreMember.findOne === "function" &&
+    (mongoose.connection?.readyState === 1 ||
+        Object.prototype.hasOwnProperty.call(StoreMember, "findOne"));
 
 const isValidId = (id) =>
     typeof id === "string" && mongoose.isValidObjectId(id);
@@ -49,15 +60,115 @@ const buildLegacyHomePage = (data = {}) => ({
     seo: data.seo || {},
 });
 
-const toOwnerJSON = (doc) => {
+const resolveConfigStoreAccess = async (storeId, userId) => {
+    const owned = await StoreConfig.findOne({ _id: storeId, userId });
+    if (owned) {
+        return {
+            store: owned,
+            isOwner: true,
+            role: "owner",
+            permissions: ROLE_PERMISSIONS.owner,
+        };
+    }
+
+    if (canQueryStoreMember()) {
+        const membership = await StoreMember.findOne({
+            storeId,
+            userId,
+            status: "active",
+        });
+        if (membership) {
+            const store = await StoreConfig.findById(storeId);
+            if (store) {
+                return {
+                    store,
+                    isOwner: false,
+                    role: membership.role,
+                    permissions: getEffectiveMemberPermissions(membership),
+                };
+            }
+        }
+    }
+
+    return null;
+};
+
+const assertMemberUpdatePermissions = (access, update, existingStore) => {
+    if (!access || access.isOwner) return;
+    const perms = new Set(access.permissions || []);
+
+    const hasWebsiteEdit = perms.has("website.edit");
+    const hasPagesEdit = hasWebsiteEdit || perms.has("pages.edit") || perms.has("pages.create");
+
+    if (Array.isArray(update.products?.items)) {
+        const oldCount = Array.isArray(existingStore?.products?.items)
+            ? existingStore.products.items.length
+            : 0;
+        const newCount = update.products.items.length;
+
+        if (newCount > oldCount && !perms.has("products.create") && !perms.has("products.edit")) {
+            throw new AppError(403, "Missing permission: products.create");
+        }
+        if (newCount < oldCount && !perms.has("products.delete")) {
+            throw new AppError(403, "Missing permission: products.delete");
+        }
+        if (!perms.has("products.edit") && !perms.has("products.create") && !perms.has("products.delete")) {
+            throw new AppError(403, "Missing permission: products.edit");
+        }
+    }
+
+    if (Array.isArray(update.pages) && !hasPagesEdit) {
+        throw new AppError(403, "Missing permission: pages.edit");
+    }
+
+    if (update.seo !== undefined && !perms.has("website.edit") && !perms.has("pages.edit")) {
+        throw new AppError(403, "Missing permission: website.edit");
+    }
+
+    if (
+        (update.storeName !== undefined || update.slug !== undefined) &&
+        !perms.has("settings.manage") &&
+        !hasWebsiteEdit
+    ) {
+        throw new AppError(403, "Missing permission: settings.manage");
+    }
+
+    const websiteKeys = [
+        "navbar",
+        "footer",
+        "theme",
+        "hero",
+        "about",
+        "testimonials",
+        "sectionsOrder",
+        "customSections",
+        "published",
+    ];
+    if (websiteKeys.some((k) => update[k] !== undefined) && !hasWebsiteEdit) {
+        throw new AppError(403, "Missing permission: website.edit");
+    }
+};
+
+const toOwnerJSON = (doc, access = null) => {
     const obj = doc?.toObject ? doc.toObject() : { ...doc };
     delete obj.__v;
 
-    if (Array.isArray(obj.pages) && obj.pages.length > 0) {
-        return obj;
+    if (!Array.isArray(obj.pages) || obj.pages.length === 0) {
+        obj.pages = [buildLegacyHomePage(obj)];
     }
 
-    obj.pages = [buildLegacyHomePage(obj)];
+    if (access) {
+        obj.isStoreOwner = Boolean(access.isOwner);
+        obj.accessRole = access.role || "owner";
+        obj.accessPermissions = Array.isArray(access.permissions)
+            ? access.permissions
+            : [...ROLE_PERMISSIONS.owner];
+    } else if (obj.isStoreOwner === undefined) {
+        obj.isStoreOwner = true;
+        obj.accessRole = "owner";
+        obj.accessPermissions = [...ROLE_PERMISSIONS.owner];
+    }
+
     return obj;
 };
 
@@ -71,10 +182,13 @@ const getAllStores = async (userId, { summary = false } = {}) => {
         query = query.select(SUMMARY_FIELDS);
     }
 
-    const stores = await query;
+    const ownedStores = await query;
 
-    if (stores.length > 0 && !stores.some((store) => store.isPrimary === true)) {
-        const defaultPrimary = stores[0];
+    if (
+        ownedStores.length > 0 &&
+        !ownedStores.some((store) => store.isPrimary === true)
+    ) {
+        const defaultPrimary = ownedStores[0];
         defaultPrimary.isPrimary = true;
         if (defaultPrimary._id) {
             await StoreConfig.findOneAndUpdate(
@@ -84,46 +198,127 @@ const getAllStores = async (userId, { summary = false } = {}) => {
         }
     }
 
-    return stores.map(toOwnerJSON);
+    const out = ownedStores.map((store) =>
+        toOwnerJSON(store, {
+            isOwner: true,
+            role: "owner",
+            permissions: ROLE_PERMISSIONS.owner,
+        })
+    );
+
+    if (canQueryStoreMember()) {
+        const memberships = await StoreMember.find({
+            userId,
+            status: "active",
+        });
+
+        const ownedIds = new Set(ownedStores.map((s) => String(s._id)));
+        const sharedMemberships = (memberships || []).filter(
+            (m) => m.storeId && !ownedIds.has(String(m.storeId))
+        );
+
+        if (sharedMemberships.length > 0) {
+            for (const m of sharedMemberships) {
+                let memberStoreQuery = StoreConfig.findById(m.storeId);
+                if (summary && typeof memberStoreQuery?.select === "function") {
+                    memberStoreQuery = memberStoreQuery.select(SUMMARY_FIELDS);
+                }
+                const sharedStore = await memberStoreQuery;
+                if (sharedStore) {
+                    out.push(
+                        toOwnerJSON(sharedStore, {
+                            isOwner: false,
+                            role: m.role,
+                            permissions: getEffectiveMemberPermissions(m),
+                        })
+                    );
+                }
+            }
+        }
+    }
+
+    return out;
 };
 
 /**
- * Fetch a specific store by ID or the user's primary store without auto-creating a blank store.
+ * Fetch a specific store by ID (owned or active team member) or the user's primary store.
  */
 const getConfig = async (userId, { storeId } = {}) => {
-    let config = null;
-
     if (storeId !== undefined) {
         if (!isValidId(storeId)) {
             throw new AppError(400, "Invalid store id");
         }
 
-        config = await StoreConfig.findOne({ _id: storeId, userId });
-
-        if (!config) {
-            throw new AppError(404, "Store not found");
+        const owned = await StoreConfig.findOne({ _id: storeId, userId });
+        if (owned) {
+            return toOwnerJSON(owned, {
+                isOwner: true,
+                role: "owner",
+                permissions: ROLE_PERMISSIONS.owner,
+            });
         }
-    } else {
-        config = await StoreConfig.findOne({ userId, isPrimary: true });
 
-        if (!config) {
-            config = await StoreConfig.findOne({ userId }).sort({ createdAt: 1 });
-
-            if (!config) {
-                return null;
+        if (canQueryStoreMember()) {
+            const membership = await StoreMember.findOne({
+                storeId,
+                userId,
+                status: "active",
+            });
+            if (membership) {
+                const sharedStore = await StoreConfig.findById(storeId);
+                if (sharedStore) {
+                    return toOwnerJSON(sharedStore, {
+                        isOwner: false,
+                        role: membership.role,
+                        permissions: getEffectiveMemberPermissions(membership),
+                    });
+                }
             }
+        }
 
-            if (!config.isPrimary && config._id) {
-                config.isPrimary = true;
-                await StoreConfig.findOneAndUpdate(
-                    { _id: config._id, userId },
-                    { $set: { isPrimary: true } }
-                );
+        throw new AppError(404, "Store not found");
+    }
+
+    let config = await StoreConfig.findOne({ userId, isPrimary: true });
+
+    if (!config) {
+        config = await StoreConfig.findOne({ userId }).sort({ createdAt: 1 });
+
+        if (config && !config.isPrimary && config._id) {
+            config.isPrimary = true;
+            await StoreConfig.findOneAndUpdate(
+                { _id: config._id, userId },
+                { $set: { isPrimary: true } }
+            );
+        }
+    }
+
+    if (config) {
+        return toOwnerJSON(config, {
+            isOwner: true,
+            role: "owner",
+            permissions: ROLE_PERMISSIONS.owner,
+        });
+    }
+
+    if (canQueryStoreMember()) {
+        const membership = await StoreMember.findOne({
+            userId,
+            status: "active",
+        });
+        if (membership?.storeId) {
+            const sharedStore = await StoreConfig.findById(membership.storeId);
+            if (sharedStore) {
+                return toOwnerJSON(sharedStore, {
+                    isOwner: false,
+                    role: membership.role,
+                    permissions: getEffectiveMemberPermissions(membership),
+                });
             }
         }
     }
 
-    return toOwnerJSON(config);
+    return null;
 };
 
 /**
@@ -169,6 +364,14 @@ const updateConfig = async (userId, storeId, payload = {}) => {
         throw new AppError(400, "Nothing to update");
     }
 
+    const access = await resolveConfigStoreAccess(storeId, userId);
+    if (!access?.store) {
+        throw new AppError(404, "Store not found or access denied");
+    }
+
+    const existingStore = access.store;
+    assertMemberUpdatePermissions(access, update, existingStore);
+
     const hasProductUpdate = Array.isArray(update.products?.items);
     const hasSeoUpdate =
         isPlainObject(update.seo) && Object.keys(update.seo).length > 0;
@@ -176,11 +379,6 @@ const updateConfig = async (userId, storeId, payload = {}) => {
         isPlainObject(update.customSections) || Array.isArray(update.pages);
 
     if (hasProductUpdate || hasSeoUpdate || hasElementOrSectionUpdate) {
-        const existingStore = await StoreConfig.findOne({ _id: storeId, userId });
-        if (!existingStore) {
-            throw new AppError(404, "Store not found or access denied");
-        }
-
         const entitlements = await getStoreEntitlements(
             existingStore._id,
             existingStore
@@ -238,7 +436,7 @@ const updateConfig = async (userId, storeId, payload = {}) => {
     }
 
     const updated = await StoreConfig.findOneAndUpdate(
-        { _id: storeId, userId },
+        { _id: storeId },
         { $set: update },
         { new: true, runValidators: true }
     );
@@ -247,7 +445,7 @@ const updateConfig = async (userId, storeId, payload = {}) => {
         throw new AppError(404, "Store not found or access denied");
     }
 
-    return toOwnerJSON(updated);
+    return toOwnerJSON(updated, access);
 };
 
 /**
@@ -434,10 +632,15 @@ const publishStore = async (userId, id, { published, slug } = {}) => {
         throw new AppError(400, "`published` must be true or false");
     }
 
-    const store = await StoreConfig.findOne({ _id: id, userId });
+    const access = await resolveConfigStoreAccess(id, userId);
+    const store = access?.store || null;
 
     if (!store) {
         throw new AppError(404, "Store not found");
+    }
+
+    if (!access.isOwner && !(access.permissions || []).includes("website.edit")) {
+        throw new AppError(403, "Missing permission: website.edit");
     }
 
     if (typeof slug === "string" && slug.trim()) {

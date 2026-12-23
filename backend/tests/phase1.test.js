@@ -40,6 +40,8 @@ const PlanConfig = require("../models/PlanConfig");
 const StoreDomain = require("../models/StoreDomain");
 const Notification = require("../models/Notification");
 const StoreCustomer = require("../models/StoreCustomer");
+const StoreMember = require("../models/StoreMember");
+const ActivityLog = require("../models/ActivityLog");
 
 const { seedDefaultTemplates, DEFAULT_TEMPLATES } = require("../utils/seedTemplates");
 const subscriptionService = require("../services/subscriptionService");
@@ -52,6 +54,7 @@ const configController = require("../controllers/configController");
 const templateController = require("../controllers/templateController");
 const purchaseController = require("../controllers/templatePurchaseController");
 const paymentController = require("../controllers/paymentController");
+const teamController = require("../controllers/teamController");
 const app = require("../app");
 
 const oid = () => new mongoose.Types.ObjectId();
@@ -97,6 +100,8 @@ function installPhase1InMemoryDb() {
         domains: [],
         notifications: [],
         storeCustomers: [],
+        storeMembers: [],
+        activityLogs: [],
     };
 
     const matches = (doc, filter = {}) => {
@@ -418,6 +423,13 @@ function installPhase1InMemoryDb() {
         lastLoginAt: null,
         metadata: {},
     }));
+    bindModel(StoreMember, store.storeMembers, () => ({
+        role: "employee",
+        permissions: [],
+        customPermissionsConfigured: false,
+        status: "active",
+    }));
+    bindModel(ActivityLog, store.activityLogs);
     Counter.findOneAndUpdate = async (f, upd, opts = {}) => {
         let c = store.counters.find((x) => String(x._id) === String(f._id));
         if (!c && opts.upsert) {
@@ -3050,6 +3062,213 @@ async function test(name, fn) {
                 }),
             (err) => err.status === 403 && err.extra?.code === "ELEMENT_PLAN_RESTRICTED"
         );
+    });
+
+    // 23. Merchant Team Creation, RBAC Access Control & Merchant-Only Authorization Modification
+    await test("23. Merchant creates team members with RBAC permissions and only merchant can modify authorizations", async () => {
+        const merchantId = oid();
+        await User.create({
+            _id: merchantId,
+            name: "Merchant Owner",
+            username: `merchant_${Date.now()}`,
+            email: `merchant_${Date.now()}@example.com`,
+            password: "hashed_owner_pw",
+            role: "user",
+        });
+
+        const merchantStore = await StoreConfig.create({
+            userId: merchantId,
+            storeName: "Merchant Craft Co",
+            plan: "starter",
+            slug: `merchant-craft-${Date.now()}`,
+            products: {
+                sectionTitle: "Catalog",
+                items: [{ name: "Existing Mug", price: "₹499", status: "active" }],
+            },
+        });
+
+        const employeeEmail = `staff_${Date.now()}@merchantcraft.example`;
+
+        // Merchant creates a new team member with login password and specific RBAC permissions
+        const rCreate = mockRes();
+        await teamController.inviteEmployee(
+            {
+                user: { id: String(merchantId) },
+                body: {
+                    storeId: String(merchantStore._id),
+                    name: "Riya Staff",
+                    email: employeeEmail,
+                    password: "StaffPass123",
+                    role: "manager",
+                    permissions: ["dashboard.view", "products.view", "products.create", "team.view"],
+                },
+            },
+            rCreate
+        );
+        assert.equal(rCreate.code, 201);
+        const createdMember = rCreate.body.data;
+        const staffUserId = String(createdMember.userId._id || createdMember.userId);
+        assert.equal(createdMember.role, "manager");
+        assert.equal(createdMember.customPermissionsConfigured, true);
+
+        // Team member can immediately authenticate with merchant-created credentials
+        const rStaffLogin = mockRes();
+        await authController.loginUser(
+            { body: { email: employeeEmail, password: "StaffPass123" } },
+            rStaffLogin
+        );
+        assert.equal(rStaffLogin.code, 200);
+        assert.equal(String(rStaffLogin.body.user.id), staffUserId);
+
+        // Team member sees shared store via getAllStores / getConfig with RBAC metadata
+        const staffStores = await configService.getAllStores(staffUserId);
+        assert.equal(staffStores.length, 1);
+        assert.equal(staffStores[0].isStoreOwner, false);
+        assert.equal(staffStores[0].accessRole, "manager");
+        assert.ok(staffStores[0].accessPermissions.includes("products.create"));
+        assert.ok(!staffStores[0].accessPermissions.includes("website.edit"));
+
+        // Team member CAN add a product (products.create granted)
+        const savedProducts = await configService.updateConfig(
+            staffUserId,
+            String(merchantStore._id),
+            {
+                products: {
+                    sectionTitle: "Catalog",
+                    items: [
+                        { name: "Existing Mug", price: "₹499", status: "active" },
+                        { name: "New Tote Bag", price: "₹899", status: "active" },
+                    ],
+                },
+            }
+        );
+        assert.equal(savedProducts.products.items.length, 2);
+
+        // Team member CANNOT edit website layout (website.edit NOT granted) -> 403
+        await assert.rejects(
+            () =>
+                configService.updateConfig(staffUserId, String(merchantStore._id), {
+                    hero: { title: "Unauthorized Hero Edit" },
+                }),
+            (err) => err.status === 403
+        );
+
+        // Escalate member role to admin via merchant, then verify EVEN an admin member CANNOT modify team or authorizations
+        const prevSecret = process.env.JWT_SECRET;
+        process.env.JWT_SECRET = "phase1-test-secret-phase1-test-secret";
+        const server = http.createServer(app);
+        await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+        const base = `http://127.0.0.1:${server.address().port}/api`;
+        try {
+            const adminUpdateRes = mockRes();
+            await teamController.updateMemberRole(
+                {
+                    user: { id: String(merchantId) },
+                    params: { memberId: String(createdMember._id) },
+                    body: {
+                        storeId: String(merchantStore._id),
+                        role: "admin",
+                        permissions: [
+                            "dashboard.view",
+                            "website.edit",
+                            "products.view",
+                            "team.view",
+                        ],
+                    },
+                },
+                adminUpdateRes
+            );
+            assert.equal(adminUpdateRes.code, 200);
+            assert.ok(adminUpdateRes.body.data.effectivePermissions.includes("website.edit"));
+            assert.ok(!adminUpdateRes.body.data.effectivePermissions.includes("products.create"));
+
+            // Updated permission now allows website.edit while revoked products.create blocks adding products
+            const updatedHero = await configService.updateConfig(
+                staffUserId,
+                String(merchantStore._id),
+                { hero: { title: "Authorized Manager Hero" } }
+            );
+            assert.equal(updatedHero.hero.title, "Authorized Manager Hero");
+
+            // Now test HTTP routes: staff user logs in over HTTP -> can GET /team?storeId=...,
+            // CANNOT POST /team/invite, PUT /team/:id, or DELETE /team/:id even with role=admin
+            const loginHttp = await fetch(`${base}/auth/login`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ email: employeeEmail, password: "StaffPass123" }),
+            });
+            assert.equal(loginHttp.status, 200);
+            const setCookies = loginHttp.headers.getSetCookie
+                ? loginHttp.headers.getSetCookie()
+                : [];
+            const staffCookieHeader = setCookies.map((c) => c.split(";")[0]).join("; ");
+
+            const teamViewRes = await fetch(
+                `${base}/team?storeId=${String(merchantStore._id)}`,
+                { headers: { Cookie: staffCookieHeader } }
+            );
+            assert.equal(teamViewRes.status, 200);
+
+            const memberInviteRes = await fetch(`${base}/team/invite`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: staffCookieHeader,
+                },
+                body: JSON.stringify({
+                    storeId: String(merchantStore._id),
+                    name: "Blocked Rogue",
+                    email: "rogue@example.com",
+                    password: "password123",
+                    role: "viewer",
+                }),
+            });
+            assert.equal(memberInviteRes.status, 403);
+
+            const memberEditRes = await fetch(
+                `${base}/team/${String(createdMember._id)}`,
+                {
+                    method: "PUT",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Cookie: staffCookieHeader,
+                    },
+                    body: JSON.stringify({
+                        storeId: String(merchantStore._id),
+                        permissions: ["products.delete"],
+                    }),
+                }
+            );
+            assert.equal(memberEditRes.status, 403);
+
+            const memberDelRes = await fetch(
+                `${base}/team/${String(createdMember._id)}?storeId=${String(merchantStore._id)}`,
+                {
+                    method: "DELETE",
+                    headers: { Cookie: staffCookieHeader },
+                }
+            );
+            assert.equal(memberDelRes.status, 403);
+
+            // Merchant owner CAN remove team member via HTTP
+            const ownerTokenCookie = `token=${require("jsonwebtoken").sign(
+                { id: String(merchantId), role: "user" },
+                process.env.JWT_SECRET,
+                { expiresIn: "1h" }
+            )}`;
+            const ownerDelRes = await fetch(
+                `${base}/team/${String(createdMember._id)}?storeId=${String(merchantStore._id)}`,
+                {
+                    method: "DELETE",
+                    headers: { Cookie: ownerTokenCookie },
+                }
+            );
+            assert.equal(ownerDelRes.status, 200);
+        } finally {
+            await new Promise((resolve) => server.close(resolve));
+            if (prevSecret === undefined) delete process.env.JWT_SECRET;
+            else process.env.JWT_SECRET = prevSecret;
+        }
     });
 
     console.log(results.join("\n"));

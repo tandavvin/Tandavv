@@ -6,8 +6,10 @@ const jwt = require("jsonwebtoken");
 const mongoose = require("mongoose");
 const StoreConfig = require("../models/StoreConfig");
 const StoreDomain = require("../models/StoreDomain");
+const StoreMember = require("../models/StoreMember");
 const TemplatePurchase = require("../models/TemplatePurchase");
 const StoreCustomer = require("../models/StoreCustomer");
+const { getEffectiveMemberPermissions } = require("../middleware/rbacMiddleware");
 const {
     normalizeDomain,
     PLATFORM_DOMAIN,
@@ -550,21 +552,60 @@ const updateStoreCustomerProfile = async (customerDoc, { name, phone } = {}) => 
 
 // ---------------- MERCHANT / OWNER MANAGEMENT (isolated per userId + storeId + templateSlug) ----------------
 
+const canQueryMembers = () =>
+    typeof StoreMember.find === "function" &&
+    typeof StoreMember.findOne === "function" &&
+    (mongoose.connection?.readyState === 1 ||
+        Object.prototype.hasOwnProperty.call(StoreMember, "findOne"));
+
+const getAccessibleCustomerStores = async (actingUserId, requiredPerm) => {
+    const ownedStores = await StoreConfig.find({ userId: actingUserId })
+        .select("_id userId storeName slug templateId plan published")
+        .sort({ isPrimary: -1, createdAt: 1 })
+        .lean();
+
+    const result = ownedStores.map((s) => ({ store: s, isOwner: true }));
+
+    if (canQueryMembers()) {
+        const memberships = await StoreMember.find({
+            userId: actingUserId,
+            status: "active",
+        });
+        const seen = new Set(ownedStores.map((s) => String(s._id)));
+        for (const m of memberships || []) {
+            if (!m.storeId || seen.has(String(m.storeId))) continue;
+            const perms = getEffectiveMemberPermissions(m);
+            if (requiredPerm && !perms.includes(requiredPerm)) continue;
+            const shared = await StoreConfig.findById(m.storeId)
+                .select("_id userId storeName slug templateId plan published")
+                .lean();
+            if (shared) {
+                seen.add(String(shared._id));
+                result.push({ store: shared, isOwner: false });
+            }
+        }
+    }
+
+    return result;
+};
+
 const listMerchantStoreCustomers = async (
     ownerUserId,
     { storeId = "", templateSlug = "", search = "" } = {}
 ) => {
-    const ownedStores = await StoreConfig.find({ userId: ownerUserId })
-        .select("_id storeName slug templateId plan published")
-        .sort({ isPrimary: -1, createdAt: 1 })
-        .lean();
+    const accessible = await getAccessibleCustomerStores(ownerUserId, "customers.view");
+    const ownedStores = accessible.map((entry) => entry.store);
+    const storeIds = ownedStores.map((s) => s._id);
 
-    const purchases = await TemplatePurchase.find({
-        userId: ownerUserId,
-        status: "completed",
-    })
-        .select("storeId templateSlug")
-        .lean();
+    const purchases =
+        storeIds.length > 0
+            ? await TemplatePurchase.find({
+                  storeId: { $in: storeIds },
+                  status: "completed",
+              })
+                  .select("storeId templateSlug")
+                  .lean()
+            : [];
 
     const slugByStore = new Map();
     for (const p of purchases) {
@@ -573,7 +614,10 @@ const listMerchantStoreCustomers = async (
         }
     }
 
-    const filter = { userId: ownerUserId };
+    const filter =
+        storeIds.length > 0
+            ? { storeId: { $in: storeIds } }
+            : { userId: ownerUserId };
 
     if (storeId) {
         if (!isValidId(String(storeId))) {
@@ -603,7 +647,9 @@ const listMerchantStoreCustomers = async (
         StoreCustomer.find(filter)
             .populate("storeId", "storeName slug templateId")
             .sort({ createdAt: -1 }),
-        StoreCustomer.find({ userId: ownerUserId }).select("storeId").lean(),
+        storeIds.length > 0
+            ? StoreCustomer.find({ storeId: { $in: storeIds } }).select("storeId").lean()
+            : Promise.resolve([]),
     ]);
 
     const countsByStore = {};
@@ -637,9 +683,11 @@ const createMerchantStoreCustomer = async (
         throw new AppError(400, "Please select a valid website/storefront");
     }
 
-    const store = await StoreConfig.findOne({ _id: storeId, userId: ownerUserId });
+    const accessible = await getAccessibleCustomerStores(ownerUserId, "customers.manage");
+    const targetEntry = accessible.find((e) => String(e.store._id) === String(storeId));
+    const store = targetEntry?.store || null;
     if (!store) {
-        throw new AppError(404, "Storefront not found");
+        throw new AppError(403, "Storefront not found or missing customers.manage permission");
     }
 
     const cleanName = typeof name === "string" ? name.trim().slice(0, 80) : "";
@@ -670,7 +718,7 @@ const createMerchantStoreCustomer = async (
 
     const created = await StoreCustomer.create({
         storeId: store._id,
-        userId: ownerUserId,
+        userId: store.userId || ownerUserId,
         templateSlug,
         name: cleanName,
         email: cleanEmail,
@@ -697,11 +745,11 @@ const updateMerchantCustomerStatus = async (
     }
     const cleanStatus = status === "blocked" ? "blocked" : "active";
 
-    const customer = await StoreCustomer.findOne({
-        _id: customerId,
-        userId: ownerUserId,
-    }).select("+refreshTokenHashes");
-    if (!customer) {
+    const accessible = await getAccessibleCustomerStores(ownerUserId, "customers.manage");
+    const allowedStoreIds = new Set(accessible.map((e) => String(e.store._id)));
+
+    const customer = await StoreCustomer.findById(customerId).select("+refreshTokenHashes");
+    if (!customer || !allowedStoreIds.has(String(customer.storeId))) {
         throw new AppError(404, "Customer not found");
     }
 
@@ -718,13 +766,15 @@ const deleteMerchantStoreCustomer = async (ownerUserId, customerId) => {
         throw new AppError(400, "Invalid customer ID");
     }
 
-    const deleted = await StoreCustomer.findOneAndDelete({
-        _id: customerId,
-        userId: ownerUserId,
-    });
-    if (!deleted) {
+    const accessible = await getAccessibleCustomerStores(ownerUserId, "customers.manage");
+    const allowedStoreIds = new Set(accessible.map((e) => String(e.store._id)));
+
+    const customer = await StoreCustomer.findById(customerId);
+    if (!customer || !allowedStoreIds.has(String(customer.storeId))) {
         throw new AppError(404, "Customer not found");
     }
+
+    await StoreCustomer.findOneAndDelete({ _id: customerId });
 
     return { customerId: String(customerId) };
 };

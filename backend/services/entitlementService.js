@@ -5,6 +5,7 @@
 
 const mongoose = require("mongoose");
 const StoreConfig = require("../models/StoreConfig");
+const StoreMember = require("../models/StoreMember");
 const Subscription = require("../models/Subscription");
 const Template = require("../models/Template");
 const { getPlanEntitlements } = require("../config/plans");
@@ -111,9 +112,29 @@ const getStoreEntitlementsForOwner = async (userId, storeId, now = new Date()) =
         throw new AppError(400, "Invalid store ID.");
     }
 
-    const store = await StoreConfig.findOne({ _id: storeId, userId })
+    let store = await StoreConfig.findOne({ _id: storeId, userId })
         .select("_id userId storeName plan status slug templateId")
         .lean();
+
+    if (!store) {
+        const canQueryMembers =
+            typeof StoreMember.findOne === "function" &&
+            (mongoose.connection?.readyState === 1 ||
+                Object.prototype.hasOwnProperty.call(StoreMember, "findOne"));
+
+        if (canQueryMembers) {
+            const member = await StoreMember.findOne({
+                storeId,
+                userId,
+                status: "active",
+            }).lean();
+            if (member) {
+                store = await StoreConfig.findById(storeId)
+                    .select("_id userId storeName plan status slug templateId")
+                    .lean();
+            }
+        }
+    }
 
     if (!store) {
         throw new AppError(404, "Store not found.");

@@ -3,14 +3,26 @@
 const teamService = require("../services/teamService");
 const { handleServiceError } = require("../utils/AppError");
 
+// GET /api/team/meta
+const getTeamMeta = async (req, res) => {
+    return res.status(200).json({
+        success: true,
+        data: teamService.getTeamRbacMeta(),
+    });
+};
+
 // GET /api/team
 const getTeamMembers = async (req, res) => {
     try {
-        const members = await teamService.getTeamMembers(req.query.storeId);
+        const result = await teamService.getTeamMembers(
+            req.query.storeId,
+            req.user.id
+        );
 
         return res.status(200).json({
             success: true,
-            data: members,
+            data: result.members,
+            meta: result.meta,
         });
     } catch (error) {
         return handleServiceError(
@@ -22,17 +34,64 @@ const getTeamMembers = async (req, res) => {
     }
 };
 
+// GET /api/team/logs
+const getActivityLogs = async (req, res) => {
+    try {
+        const logs = await teamService.getActivityLogs(
+            req.query.storeId,
+            req.user.id
+        );
+
+        return res.status(200).json({
+            success: true,
+            data: logs,
+        });
+    } catch (error) {
+        return handleServiceError(
+            res,
+            error,
+            "Get logs error:",
+            "Failed to fetch activity logs"
+        );
+    }
+};
+
+// GET /api/team/:memberId
+const getTeamMemberById = async (req, res) => {
+    try {
+        const result = await teamService.getTeamMemberById({
+            memberId: req.params.memberId,
+            storeId: req.query.storeId,
+            actingUserId: req.user.id,
+        });
+
+        return res.status(200).json({
+            success: true,
+            data: result.member,
+            meta: result.meta,
+        });
+    } catch (error) {
+        return handleServiceError(
+            res,
+            error,
+            "Get team member error:",
+            "Failed to fetch team member"
+        );
+    }
+};
+
 // POST /api/team/invite
 const inviteEmployee = async (req, res) => {
     try {
         const newMember = await teamService.inviteEmployee({
             ...req.body,
+            storeId: req.body?.storeId || req.query.storeId,
             invitedBy: req.user.id,
         });
 
         return res.status(201).json({
             success: true,
-            message: "Employee invited successfully",
+            message: "Team member created successfully",
             data: newMember,
         });
     } catch (error) {
@@ -40,7 +99,7 @@ const inviteEmployee = async (req, res) => {
             res,
             error,
             "Invite employee error:",
-            "Failed to invite employee"
+            "Failed to create team member"
         );
     }
 };
@@ -50,13 +109,14 @@ const updateMemberRole = async (req, res) => {
     try {
         const member = await teamService.updateMemberRole({
             memberId: req.params.memberId,
+            storeId: req.body?.storeId || req.query.storeId,
             ...req.body,
             actingUserId: req.user.id,
         });
 
         return res.status(200).json({
             success: true,
-            message: "Team member updated",
+            message: "Team member authorizations updated",
             data: member,
         });
     } catch (error) {
@@ -74,7 +134,7 @@ const removeMember = async (req, res) => {
     try {
         await teamService.removeMember({
             memberId: req.params.memberId,
-            storeId: req.query.storeId,
+            storeId: req.query.storeId || req.body?.storeId,
             actingUserId: req.user.id,
         });
 
@@ -92,27 +152,10 @@ const removeMember = async (req, res) => {
     }
 };
 
-// GET /api/team/logs
-const getActivityLogs = async (req, res) => {
-    try {
-        const logs = await teamService.getActivityLogs(req.query.storeId);
-
-        return res.status(200).json({
-            success: true,
-            data: logs,
-        });
-    } catch (error) {
-        return handleServiceError(
-            res,
-            error,
-            "Get logs error:",
-            "Failed to fetch activity logs"
-        );
-    }
-};
-
 module.exports = {
+    getTeamMeta,
     getTeamMembers,
+    getTeamMemberById,
     inviteEmployee,
     updateMemberRole,
     removeMember,

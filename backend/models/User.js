@@ -121,6 +121,13 @@ const userSchema = new mongoose.Schema(
             default: [],
             select: false,
         },
+
+        // Tracks if this user account was created by a merchant for their store team
+        createdByMerchantId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "User",
+            default: null,
+        },
     },
     {
         timestamps: true,

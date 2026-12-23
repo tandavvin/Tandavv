@@ -104,6 +104,9 @@ const buildWorkspaceFromStore = (store, ent = null) => {
       isInGracePeriod: false,
       graceDaysRemaining: 0,
       isDowngraded: false,
+      isOwner: true,
+      accessRole: "owner",
+      accessPermissions: [],
     };
   }
 
@@ -141,7 +144,18 @@ const buildWorkspaceFromStore = (store, ent = null) => {
     isInGracePeriod: Boolean(ent?.isInGracePeriod),
     graceDaysRemaining: Number(ent?.graceDaysRemaining || 0),
     isDowngraded: Boolean(ent?.isDowngraded),
+    isOwner: store.isStoreOwner !== false,
+    accessRole: store.accessRole || (store.isStoreOwner === false ? "employee" : "owner"),
+    accessPermissions: Array.isArray(store.accessPermissions)
+      ? store.accessPermissions
+      : [],
   };
+};
+
+const hasWorkspacePerm = (workspace, ...perms) => {
+  if (workspace.isOwner !== false) return true;
+  const set = new Set(workspace.accessPermissions || []);
+  return perms.some((p) => set.has(p));
 };
 
 export default function Sidebar({
@@ -264,11 +278,49 @@ export default function Sidebar({
         ? "Subdomain"
         : "/s/:slug";
 
+    const canViewDashboard = hasWorkspacePerm(workspace, "dashboard.view");
+    const canViewWebsite = hasWorkspacePerm(
+      workspace,
+      "website.view",
+      "website.edit",
+      "pages.create",
+      "pages.edit"
+    );
+    const canEditPages = hasWorkspacePerm(
+      workspace,
+      "pages.edit",
+      "pages.create",
+      "website.edit"
+    );
+    const canViewProducts = hasWorkspacePerm(
+      workspace,
+      "products.view",
+      "products.create",
+      "products.edit",
+      "products.delete"
+    );
+    const canViewOrders = hasWorkspacePerm(workspace, "orders.view", "orders.update");
+    const canViewCustomers = hasWorkspacePerm(
+      workspace,
+      "customers.view",
+      "customers.manage"
+    );
+    const canManageMarketing = hasWorkspacePerm(workspace, "marketing.manage");
+    const canViewReports = hasWorkspacePerm(workspace, "reports.view");
+    const canViewTeam = workspace.isOwner || hasWorkspacePerm(workspace, "team.view");
+    const canManageSettings = hasWorkspacePerm(workspace, "settings.manage");
+
     const websiteChildren = [
-      { label: "Website Overview", to: "/dashboard/website" },
-      { label: "Pages", to: "/dashboard/website/pages" },
-      { label: domainChildLabel, to: "/dashboard/website/domain", badge: domainBadge },
-      ...(workspace.allowSeo && workspace.seoLevel !== "none"
+      ...(canViewWebsite
+        ? [{ label: "Website Overview", to: "/dashboard/website" }]
+        : []),
+      ...(canEditPages ? [{ label: "Pages", to: "/dashboard/website/pages" }] : []),
+      ...(workspace.isOwner || hasWorkspacePerm(workspace, "website.view", "website.edit")
+        ? [{ label: domainChildLabel, to: "/dashboard/website/domain", badge: domainBadge }]
+        : []),
+      ...(workspace.allowSeo &&
+      workspace.seoLevel !== "none" &&
+      (workspace.isOwner || hasWorkspacePerm(workspace, "website.edit", "pages.edit"))
         ? [
             {
               label: "SEO Settings",
@@ -280,8 +332,10 @@ export default function Sidebar({
     ];
 
     const growBusinessItems = [
-      { label: "Marketing", to: "/dashboard/marketing", Icon: Megaphone },
-      ...(workspace.planId !== "starter"
+      ...(canManageMarketing
+        ? [{ label: "Marketing", to: "/dashboard/marketing", Icon: Megaphone }]
+        : []),
+      ...(workspace.planId !== "starter" && canViewReports
         ? [
             {
               label: "Analytics",
@@ -290,7 +344,7 @@ export default function Sidebar({
             },
           ]
         : []),
-      ...(workspace.allowTeamManagement
+      ...(canViewTeam
         ? [
             {
               label: "Team Management",
@@ -299,49 +353,79 @@ export default function Sidebar({
             },
           ]
         : []),
-      { label: "Billing", to: "/dashboard/billing", Icon: CreditCard },
+      ...(workspace.isOwner
+        ? [{ label: "Billing", to: "/dashboard/billing", Icon: CreditCard }]
+        : []),
     ];
 
-    return [
+    const workspaceItems = [
+      ...(canViewDashboard
+        ? [{ label: "Overview", to: "/dashboard", Icon: LayoutDashboard }]
+        : []),
+      ...(canUseInbox
+        ? [{ label: "Inbox", to: "/dashboard/notifications", Icon: Inbox }]
+        : []),
+      ...(websiteChildren.length > 0
+        ? [
+            {
+              label: "My Website",
+              Icon: Globe,
+              children: websiteChildren,
+            },
+          ]
+        : []),
+      ...(canViewProducts
+        ? [
+            {
+              label: "Products",
+              to: "/dashboard/products",
+              Icon: Package,
+              badge:
+                workspace.maxProducts !== null && workspace.maxProducts > 0
+                  ? `Max ${workspace.maxProducts}`
+                  : null,
+            },
+          ]
+        : []),
+      ...(canViewOrders
+        ? [{ label: "Orders", to: "/dashboard/orders", Icon: ShoppingCart }]
+        : []),
+      ...(canViewCustomers
+        ? [{ label: "Customers", to: "/dashboard/customers", Icon: Users }]
+        : []),
+      ...(workspace.isOwner
+        ? [
+            { label: "Templates", to: "/dashboard/templates", Icon: LayoutTemplate },
+            { label: "Purchases", to: "/dashboard/purchases", Icon: Receipt },
+          ]
+        : []),
+    ];
+
+    const sections = [
       {
         label: "WORKSPACE",
-        items: [
-          { label: "Overview", to: "/dashboard", Icon: LayoutDashboard },
-          ...(canUseInbox
-            ? [{ label: "Inbox", to: "/dashboard/notifications", Icon: Inbox }]
-            : []),
-          {
-            label: "My Website",
-            Icon: Globe,
-            children: websiteChildren,
-          },
-          {
-            label: "Products",
-            to: "/dashboard/products",
-            Icon: Package,
-            badge:
-              workspace.maxProducts !== null && workspace.maxProducts > 0
-                ? `Max ${workspace.maxProducts}`
-                : null,
-          },
-          { label: "Orders", to: "/dashboard/orders", Icon: ShoppingCart },
-          { label: "Customers", to: "/dashboard/customers", Icon: Users },
-          { label: "Templates", to: "/dashboard/templates", Icon: LayoutTemplate },
-          { label: "Purchases", to: "/dashboard/purchases", Icon: Receipt },
-        ],
-      },
-      {
-        label: "GROW YOUR BUSINESS",
-        items: growBusinessItems,
-      },
-      {
-        label: "PREFERENCES",
-        items: [
-          { label: "Settings", to: "/dashboard/settings", Icon: Settings },
-          { label: "Help & Support", to: "/dashboard/support", Icon: Headset },
-        ],
+        items: workspaceItems,
       },
     ];
+
+    if (growBusinessItems.length > 0) {
+      sections.push({
+        label: "GROW YOUR BUSINESS",
+        items: growBusinessItems,
+      });
+    }
+
+    sections.push({
+      label: "PREFERENCES",
+      items: [
+        ...(canManageSettings
+          ? [{ label: "Settings", to: "/dashboard/settings", Icon: Settings }]
+          : []),
+        { label: "Help & Support", to: "/dashboard/support", Icon: Headset },
+      ],
+    });
+
+    return sections;
   }, [workspace, workspaceLoading]);
 
   const planSummaryText = useMemo(() => {
@@ -432,6 +516,12 @@ export default function Sidebar({
           <p className="mt-1 pl-6 text-xs font-medium text-gray-700">
             {workspaceLoading ? "Loading plan..." : workspace.planLabel}
           </p>
+
+          {!workspaceLoading && workspace.hasStore && !workspace.isOwner && (
+            <span className="ml-6 mt-1.5 inline-block rounded-full bg-orange-600 px-2 py-0.5 text-[10px] font-bold uppercase text-white">
+              Team · {workspace.accessRole}
+            </span>
+          )}
 
           {!workspaceLoading && workspace.hasStore && (
             <>
