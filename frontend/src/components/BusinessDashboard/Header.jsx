@@ -17,6 +17,7 @@ import {
     Settings,
     LockKeyhole,
     LogOut,
+    ShieldCheck,
 } from "lucide-react";
 
 import { apiFetch, clearSession } from "../../utils/api";
@@ -64,8 +65,30 @@ export default function Header({ onMenu, showMenuOnDesktop = false }) {
 
     const suspendedCount = suspendedStores.length;
     const totalStores = storeStatus.stores.length;
+    const ownsAnyStore = storeStatus.stores.some((s) => s.isStoreOwner !== false);
+    const primaryStore =
+        storeStatus.stores.find((s) => s.isPrimary) || storeStatus.stores[0] || null;
+    const isTeamMemberOnly = totalStores > 0 && !ownsAnyStore;
+    const activeTeamRole = primaryStore?.accessRole || "employee";
+    const teamPerms = Array.isArray(primaryStore?.accessPermissions)
+        ? primaryStore.accessPermissions
+        : [];
+    const canManageSettings = !isTeamMemberOnly || teamPerms.includes("settings.manage");
 
-    const name = user.name || "Business Owner";
+    const formatTeamRole = (r) => {
+        switch (String(r || "").toLowerCase()) {
+            case "admin":
+                return "Store Admin";
+            case "manager":
+                return "Store Manager";
+            case "viewer":
+                return "Team Viewer";
+            default:
+                return "Team Employee";
+        }
+    };
+
+    const name = user.name || (isTeamMemberOnly ? "Team Member" : "Business Owner");
     const email = user.email || "";
 
     const initials = name
@@ -81,7 +104,9 @@ export default function Header({ onMenu, showMenuOnDesktop = false }) {
             ? "Super Admin"
             : user.role === "subadmin"
                 ? "Sub Admin"
-                : "Business Owner";
+                : isTeamMemberOnly
+                    ? formatTeamRole(activeTeamRole)
+                    : "Business Owner";
 
     // Fetch notifications and unread count.
     const fetchNotifications = async (showLoading = false) => {
@@ -146,9 +171,12 @@ export default function Header({ onMenu, showMenuOnDesktop = false }) {
             onStoreStatus: fetchStoreStatus,
         });
 
+        window.addEventListener("tandavv:workspace-updated", fetchStoreStatus);
+
         return () => {
             isMounted = false;
             unsubscribe();
+            window.removeEventListener("tandavv:workspace-updated", fetchStoreStatus);
         };
     }, []);
 
@@ -344,17 +372,38 @@ export default function Header({ onMenu, showMenuOnDesktop = false }) {
 
                 <div>
                     <h1 className="text-lg font-bold text-gray-900 sm:text-xl">
-                        Business Dashboard
+                        {isTeamMemberOnly
+                            ? primaryStore?.storeName || "Team Workspace"
+                            : "Business Dashboard"}
                     </h1>
 
                     <p className="hidden text-xs text-gray-500 sm:block">
-                        Manage your business in one place.
+                        {isTeamMemberOnly
+                            ? `${role} · ${teamPerms.length} RBAC ${
+                                  teamPerms.length === 1 ? "permission" : "permissions"
+                              } active`
+                            : "Manage your business in one place."}
                     </p>
                 </div>
             </div>
 
             {/* Right Section */}
             <div className="flex items-center gap-2 sm:gap-4">
+
+                {/* Team Member RBAC Pill */}
+                {isTeamMemberOnly && (
+                    <div
+                        title={
+                            teamPerms.length > 0
+                                ? `Granted permissions: ${teamPerms.join(", ")}`
+                                : "Read-only team access"
+                        }
+                        className="hidden items-center gap-1.5 rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-xs font-semibold text-[#EA580C] lg:flex"
+                    >
+                        <ShieldCheck size={15} />
+                        <span>{role}</span>
+                    </div>
+                )}
 
                 {/* Search */}
                 <label className="hidden items-center gap-2 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 md:flex">
@@ -401,12 +450,16 @@ export default function Header({ onMenu, showMenuOnDesktop = false }) {
                                 : totalStores === 0
                                     ? "No stores"
                                     : suspendedCount > 0
-                                        ? `${suspendedCount} ${
-                                            suspendedCount === 1
-                                                ? "store"
-                                                : "stores"
-                                        } suspended`
-                                        : "All stores active"}
+                                        ? isTeamMemberOnly
+                                            ? "Workspace suspended"
+                                            : `${suspendedCount} ${
+                                                  suspendedCount === 1
+                                                      ? "store"
+                                                      : "stores"
+                                              } suspended`
+                                        : isTeamMemberOnly
+                                            ? "Workspace active"
+                                            : "All stores active"}
                     </span>
 
                     <span className="text-xs font-semibold sm:hidden">
@@ -681,14 +734,16 @@ export default function Header({ onMenu, showMenuOnDesktop = false }) {
                                     My Profile
                                 </Link>
 
-                                <Link
-                                    to="/dashboard/settings/general"
-                                    onClick={() => setIsProfileOpen(false)}
-                                    className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-gray-700 transition hover:bg-orange-50 hover:text-[#FF7200]"
-                                >
-                                    <Settings size={17} />
-                                    Account Settings
-                                </Link>
+                                {canManageSettings && (
+                                    <Link
+                                        to="/dashboard/settings/general"
+                                        onClick={() => setIsProfileOpen(false)}
+                                        className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-gray-700 transition hover:bg-orange-50 hover:text-[#FF7200]"
+                                    >
+                                        <Settings size={17} />
+                                        Account Settings
+                                    </Link>
+                                )}
 
                                 <Link
                                     to="/dashboard/settings/security"

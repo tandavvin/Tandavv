@@ -518,9 +518,14 @@ export default function Sidebar({
           </p>
 
           {!workspaceLoading && workspace.hasStore && !workspace.isOwner && (
-            <span className="ml-6 mt-1.5 inline-block rounded-full bg-orange-600 px-2 py-0.5 text-[10px] font-bold uppercase text-white">
-              Team · {workspace.accessRole}
-            </span>
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 pl-6">
+              <span className="inline-block rounded-full bg-orange-600 px-2 py-0.5 text-[10px] font-bold uppercase text-white">
+                Team · {workspace.accessRole}
+              </span>
+              <span className="text-[10px] font-medium text-gray-500">
+                {workspace.accessPermissions.length} perms
+              </span>
+            </div>
           )}
 
           {!workspaceLoading && workspace.hasStore && (
@@ -536,7 +541,7 @@ export default function Sidebar({
                 </p>
               )}
 
-              {!workspace.allowCustomDomain && (
+              {workspace.isOwner && !workspace.allowCustomDomain && (
                 <div className="mt-2 pl-6">
                   <Link
                     to={`/dashboard/templates/${encodeURIComponent(
