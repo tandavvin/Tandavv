@@ -17,7 +17,6 @@ import {
     Settings,
     LockKeyhole,
     LogOut,
-    ShieldCheck,
 } from "lucide-react";
 
 import { apiFetch, clearSession } from "../../utils/api";
@@ -372,38 +371,17 @@ export default function Header({ onMenu, showMenuOnDesktop = false }) {
 
                 <div>
                     <h1 className="text-lg font-bold text-gray-900 sm:text-xl">
-                        {isTeamMemberOnly
-                            ? primaryStore?.storeName || "Team Workspace"
-                            : "Business Dashboard"}
+                        Business Dashboard
                     </h1>
 
                     <p className="hidden text-xs text-gray-500 sm:block">
-                        {isTeamMemberOnly
-                            ? `${role} · ${teamPerms.length} RBAC ${
-                                  teamPerms.length === 1 ? "permission" : "permissions"
-                              } active`
-                            : "Manage your business in one place."}
+                        Manage your business in one place.
                     </p>
                 </div>
             </div>
 
             {/* Right Section */}
             <div className="flex items-center gap-2 sm:gap-4">
-
-                {/* Team Member RBAC Pill */}
-                {isTeamMemberOnly && (
-                    <div
-                        title={
-                            teamPerms.length > 0
-                                ? `Granted permissions: ${teamPerms.join(", ")}`
-                                : "Read-only team access"
-                        }
-                        className="hidden items-center gap-1.5 rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-xs font-semibold text-[#EA580C] lg:flex"
-                    >
-                        <ShieldCheck size={15} />
-                        <span>{role}</span>
-                    </div>
-                )}
 
                 {/* Search */}
                 <label className="hidden items-center gap-2 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 md:flex">
