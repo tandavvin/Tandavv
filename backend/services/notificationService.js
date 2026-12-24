@@ -4,10 +4,195 @@ const mongoose = require("mongoose");
 const Notification = require("../models/Notification");
 const User = require("../models/User");
 const StoreConfig = require("../models/StoreConfig");
+const StoreMember = require("../models/StoreMember");
 const { emitNotificationNew, emitInboxSync } = require("../config/socket");
 const { AppError } = require("../utils/AppError");
 
 const isValidId = (id) => mongoose.isValidObjectId(id);
+
+const canQueryStoreMember = () =>
+    typeof StoreMember.find === "function" &&
+    typeof StoreMember.findOne === "function" &&
+    (mongoose.connection?.readyState === 1 ||
+        Object.prototype.hasOwnProperty.call(StoreMember, "findOne"));
+
+const getInboxActorScope = async (actorUserId) => {
+    const actor = await User.findById(actorUserId)
+        .select("_id role createdByMerchantId")
+        .lean();
+
+    if (!actor || actor.role === "superadmin" || actor.role === "subadmin") {
+        return { mode: "admin", actor };
+    }
+
+    const ownedStores = await StoreConfig.find({ userId: actorUserId })
+        .select("_id userId")
+        .lean();
+
+    const memberships = canQueryStoreMember()
+        ? await StoreMember.find({
+              userId: actorUserId,
+              status: "active",
+          })
+              .select("storeId role")
+              .lean()
+        : [];
+
+    const isTeamMemberOnly =
+        ownedStores.length === 0 &&
+        (memberships.length > 0 || Boolean(actor.createdByMerchantId));
+
+    if (isTeamMemberOnly) {
+        const memberStoreIds = memberships.map((m) => m.storeId).filter(Boolean);
+        const memberStores =
+            memberStoreIds.length > 0
+                ? await StoreConfig.find({ _id: { $in: memberStoreIds } })
+                      .select("_id userId")
+                      .lean()
+                : [];
+
+        const merchantIds = new Set(
+            memberStores.map((s) => String(s.userId)).filter(Boolean)
+        );
+        if (actor.createdByMerchantId) {
+            merchantIds.add(String(actor.createdByMerchantId));
+        }
+
+        const allMerchantStores =
+            merchantIds.size > 0
+                ? await StoreConfig.find({ userId: { $in: [...merchantIds] } })
+                      .select("_id")
+                      .lean()
+                : [];
+        const allMerchantStoreIds = allMerchantStores.map((s) => s._id);
+
+        const teamRolesByUserId = new Map();
+        const fellowTeamIds = new Set();
+
+        if (canQueryStoreMember() && allMerchantStoreIds.length > 0) {
+            const fellowMembers = await StoreMember.find({
+                storeId: { $in: allMerchantStoreIds },
+                status: "active",
+            })
+                .select("userId role")
+                .lean();
+
+            for (const row of fellowMembers) {
+                if (!row.userId) continue;
+                const uid = String(row.userId);
+                fellowTeamIds.add(uid);
+                teamRolesByUserId.set(uid, row.role || "employee");
+            }
+        }
+
+        if (merchantIds.size > 0) {
+            const createdPeers = await User.find({
+                createdByMerchantId: { $in: [...merchantIds] },
+                status: { $nin: ["inactive", "suspended"] },
+            })
+                .select("_id")
+                .lean();
+
+            for (const u of createdPeers) {
+                fellowTeamIds.add(String(u._id));
+            }
+        }
+
+        const allowedUserIds = new Set([...merchantIds, ...fellowTeamIds]);
+        allowedUserIds.delete(String(actorUserId));
+
+        return {
+            mode: "team_member",
+            actor,
+            merchantIds,
+            fellowTeamIds,
+            allowedUserIds,
+            teamRolesByUserId,
+        };
+    }
+
+    // Merchant (user): can reach their own team members + Tandavv Employees (subadmin) + Super Admin
+    const ownedStoreIds = ownedStores.map((s) => s._id);
+    const myTeamIds = new Set();
+    const teamRolesByUserId = new Map();
+
+    if (canQueryStoreMember() && ownedStoreIds.length > 0) {
+        const teamRows = await StoreMember.find({
+            storeId: { $in: ownedStoreIds },
+            status: "active",
+        })
+            .select("userId role")
+            .lean();
+
+        for (const row of teamRows) {
+            if (!row.userId) continue;
+            const uid = String(row.userId);
+            if (uid === String(actorUserId)) continue;
+            myTeamIds.add(uid);
+            teamRolesByUserId.set(uid, row.role || "employee");
+        }
+    }
+
+    const createdStaff = await User.find({
+        createdByMerchantId: actorUserId,
+        status: { $nin: ["inactive", "suspended"] },
+    })
+        .select("_id")
+        .lean();
+
+    for (const u of createdStaff) {
+        const uid = String(u._id);
+        if (uid !== String(actorUserId)) {
+            myTeamIds.add(uid);
+        }
+    }
+
+    return {
+        mode: "merchant",
+        actor,
+        myTeamIds,
+        teamRolesByUserId,
+    };
+};
+
+const isRecipientAllowedForScope = (scope, targetUser) => {
+    if (!targetUser) return false;
+    const uid = String(targetUser._id);
+    if (scope.mode === "admin") return true;
+
+    if (scope.mode === "team_member") {
+        return scope.allowedUserIds.has(uid);
+    }
+
+    // Merchant: own team members + Tandavv Employees (subadmin) + Super Admin
+    if (targetUser.role === "superadmin" || targetUser.role === "subadmin") {
+        return true;
+    }
+    return scope.myTeamIds.has(uid);
+};
+
+const formatRecipientTypeLabel = (scope, targetUser) => {
+    if (!targetUser) return "";
+    if (targetUser.role === "superadmin") return "Super Admin";
+    if (targetUser.role === "subadmin") {
+        return targetUser.adminTitle || "Tandavv Employee";
+    }
+    const uid = String(targetUser._id);
+    if (scope.mode === "team_member" && scope.merchantIds.has(uid)) {
+        return "Business Merchant";
+    }
+    const memberRole = scope.teamRolesByUserId?.get(uid);
+    if (memberRole) {
+        return `Team · ${memberRole.charAt(0).toUpperCase()}${memberRole.slice(1)}`;
+    }
+    if (
+        scope.mode === "merchant" &&
+        scope.myTeamIds?.has(uid)
+    ) {
+        return "Team Member";
+    }
+    return "Merchant";
+};
 
 const SENT_MAIL_TYPES = [
     "internal_mail",
@@ -241,44 +426,65 @@ const getNotifications = async (
 };
 
 /**
- * List internal TANDAVV user accounts eligible to receive system mail.
- * Strictly queries registered active users inside the TANDAVV platform database.
+ * List internal TANDAVV user accounts eligible to receive system mail from `currentUserId`:
+ * - Team member: only their own merchant & same-merchant team members.
+ * - Merchant: only their own team members, Tandavv Employees (subadmin), and Super Admin.
+ * - Super Admin / Sub-Admin: all active internal TANDAVV accounts.
  */
 const listInternalRecipients = async (
     currentUserId,
     { search = "", role = "all", limit = 30 } = {}
 ) => {
     const maxItems = Math.min(50, Math.max(1, Number.parseInt(limit, 10) || 30));
-    const filter = {
-        status: { $nin: ["inactive", "suspended"] },
-        canUseInbox: { $ne: false },
-        _id: { $ne: currentUserId },
-    };
+    const scope = await getInboxActorScope(currentUserId);
+
+    const baseConditions = [
+        { status: { $nin: ["inactive", "suspended"] } },
+        { canUseInbox: { $ne: false } },
+        { _id: { $ne: currentUserId } },
+    ];
+
+    if (scope.mode === "team_member") {
+        baseConditions.push({ _id: { $in: [...scope.allowedUserIds] } });
+    } else if (scope.mode === "merchant") {
+        const myTeamArray = [...scope.myTeamIds];
+        baseConditions.push({
+            $or: [
+                { role: { $in: ["superadmin", "subadmin"] } },
+                ...(myTeamArray.length > 0 ? [{ _id: { $in: myTeamArray } }] : []),
+            ],
+        });
+    }
 
     const cleanRole = String(role || "all").trim().toLowerCase();
     if (["superadmin", "subadmin", "user"].includes(cleanRole)) {
-        filter.role = cleanRole;
+        baseConditions.push({ role: cleanRole });
     }
 
     const cleanSearch = String(search || "").trim().slice(0, 100);
     if (cleanSearch) {
         const escaped = cleanSearch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         const regex = new RegExp(escaped, "i");
-        filter.$or = [
-            { name: regex },
-            { email: regex },
-            { username: regex },
-            { adminTitle: regex },
-        ];
+        baseConditions.push({
+            $or: [
+                { name: regex },
+                { email: regex },
+                { username: regex },
+                { adminTitle: regex },
+            ],
+        });
     }
 
-    const users = await User.find(filter)
+    const users = await User.find({ $and: baseConditions })
         .select("_id name email username role adminTitle")
         .sort({ role: 1, name: 1 })
         .limit(maxItems)
         .lean();
 
-    return users;
+    return users.map((u) => ({
+        ...u,
+        recipientTypeLabel: formatRecipientTypeLabel(scope, u),
+    }));
 };
 
 const resolveCcRecipients = async ({
@@ -286,6 +492,7 @@ const resolveCcRecipients = async ({
     ccIdentifiers = [],
     senderId,
     primaryRecipientId,
+    scope = null,
 } = {}) => {
     const cleanIds = Array.isArray(ccIds)
         ? [...new Set(ccIds.map((id) => String(id || "").trim()).filter(Boolean))]
@@ -322,6 +529,12 @@ const resolveCcRecipients = async ({
                 "One or more CC recipients were not found on TANDAVV. External emails are not allowed."
             );
         }
+        if (scope && !isRecipientAllowedForScope(scope, user)) {
+            throw new AppError(
+                403,
+                "You can only CC eligible recipients within your authorized TANDAVV workspace."
+            );
+        }
         const uid = String(user._id);
         if (uid !== String(senderId) && uid !== String(primaryRecipientId)) {
             resolvedMap.set(uid, user);
@@ -339,6 +552,12 @@ const resolveCcRecipients = async ({
             throw new AppError(
                 400,
                 `CC recipient "${identifier}" was not found on TANDAVV. External emails are not allowed.`
+            );
+        }
+        if (scope && !isRecipientAllowedForScope(scope, user)) {
+            throw new AppError(
+                403,
+                `You are not permitted to send or CC mail to "${identifier}".`
             );
         }
         const uid = String(user._id);
@@ -422,11 +641,23 @@ const sendInternalMail = async (
         throw new AppError(400, "You cannot send an internal message to your own account");
     }
 
+    const senderScope = await getInboxActorScope(senderId);
+
+    if (!isRecipientAllowedForScope(senderScope, recipient)) {
+        throw new AppError(
+            403,
+            senderScope.mode === "team_member"
+                ? "Team members can only message their own merchant and fellow team members."
+                : "Merchants can only message their own team members, Tandavv Employees, and Super Admin."
+        );
+    }
+
     const ccRecipients = await resolveCcRecipients({
         ccIds,
         ccIdentifiers,
         senderId,
         primaryRecipientId: recipient._id,
+        scope: senderScope,
     });
 
     let resolvedStore = null;

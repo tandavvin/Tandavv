@@ -118,7 +118,7 @@ const TYPE_META = {
 
 const ROLE_LABELS = {
     superadmin: "Super Admin",
-    subadmin: "Sub Admin",
+    subadmin: "Tandavv Employee",
     user: "Merchant",
 };
 
@@ -193,6 +193,9 @@ const formatFullTimestamp = (value) => {
 
 const formatRoleBadge = (person) => {
     if (!person) return "";
+    if (person.recipientTypeLabel) {
+        return person.recipientTypeLabel;
+    }
     if (person.role === "subadmin" && person.adminTitle) {
         return person.adminTitle;
     }

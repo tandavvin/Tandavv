@@ -3271,6 +3271,140 @@ async function test(name, fn) {
         }
     });
 
+    // 24. Scoped TANDAVV Inbox: Team members scoped strictly to their own Merchant + Team; Merchants scoped to their Team + Tandavv Employee + Super Admin
+    await test("24. Inbox isolates team member messaging to own merchant team and scopes merchant inbox to own team, subadmin & superadmin", async () => {
+        const notifSvc = require("../services/notificationService");
+        const teamSvc = require("../services/teamService");
+
+        const superU = await User.create({
+            name: "Scoped Super",
+            username: `scoped_super_${Date.now()}`,
+            email: `scoped-super-${Date.now()}@tandavv.in`,
+            password: "hashed",
+            role: "superadmin",
+            status: "active",
+        });
+        const empU = await User.create({
+            name: "Scoped Tandavv Employee",
+            username: `scoped_emp_${Date.now()}`,
+            email: `scoped-emp-${Date.now()}@tandavv.in`,
+            password: "hashed",
+            role: "subadmin",
+            adminTitle: "Tandavv Employee",
+            status: "active",
+        });
+
+        const merchA = await User.create({
+            name: "Merchant Alpha",
+            username: `merch_a_${Date.now()}`,
+            email: `merch-a-${Date.now()}@shop.example`,
+            password: "hashed",
+            role: "user",
+            status: "active",
+        });
+        const merchB = await User.create({
+            name: "Merchant Beta",
+            username: `merch_b_${Date.now()}`,
+            email: `merch-b-${Date.now()}@shop.example`,
+            password: "hashed",
+            role: "user",
+            status: "active",
+        });
+
+        const storeA = await StoreConfig.create({
+            userId: merchA._id,
+            storeName: "Alpha Store",
+            slug: `alpha-inbox-${Date.now()}`,
+        });
+        const storeB = await StoreConfig.create({
+            userId: merchB._id,
+            storeName: "Beta Store",
+            slug: `beta-inbox-${Date.now()}`,
+        });
+
+        const mA1 = await teamSvc.inviteEmployee({
+            storeId: String(storeA._id),
+            name: "Alpha Staff 1",
+            email: `a1-${Date.now()}@alpha.example`,
+            password: "password123",
+            role: "employee",
+            invitedBy: String(merchA._id),
+        });
+        const mA2 = await teamSvc.inviteEmployee({
+            storeId: String(storeA._id),
+            name: "Alpha Staff 2",
+            email: `a2-${Date.now()}@alpha.example`,
+            password: "password123",
+            role: "manager",
+            invitedBy: String(merchA._id),
+        });
+        const mB1 = await teamSvc.inviteEmployee({
+            storeId: String(storeB._id),
+            name: "Beta Staff 1",
+            email: `b1-${Date.now()}@beta.example`,
+            password: "password123",
+            role: "employee",
+            invitedBy: String(merchB._id),
+        });
+
+        const a1Id = String(mA1.userId._id || mA1.userId);
+        const a2Id = String(mA2.userId._id || mA2.userId);
+        const b1Id = String(mB1.userId._id || mB1.userId);
+
+        // Merchant A sees own team (A1, A2) + Tandavv Employee + Super Admin; NOT Merchant B or B1
+        const merchARecipients = await notifSvc.listInternalRecipients(String(merchA._id), {
+            limit: 50,
+        });
+        const merchAIds = new Set(merchARecipients.map((u) => String(u._id)));
+        assert.ok(merchAIds.has(a1Id));
+        assert.ok(merchAIds.has(a2Id));
+        assert.ok(merchAIds.has(String(empU._id)));
+        assert.ok(merchAIds.has(String(superU._id)));
+        assert.ok(!merchAIds.has(String(merchB._id)));
+        assert.ok(!merchAIds.has(b1Id));
+
+        // Merchant A CANNOT send mail to Merchant B or Merchant B's team member
+        await assert.rejects(
+            () =>
+                notifSvc.sendInternalMail(String(merchA._id), {
+                    recipientId: b1Id,
+                    subject: "Cross-tenant block",
+                    message: "Must fail",
+                }),
+            (err) => err.status === 403
+        );
+
+        // Team member A1 sees ONLY Merchant A and fellow team member A2
+        const a1Recipients = await notifSvc.listInternalRecipients(a1Id, { limit: 50 });
+        const a1Ids = new Set(a1Recipients.map((u) => String(u._id)));
+        assert.ok(a1Ids.has(String(merchA._id)));
+        assert.ok(a1Ids.has(a2Id));
+        assert.ok(!a1Ids.has(b1Id));
+        assert.ok(!a1Ids.has(String(merchB._id)));
+        assert.ok(!a1Ids.has(String(empU._id)));
+        assert.ok(!a1Ids.has(String(superU._id)));
+
+        // Team member A1 CAN message Merchant A and CC fellow team member A2
+        const okMail = await notifSvc.sendInternalMail(a1Id, {
+            recipientId: String(merchA._id),
+            ccIds: [a2Id],
+            subject: "Shift Update",
+            message: "Restocked inventory for Alpha Store.",
+        });
+        assert.equal(okMail.type, "internal_mail");
+
+        // Team member A1 CANNOT message Team member B1 (other merchant's team)
+        await assert.rejects(
+            () =>
+                notifSvc.sendInternalMail(a1Id, {
+                    recipientId: b1Id,
+                    subject: "Forbidden Peer",
+                    message: "Must reject cross-merchant staff message",
+                }),
+            (err) => err.status === 403
+        );
+    });
+
     console.log(results.join("\n"));
     console.log(`\n${passed}/${results.length} Phase 1 checks passed`);
 })();

@@ -496,82 +496,73 @@ export default function Sidebar({
           </button>
         </div>
 
-        {/* Current Workspace & Template Plan */}
-        <div className="mx-4 mt-5 rounded-xl border border-orange-100 bg-orange-50 p-3">
-          <p className="text-[10px] font-bold tracking-widest text-gray-500">
-            CURRENT WORKSPACE
-          </p>
+        {/* Current Workspace & Template Plan (visible only to Merchant Owners) */}
+        {!workspaceLoading && (!workspace.hasStore || workspace.isOwner) && (
+          <div className="mx-4 mt-5 rounded-xl border border-orange-100 bg-orange-50 p-3">
+            <p className="text-[10px] font-bold tracking-widest text-gray-500">
+              CURRENT WORKSPACE
+            </p>
 
-          <div className="mt-2 flex items-center gap-2">
-            <Store size={17} className="shrink-0 text-[#FF7200]" />
+            <div className="mt-2 flex items-center gap-2">
+              <Store size={17} className="shrink-0 text-[#FF7200]" />
 
-            <span
-              className="truncate text-sm font-semibold text-gray-900"
-              title={workspace.name}
-            >
-              {workspaceLoading ? "Loading workspace..." : workspace.name}
-            </span>
-          </div>
-
-          <p className="mt-1 pl-6 text-xs font-medium text-gray-700">
-            {workspaceLoading ? "Loading plan..." : workspace.planLabel}
-          </p>
-
-          {!workspaceLoading && workspace.hasStore && !workspace.isOwner && (
-            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 pl-6">
-              <span className="inline-block rounded-full bg-orange-600 px-2 py-0.5 text-[10px] font-bold uppercase text-white">
-                Team · {workspace.accessRole}
-              </span>
-              <span className="text-[10px] font-medium text-gray-500">
-                {workspace.accessPermissions.length} perms
-              </span>
-            </div>
-          )}
-
-          {!workspaceLoading && workspace.hasStore && (
-            <>
-              <p className="mt-1 pl-6 text-[10px] leading-relaxed text-gray-500">
-                {planSummaryText}
-              </p>
-
-              {workspace.isInGracePeriod && (
-                <p className="mt-1.5 inline-flex items-center gap-1 pl-6 text-[10px] font-semibold text-amber-700">
-                  <AlertTriangle size={11} />
-                  Grace period ({workspace.graceDaysRemaining}d left)
-                </p>
-              )}
-
-              {workspace.isOwner && !workspace.allowCustomDomain && (
-                <div className="mt-2 pl-6">
-                  <Link
-                    to={`/dashboard/templates/${encodeURIComponent(
-                      workspace.templateId
-                    )}/checkout?storeId=${encodeURIComponent(
-                      workspace.storeId
-                    )}&mode=upgrade`}
-                    onClick={onClose}
-                    className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-[#EA580C] shadow-xs ring-1 ring-orange-200 transition hover:bg-orange-100"
-                  >
-                    <Sparkles size={11} />
-                    Upgrade Plan
-                  </Link>
-                </div>
-              )}
-            </>
-          )}
-
-          {!workspaceLoading && !workspace.hasStore && (
-            <div className="mt-2 pl-6">
-              <Link
-                to="/dashboard/templates"
-                onClick={onClose}
-                className="inline-flex items-center gap-1 rounded-lg bg-[#FF7200] px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-orange-600"
+              <span
+                className="truncate text-sm font-semibold text-gray-900"
+                title={workspace.name}
               >
-                Choose Template →
-              </Link>
+                {workspace.name}
+              </span>
             </div>
-          )}
-        </div>
+
+            <p className="mt-1 pl-6 text-xs font-medium text-gray-700">
+              {workspace.planLabel}
+            </p>
+
+            {workspace.hasStore && (
+              <>
+                <p className="mt-1 pl-6 text-[10px] leading-relaxed text-gray-500">
+                  {planSummaryText}
+                </p>
+
+                {workspace.isInGracePeriod && (
+                  <p className="mt-1.5 inline-flex items-center gap-1 pl-6 text-[10px] font-semibold text-amber-700">
+                    <AlertTriangle size={11} />
+                    Grace period ({workspace.graceDaysRemaining}d left)
+                  </p>
+                )}
+
+                {workspace.isOwner && !workspace.allowCustomDomain && (
+                  <div className="mt-2 pl-6">
+                    <Link
+                      to={`/dashboard/templates/${encodeURIComponent(
+                        workspace.templateId
+                      )}/checkout?storeId=${encodeURIComponent(
+                        workspace.storeId
+                      )}&mode=upgrade`}
+                      onClick={onClose}
+                      className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-[#EA580C] shadow-xs ring-1 ring-orange-200 transition hover:bg-orange-100"
+                    >
+                      <Sparkles size={11} />
+                      Upgrade Plan
+                    </Link>
+                  </div>
+                )}
+              </>
+            )}
+
+            {!workspace.hasStore && (
+              <div className="mt-2 pl-6">
+                <Link
+                  to="/dashboard/templates"
+                  onClick={onClose}
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#FF7200] px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-orange-600"
+                >
+                  Choose Template →
+                </Link>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Navigation */}
         <nav className="flex-1 space-y-6 overflow-y-auto px-4 py-6">
