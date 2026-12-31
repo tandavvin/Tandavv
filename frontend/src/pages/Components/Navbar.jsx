@@ -1,7 +1,7 @@
 // src/pages/Components/Navbar.jsx
 
 
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Menu, X } from "lucide-react";
 import { apiFetch } from "../../utils/api";
@@ -22,7 +22,7 @@ export default function Navbar({ activeLink = "" }) {
                 if (isActive) {
                     setUser(data.user);
                 }
-            } catch (error) {
+            } catch {
                 if (isActive) {
                     setUser(null);
                 }

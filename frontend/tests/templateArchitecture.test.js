@@ -1,0 +1,499 @@
+import assert from "node:assert/strict";
+import process from "node:process";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
+import { createServer } from "vite";
+
+const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: "custom",
+    optimizeDeps: { noDiscovery: true },
+});
+
+const load = (path) => vite.ssrLoadModule(path);
+
+let passed = 0;
+const results = [];
+
+async function test(name, fn) {
+    try {
+        await fn();
+        passed += 1;
+        results.push(`  ok   ${name}`);
+    } catch (err) {
+        results.push(`  FAIL ${name}\n       ${err?.stack || err?.message || String(err)}`);
+        process.exitCode = 1;
+    }
+}
+
+try {
+    const [
+        storeConfigMod,
+        pageStateMod,
+        customSecMod,
+        elementCatalogMod,
+        editorCompRegMod,
+        editorSecRegMod,
+        runtimeCompRegMod,
+        runtimeSecRegMod,
+        templateRegMod,
+        componentRendererMod,
+        resolvePageMod,
+        resolveRouteMod,
+        businessProMod,
+        websiteRendererMod,
+    ] = await Promise.all([
+        load("/src/features/editor/config/storeConfig.js"),
+        load("/src/features/editor/state/pageState.js"),
+        load("/src/features/editor/config/customSectionsConfig.js"),
+        load("/src/features/editor/config/elementCatalog.js"),
+        load("/src/features/editor/registry/componentRegistry.js"),
+        load("/src/features/editor/registry/sectionRegistry.js"),
+        load("/src/features/templates/runtime/registries/componentRegistry.js"),
+        load("/src/features/templates/runtime/registries/sectionRegistry.js"),
+        load("/src/features/templates/runtime/registries/templateRegistry.js"),
+        load("/src/features/templates/runtime/ComponentRenderer.jsx"),
+        load("/src/features/templates/runtime/routing/resolveWebsitePage.js"),
+        load("/src/features/templates/runtime/routing/resolveWebsiteRoute.js"),
+        load("/src/features/templates/definitions/business-pro/index.js"),
+        load("/src/features/templates/runtime/WebsiteRenderer.jsx"),
+    ]);
+
+    const { configFromDoc, configToPayload, createPage } = storeConfigMod;
+    const { syncPageData, projectPage } = pageStateMod;
+    const { makeCustomSection } = customSecMod;
+    const { makeElementData } = elementCatalogMod;
+    const { ELEMENTS_CATALOG, isRuntimeSupportedEntry } = editorCompRegMod;
+    const { PREBUILT_SECTIONS_CATALOG, canUseSection } = editorSecRegMod;
+    const { isRenderableElementKind } = runtimeCompRegMod;
+    const {
+        CORE_SECTION_REGISTRY,
+        CUSTOM_SECTION_REGISTRY,
+        isRenderableCoreSection,
+        isRenderableCustomSection,
+        isRenderableHeroVariant,
+    } = runtimeSecRegMod;
+    const { getTemplate, resolveVersionedTemplateConfig } = templateRegMod;
+    const ComponentRenderer = componentRendererMod.default;
+    const WebsiteRenderer = websiteRendererMod.default;
+    const { resolveWebsitePage, normalizeWebsitePageSlug } = resolvePageMod;
+    const { resolveWebsiteRoute } = resolveRouteMod;
+    const { businessProManifest, migrateBusinessProConfig } = businessProMod;
+
+    // -------------------------------------------------------------------------
+    // 2. Migration compatibility: v1 -> v2 with real customer configs
+    // -------------------------------------------------------------------------
+    await test("v1 -> v2 migrates legacy single-page customer config without losing styles, custom sections, or content", async () => {
+        const legacyCustomerDoc = {
+            storeName: "Apex Precision Legal",
+            templateId: "business-pro",
+            templateVersion: "1.0.0",
+            theme: { brand: "rose", font: "playfair", pageBackground: "gray" },
+            navbar: {
+                logoName: "Apex Legal",
+                navLinks: [
+                    { name: "Home", href: "/" },
+                    { name: "Cases", href: "#products" },
+                ],
+            },
+            hero: {
+                variant: "split",
+                title: "Corporate Counsel for High-Growth Teams",
+                buttonText: "Schedule Consultation",
+            },
+            sectionsOrder: [
+                { id: "navbar", label: "Navbar" },
+                { id: "hero", label: "Hero" },
+                { id: "faq-1", label: "Client FAQ", type: "faq" },
+                { id: "container-1", label: "Custom Stack", type: "container" },
+                { id: "footer", label: "Footer" },
+            ],
+            customSections: {
+                "faq-1": {
+                    type: "faq",
+                    heading: "Legal Retainer FAQ",
+                    background: "gray",
+                    items: [{ question: "Response SLA?", answer: "Under 4 business hours." }],
+                },
+                "container-1": {
+                    type: "container",
+                    layoutMode: "grid-2",
+                    styles: { backgroundColor: "#f8fafc", borderRadius: "16px" },
+                    elements: [
+                        {
+                            id: "el-custom-1",
+                            kind: "heading",
+                            data: { text: "Trusted Since 2014", tag: "h3" },
+                            styles: { color: "#1e293b" },
+                            layout: { marginBottom: "12px" },
+                        },
+                    ],
+                },
+            },
+        };
+
+        const normalized = configFromDoc(legacyCustomerDoc);
+        normalized.templateVersion = legacyCustomerDoc.templateVersion;
+        const tplDef = getTemplate("business-pro");
+        const migrated = resolveVersionedTemplateConfig(tplDef, normalized);
+
+        assert.equal(migrated.templateVersion, "2.0.0");
+        assert.equal(migrated.storeName, "Apex Precision Legal");
+        assert.equal(migrated.theme.brand, "rose");
+        assert.equal(migrated.theme.font, "playfair");
+        assert.equal(migrated.theme.pageBackground, "gray");
+        assert.equal(migrated.navbar.logoName, "Apex Legal");
+        assert.equal(migrated.hero.title, "Corporate Counsel for High-Growth Teams");
+        assert.equal(migrated.pages.length, 1);
+        assert.equal(migrated.pages[0].slug, "/");
+        assert.equal(migrated.pages[0].custom["faq-1"].heading, "Legal Retainer FAQ");
+        assert.equal(
+            migrated.pages[0].custom["container-1"].elements[0].data.text,
+            "Trusted Since 2014"
+        );
+        assert.equal(
+            migrated.pages[0].custom["container-1"].styles.backgroundColor,
+            "#f8fafc"
+        );
+    });
+
+    await test("v1.1.0 -> v2 preserves existing multi-page customer config, custom styles, and page content", async () => {
+        const customerMultiPageDoc = {
+            storeName: "Kiran Architecture",
+            templateId: "business-pro",
+            templateVersion: "1.1.0",
+            theme: { brand: "emerald", font: "manrope" },
+            pages: [
+                {
+                    id: "home",
+                    name: "Home",
+                    slug: "/",
+                    isHomePage: true,
+                    sections: [
+                        { id: "navbar", label: "Navbar" },
+                        { id: "hero", label: "Hero" },
+                        { id: "footer", label: "Footer" },
+                    ],
+                    content: { hero: { title: "Designing Sustainable Cities" } },
+                    custom: {},
+                },
+                {
+                    id: "studio",
+                    name: "Studio",
+                    slug: "/studio",
+                    sections: [
+                        { id: "navbar", label: "Navbar" },
+                        { id: "hero", label: "Hero" },
+                        { id: "pricing-1", label: "Packages", type: "pricing" },
+                        { id: "footer", label: "Footer" },
+                    ],
+                    content: { hero: { title: "Our Mumbai Studio" } },
+                    custom: {
+                        "pricing-1": {
+                            type: "pricing",
+                            heading: "Architectural Retainers",
+                            background: "brand",
+                        },
+                    },
+                },
+            ],
+        };
+
+        const normalized = configFromDoc(customerMultiPageDoc);
+        normalized.templateVersion = customerMultiPageDoc.templateVersion;
+        const migrated = migrateBusinessProConfig(normalized, "1.1.0");
+
+        assert.equal(migrated.templateVersion, "2.0.0");
+        assert.equal(migrated.pages.length, 2);
+        assert.equal(migrated.pages[0].content.hero.title, "Designing Sustainable Cities");
+        assert.equal(migrated.pages[1].slug, "/studio");
+        assert.equal(migrated.pages[1].custom["pricing-1"].heading, "Architectural Retainers");
+        assert.equal(migrated.theme.brand, "emerald");
+    });
+
+    // -------------------------------------------------------------------------
+    // 3. Registry parity: editor <-> runtime & safe rejection of unsupported items
+    // -------------------------------------------------------------------------
+    await test("Every editor catalog element & prebuilt section has a valid runtime renderer", async () => {
+        assert.equal(ELEMENTS_CATALOG.length, 50);
+        assert.ok(PREBUILT_SECTIONS_CATALOG.length > 0);
+
+        for (const el of ELEMENTS_CATALOG) {
+            assert.ok(
+                isRuntimeSupportedEntry(el),
+                `Editor element "${el.id}" is not supported by runtime`
+            );
+
+            if (el.actionType === "element") {
+                assert.ok(isRenderableElementKind(el.elementKind));
+                const data = makeElementData(el.elementKind, el.elementOverrides || {});
+                const html = renderToStaticMarkup(
+                    React.createElement(
+                        MemoryRouter,
+                        null,
+                        React.createElement(ComponentRenderer, {
+                            kind: el.elementKind,
+                            data,
+                        })
+                    )
+                );
+                assert.ok(
+                    html && html.length > 0,
+                    `ComponentRenderer returned empty output for element "${el.id}" (${el.elementKind})`
+                );
+            } else if (el.actionType === "section") {
+                assert.ok(isRenderableCustomSection(el.sectionType));
+                const Cmp = CUSTOM_SECTION_REGISTRY[el.sectionType];
+                assert.equal(typeof Cmp, "function");
+                const cfg = makeCustomSection(el.sectionType, el.sectionOverrides || {});
+                const html = renderToStaticMarkup(
+                    React.createElement(
+                        MemoryRouter,
+                        null,
+                        React.createElement(Cmp, cfg)
+                    )
+                );
+                assert.ok(html.length > 0);
+            } else if (el.actionType === "hero_variant") {
+                assert.ok(isRenderableHeroVariant(el.variantId));
+            } else if (el.actionType === "navbar_preset") {
+                assert.ok(isRenderableCoreSection("navbar"));
+                assert.ok(CORE_SECTION_REGISTRY.navbar);
+            } else if (el.actionType === "core_focus") {
+                assert.ok(isRenderableCoreSection(el.sectionId));
+                assert.ok(CORE_SECTION_REGISTRY[el.sectionId]);
+            }
+        }
+
+        for (const sec of PREBUILT_SECTIONS_CATALOG) {
+            assert.ok(
+                isRuntimeSupportedEntry(sec),
+                `Editor section "${sec.id}" is not supported by runtime`
+            );
+        }
+    });
+
+    await test("Unsupported element kinds and invalid section types are rejected safely", async () => {
+        assert.equal(isRenderableElementKind("nonexistent-widget"), false);
+        assert.equal(
+            isRuntimeSupportedEntry({ actionType: "element", elementKind: "nonexistent-widget" }),
+            false
+        );
+        assert.equal(
+            isRuntimeSupportedEntry({ actionType: "section", sectionType: "nonexistent-section" }),
+            false
+        );
+        assert.equal(
+            isRuntimeSupportedEntry({ actionType: "hero_variant", variantId: "nonexistent-hero" }),
+            false
+        );
+        assert.equal(
+            canUseSection("business_growth", {
+                requiredPlan: "pro",
+                actionType: "section",
+                sectionType: "nonexistent-section",
+            }),
+            false
+        );
+
+        const html = renderToStaticMarkup(
+            React.createElement(ComponentRenderer, {
+                kind: "nonexistent-widget",
+                data: { title: "Should not crash" },
+            })
+        );
+        assert.equal(html, "");
+    });
+
+    // -------------------------------------------------------------------------
+    // 4. Multi-page websites: creation, editing, deletion, navigation, refresh & URL resolution
+    // -------------------------------------------------------------------------
+    await test("Multi-page creation, editing, page switching, deletion, and save/refresh round-trip work accurately", async () => {
+        let cfg = configFromDoc({
+            storeName: "Verma Consulting",
+            templateId: "business-pro",
+            templateVersion: "2.0.0",
+        });
+
+        // Create second page (/services)
+        const servicesPage = createPage({
+            id: "services",
+            name: "Services",
+            slug: "/services",
+        });
+        servicesPage.content.hero.title = "Custom Consulting Practice";
+        cfg = {
+            ...cfg,
+            pages: syncPageData(cfg, "home").concat(servicesPage),
+        };
+        cfg = projectPage(cfg, servicesPage);
+
+        // Edit services page without affecting Home
+        const faqCfg = makeCustomSection("faq", { heading: "Services FAQ" });
+        cfg = {
+            ...cfg,
+            hero: { ...cfg.hero, title: "Enterprise Strategy Services" },
+            sections: [...cfg.sections, { id: "faq-9", label: "Services FAQ", type: "faq" }],
+            custom: { ...cfg.custom, "faq-9": faqCfg },
+        };
+        cfg = { ...cfg, pages: syncPageData(cfg, "services") };
+
+        // Simulate save while editing /services -> reload on refresh
+        const payload = configToPayload(cfg, "services");
+        assert.equal(payload.hero.title, cfg.pages[0].content.hero.title); // legacy root stays pinned to Home
+        assert.equal(payload.pages.length, 2);
+
+        const reloaded = configFromDoc(JSON.parse(JSON.stringify(payload)));
+        assert.equal(reloaded.pages.length, 2);
+        assert.equal(reloaded.pages[1].content.hero.title, "Enterprise Strategy Services");
+        assert.equal(reloaded.pages[1].custom["faq-9"].heading, "Services FAQ");
+
+        // Delete services page
+        const remaining = reloaded.pages.filter((p) => p.id !== "services");
+        assert.equal(remaining.length, 1);
+        assert.equal(remaining[0].slug, "/");
+    });
+
+    await test("Public URL resolution & page navigation work for both /s/:slug and domainMode", async () => {
+        const pages = businessProManifest.defaultPages;
+
+        assert.equal(normalizeWebsitePageSlug("/services/?ref=1#top"), "/services");
+        assert.equal(resolveWebsitePage(pages, "/pricing").slug, "/pricing");
+        assert.equal(resolveWebsitePage(pages, "/unknown-path").slug, "/");
+
+        // Slug path mode (/s/:slug)
+        const slugRoute = resolveWebsiteRoute("/services#audit", {
+            pages,
+            domainMode: false,
+            slug: "vanguard",
+        });
+        assert.equal(slugRoute.type, "page");
+        assert.equal(slugRoute.destPath, "/s/vanguard/services#audit");
+
+        const slugHomeRoute = resolveWebsiteRoute("/", {
+            pages,
+            domainMode: false,
+            slug: "vanguard",
+        });
+        assert.equal(slugHomeRoute.destPath, "/s/vanguard");
+
+        // Subdomain / custom domain mode
+        const domainRoute = resolveWebsiteRoute("/about", {
+            pages,
+            domainMode: true,
+            slug: "vanguard",
+        });
+        assert.equal(domainRoute.destPath, "/about");
+
+        // Hash anchors & external/unmatched routes
+        assert.deepEqual(resolveWebsiteRoute("#contact", { pages }), {
+            type: "anchor",
+            targetId: "contact",
+        });
+        assert.equal(resolveWebsiteRoute("/missing", { pages, domainMode: true }), null);
+
+        // Render published WebsiteRenderer for /s/:slug/services cleanly
+        const html = renderToStaticMarkup(
+            React.createElement(
+                MemoryRouter,
+                null,
+                React.createElement(WebsiteRenderer, {
+                    templateSlug: "business-pro",
+                    config: {
+                        storeName: "Vanguard Client",
+                        templateId: "business-pro",
+                        templateVersion: "2.0.0",
+                        pages,
+                        hero: pages[1].content.hero,
+                        sections: pages[1].sections,
+                        custom: pages[1].custom,
+                        navbar: businessProManifest.defaultSiteConfig.navbar,
+                        footer: businessProManifest.defaultSiteConfig.footer,
+                        theme: businessProManifest.theme,
+                    },
+                    storeSlug: "vanguard",
+                })
+            )
+        );
+        assert.ok(html.includes("Vanguard"));
+    });
+
+    // -------------------------------------------------------------------------
+    // 5. Customer data isolation
+    // -------------------------------------------------------------------------
+    await test("Template edits or customer mutations never cross-contaminate original template or other customers", async () => {
+        const snapshotThemeBrand = businessProManifest.theme.brand;
+        const snapshotHomeTitle = businessProManifest.defaultPages[0].content.hero.title;
+
+        const customerA = resolveVersionedTemplateConfig(getTemplate("business-pro"), {
+            storeName: "Customer A Studio",
+            templateId: "business-pro",
+            templateVersion: "1.0.0",
+            theme: { brand: "amber", font: "inter" },
+            pages: [
+                {
+                    id: "home",
+                    name: "Home",
+                    slug: "/",
+                    isHomePage: true,
+                    sections: [{ id: "hero", label: "Hero" }],
+                    content: { hero: { title: "Customer A Custom Headline" } },
+                    custom: {},
+                },
+            ],
+        });
+
+        const customerB = resolveVersionedTemplateConfig(getTemplate("business-pro"), {
+            storeName: "Customer B Advisory",
+            templateId: "business-pro",
+            templateVersion: "2.0.0",
+            theme: { brand: "indigo" },
+            pages: [
+                {
+                    id: "home",
+                    name: "Home",
+                    slug: "/",
+                    isHomePage: true,
+                    sections: [{ id: "hero", label: "Hero" }],
+                    content: { hero: { title: "Customer B Exclusive Headline" } },
+                    custom: {},
+                },
+            ],
+        });
+
+        // Mutate customerA object deeply
+        customerA.theme.brand = "red";
+        customerA.pages[0].content.hero.title = "Mutated A";
+
+        assert.equal(businessProManifest.theme.brand, snapshotThemeBrand);
+        assert.equal(businessProManifest.defaultPages[0].content.hero.title, snapshotHomeTitle);
+        assert.equal(customerB.theme.brand, "indigo");
+        assert.equal(customerB.pages[0].content.hero.title, "Customer B Exclusive Headline");
+
+        // Even if the template's defaultPages evolve in future designs, an existing customer's saved pages stay intact
+        const evolvedManifest = {
+            ...businessProManifest,
+            version: "2.1.0",
+            defaultPages: [
+                {
+                    ...businessProManifest.defaultPages[0],
+                    content: {
+                        ...businessProManifest.defaultPages[0].content,
+                        hero: { title: "Brand New 2.1 Template Headline" },
+                    },
+                },
+            ],
+        };
+        const resolvedExistingCustomerB = resolveVersionedTemplateConfig(evolvedManifest, customerB);
+        assert.equal(
+            resolvedExistingCustomerB.pages[0].content.hero.title,
+            "Customer B Exclusive Headline"
+        );
+    });
+
+    console.log(results.join("\n"));
+    console.log(`\n${passed}/${results.length} frontend architecture checks passed`);
+} finally {
+    await vite.close();
+}

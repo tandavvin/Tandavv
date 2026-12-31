@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 
 import { apiFetch } from "../../../utils/api";
-import { formatPaiseToINR } from "../../../utils/templateApi";
+import { formatPaiseToINR } from "../../../features/templates/utils/templateHelpers";
 import { resolvePlanStoreUrls } from "../../../utils/storeUrl";
 
 const FILTER_OPTIONS = [

@@ -4,8 +4,10 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { WebsiteTemplateRenderer } from "./Templates/Website_Templates";
-import { configFromDoc } from "../Editor/storeConfig";
+import WebsiteRenderer from "../features/templates/runtime/WebsiteRenderer";
+import { resolveWebsitePage, normalizeWebsitePageSlug } from "../features/templates/runtime/routing/resolveWebsitePage";
+import { resolveWebsiteRoute } from "../features/templates/runtime/routing/resolveWebsiteRoute";
+import { configFromDoc } from "../features/editor/config/storeConfig";
 import { apiFetch } from "../utils/api";
 import NotFound from "./NotFound";
 import ProductDetails from "./ProductDetails";
@@ -191,12 +193,6 @@ function SuspendedStore() {
     );
 }
 
-function normalizeStorePageSlug(rawPath = "/") {
-    const clean = String(rawPath || "/").split(/[?#]/)[0].trim().toLowerCase();
-    if (!clean || clean === "/") return "/";
-    return `/${clean.replace(/^\/+|\/+$/g, "")}`;
-}
-
 function PublicStore({ domainMode = false }) {
     const params = useParams();
     const { slug, productId } = params;
@@ -317,9 +313,9 @@ function PublicStore({ domainMode = false }) {
 
     const requestedPageSlug = useMemo(() => {
         if (domainMode) {
-            return normalizeStorePageSlug(location.pathname);
+            return normalizeWebsitePageSlug(location.pathname);
         }
-        return normalizeStorePageSlug(wildcardPath ? `/${wildcardPath}` : "/");
+        return normalizeWebsitePageSlug(wildcardPath ? `/${wildcardPath}` : "/");
     }, [domainMode, location.pathname, wildcardPath]);
 
     const currentConfig = current?.config || null;
@@ -330,14 +326,10 @@ function PublicStore({ domainMode = false }) {
         [rawPages]
     );
 
-    const activePage = useMemo(() => {
-        if (!pages.length) return null;
-        return (
-            pages.find((p) => normalizeStorePageSlug(p.slug) === requestedPageSlug) ||
-            pages.find((p) => p.isHomePage) ||
-            pages[0]
-        );
-    }, [pages, requestedPageSlug]);
+    const activePage = useMemo(
+        () => resolveWebsitePage(pages, requestedPageSlug),
+        [pages, requestedPageSlug]
+    );
 
     const renderedConfig = useMemo(() => {
         if (!currentConfig) return null;
@@ -449,35 +441,23 @@ function PublicStore({ domainMode = false }) {
         const href = anchor.getAttribute("href") || "";
         if (!href) return;
 
-        if (href.startsWith("#")) {
-            if (href.length > 1) {
-                const target = document.getElementById(href.slice(1));
-                if (target) {
-                    event.preventDefault();
-                    target.scrollIntoView({ behavior: "smooth", block: "start" });
-                }
+        const resolved = resolveWebsiteRoute(href, { pages, domainMode, slug });
+        if (!resolved) return;
+
+        if (resolved.type === "anchor" && resolved.targetId) {
+            const target = document.getElementById(resolved.targetId);
+            if (target) {
+                event.preventDefault();
+                target.scrollIntoView({ behavior: "smooth", block: "start" });
             }
             return;
         }
 
-        if (href.startsWith("/")) {
-            const [pathPart, hashPart] = href.split("#");
-            const cleanTargetSlug = normalizeStorePageSlug(pathPart);
-            const matchedPage = pages.find(
-                (p) => normalizeStorePageSlug(p.slug) === cleanTargetSlug
-            );
-
-            if (matchedPage) {
-                event.preventDefault();
-                const destPath = domainMode
-                    ? cleanTargetSlug
-                    : cleanTargetSlug === "/"
-                      ? `/s/${slug}`
-                      : `/s/${slug}${cleanTargetSlug}`;
-                navigate(hashPart ? `${destPath}#${hashPart}` : destPath);
-                if (!hashPart) {
-                    window.scrollTo({ top: 0, behavior: "smooth" });
-                }
+        if (resolved.type === "page") {
+            event.preventDefault();
+            navigate(resolved.destPath);
+            if (!resolved.hasHash) {
+                window.scrollTo({ top: 0, behavior: "smooth" });
             }
         }
     };
@@ -485,7 +465,7 @@ function PublicStore({ domainMode = false }) {
     // Normal storefront
     return (
         <div onClickCapture={handleStoreClickCapture}>
-            <WebsiteTemplateRenderer
+            <WebsiteRenderer
                 templateSlug={current.storeMeta?.templateSlug || current.config?.templateId}
                 config={renderedConfig || current.config}
                 storeSlug={current.config.slug}

@@ -1,7 +1,7 @@
 // src/admin/pages/DomainManagement.jsx
 
 
-import React, { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
     Globe,
     RefreshCw,
@@ -121,7 +121,7 @@ export default function DomainManagement() {
     const [search, setSearch] = useState("");
 
     // Loading and messages
-    const [loading, setLoading] = useState(true);
+    const [loading, setLoading] = useState(Boolean(isSuperAdmin));
     const [error, setError] = useState("");
     const [actionMessage, setActionMessage] = useState("");
     const [refreshKey, setRefreshKey] = useState(0);
@@ -140,63 +140,76 @@ export default function DomainManagement() {
     const [openMenu, setOpenMenu] = useState(null);
 
     // Fetch domains from backend
-    const fetchDomains = useCallback(async () => {
-        if (!isSuperAdmin) {
-            setLoading(false);
-            return;
-        }
+    useEffect(() => {
+        if (!isSuperAdmin) return;
 
-        try {
-            setLoading(true);
-            setError("");
+        let cancelled = false;
 
-            const params = new URLSearchParams({
-                page: String(page),
-                limit: String(DOMAINS_PER_PAGE),
-            });
+        const loadDomains = async () => {
+            try {
+                setLoading(true);
+                setError("");
 
-            if (statusFilter) {
-                params.set("status", statusFilter);
-            }
+                const params = new URLSearchParams({
+                    page: String(page),
+                    limit: String(DOMAINS_PER_PAGE),
+                });
 
-            if (typeFilter) {
-                params.set("domainType", typeFilter);
-            }
-
-            if (search.trim()) {
-                params.set("search", search.trim());
-            }
-
-            const response = await apiFetch(
-                `/admin/domains?${params.toString()}`
-            );
-
-            if (!response?.success) {
-                throw new Error(
-                    response?.message || "Failed to load domains."
-                );
-            }
-
-            setDomains(response.data || []);
-
-            setPagination(
-                response.pagination || {
-                    total: 0,
-                    page: 1,
-                    limit: DOMAINS_PER_PAGE,
-                    totalPages: 1,
+                if (statusFilter) {
+                    params.set("status", statusFilter);
                 }
-            );
 
-            setStats({
-                ...EMPTY_STATS,
-                ...(response.stats || {}),
-            });
-        } catch (err) {
-            setError(err.message || "Something went wrong.");
-        } finally {
-            setLoading(false);
-        }
+                if (typeFilter) {
+                    params.set("domainType", typeFilter);
+                }
+
+                if (search.trim()) {
+                    params.set("search", search.trim());
+                }
+
+                const response = await apiFetch(
+                    `/admin/domains?${params.toString()}`
+                );
+
+                if (cancelled) return;
+
+                if (!response?.success) {
+                    throw new Error(
+                        response?.message || "Failed to load domains."
+                    );
+                }
+
+                setDomains(response.data || []);
+
+                setPagination(
+                    response.pagination || {
+                        total: 0,
+                        page: 1,
+                        limit: DOMAINS_PER_PAGE,
+                        totalPages: 1,
+                    }
+                );
+
+                setStats({
+                    ...EMPTY_STATS,
+                    ...(response.stats || {}),
+                });
+            } catch (err) {
+                if (!cancelled) {
+                    setError(err.message || "Something went wrong.");
+                }
+            } finally {
+                if (!cancelled) {
+                    setLoading(false);
+                }
+            }
+        };
+
+        loadDomains();
+
+        return () => {
+            cancelled = true;
+        };
     }, [
         isSuperAdmin,
         page,
@@ -205,10 +218,6 @@ export default function DomainManagement() {
         search,
         refreshKey,
     ]);
-
-    useEffect(() => {
-        fetchDomains();
-    }, [fetchDomains]);
 
     // Refresh domains
     const refreshDomains = () => {

@@ -297,7 +297,7 @@ function Stores() {
     const [statusFilter, setStatusFilter] = useState("all");
     const [publishedFilter, setPublishedFilter] = useState("all");
 
-    const [loading, setLoading] = useState(true);
+    const [loading, setLoading] = useState(Boolean(canViewStores));
     const [error, setError] = useState("");
     const [actionMessage, setActionMessage] = useState("");
 
@@ -380,8 +380,6 @@ function Stores() {
 
         if (canViewStores) {
             fetchStores();
-        } else {
-            setLoading(false);
         }
 
         return () => {

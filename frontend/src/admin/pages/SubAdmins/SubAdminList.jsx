@@ -25,6 +25,7 @@ const SubAdminList = () => {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [actionLoading, setActionLoading] = useState(null);
+    const [refreshKey, setRefreshKey] = useState(0);
 
     const navigate = useNavigate();
     const location = useLocation();
@@ -32,27 +33,39 @@ const SubAdminList = () => {
     const successMessage = location.state?.successMessage;
 
     // Fetch all Sub Admins
-    const fetchSubAdmins = async () => {
-        try {
-            setLoading(true);
-            setError("");
-
-            const data = await apiFetch("/admin/sub-admins", {
-                method: "GET",
-            });
-
-            setSubAdmins(data.subAdmins || []);
-        } catch (error) {
-            console.error("Fetch Sub Admins Error:", error);
-            setError(error.message || "Failed to fetch Sub Admins.");
-        } finally {
-            setLoading(false);
-        }
-    };
-
     useEffect(() => {
-        fetchSubAdmins();
-    }, []);
+        let cancelled = false;
+
+        const loadSubAdmins = async () => {
+            try {
+                setLoading(true);
+                setError("");
+
+                const data = await apiFetch("/admin/sub-admins", {
+                    method: "GET",
+                });
+
+                if (!cancelled) {
+                    setSubAdmins(data.subAdmins || []);
+                }
+            } catch (err) {
+                console.error("Fetch Sub Admins Error:", err);
+                if (!cancelled) {
+                    setError(err.message || "Failed to fetch Sub Admins.");
+                }
+            } finally {
+                if (!cancelled) {
+                    setLoading(false);
+                }
+            }
+        };
+
+        loadSubAdmins();
+
+        return () => {
+            cancelled = true;
+        };
+    }, [refreshKey]);
 
     // Summary calculations
     const activeCount = subAdmins.filter(
@@ -223,7 +236,7 @@ const SubAdminList = () => {
                     </p>
 
                     <button
-                        onClick={fetchSubAdmins}
+                        onClick={() => setRefreshKey((prev) => prev + 1)}
                         className="text-sm font-medium text-red-700 hover:underline"
                     >
                         Retry

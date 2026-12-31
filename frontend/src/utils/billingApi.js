@@ -1,7 +1,7 @@
 // src/utils/billingApi.js
 
 import { API_URL, ApiError, apiFetch, clearSession } from "./api";
-import { formatPaiseToINR, loadRazorpayScript } from "./templateApi";
+import { formatPaiseToINR, loadRazorpayScript } from "../features/templates/utils/templateHelpers";
 
 export { formatPaiseToINR, loadRazorpayScript };
 

@@ -103,7 +103,7 @@ function Products() {
 
     const [stores, setStores] = useState([]);
 
-    const [loading, setLoading] = useState(true);
+    const [loading, setLoading] = useState(Boolean(canViewProducts));
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
     const [actionMessage, setActionMessage] = useState("");
@@ -187,8 +187,6 @@ function Products() {
 
         if (canViewProducts) {
             fetchProducts();
-        } else {
-            setLoading(false);
         }
 
         return () => {

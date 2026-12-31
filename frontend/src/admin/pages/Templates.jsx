@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 
 import { apiFetch, getStoredUser } from "../../utils/api";
-import { formatPaiseToINR } from "../../utils/templateApi";
+import { formatPaiseToINR } from "../../features/templates/utils/templateHelpers";
 
 const TEMPLATES_PER_PAGE = 8;
 

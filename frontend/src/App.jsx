@@ -17,7 +17,7 @@ import Signup from "./pages/Signup";
 import GoogleCallback from "./pages/GoogleCallback";
 import InboxPortal from "./pages/InboxPortal";
 
-import TemplateEditor from "./Editor/TemplateEditor";
+import TemplateEditor from "./features/editor/pages/TemplateEditorPage";
 import LandingPage from "./pages/LandingPage";
 
 // Business Dashboard
@@ -62,17 +62,17 @@ import SecuritySettings from "./pages/BusinessDashboard/Settings/SecuritySetting
 
 import Support from "./pages/BusinessDashboard/Support/Support";
 import BusinessNotificationsInbox from "./pages/BusinessDashboard/Notifications/Inbox";
-import TemplateMarketplace from "./pages/BusinessDashboard/Templates/TemplateMarketplace";
-import TemplateDetails from "./pages/BusinessDashboard/Templates/TemplateDetails";
-import DashboardTemplatePreview from "./pages/BusinessDashboard/Templates/TemplatePreview";
-import TemplateCheckout from "./pages/BusinessDashboard/Templates/TemplateCheckout";
-import PurchaseSuccess from "./pages/BusinessDashboard/Templates/PurchaseSuccess";
-import PurchaseHistory from "./pages/BusinessDashboard/Templates/PurchaseHistory";
-import PurchaseDetails from "./pages/BusinessDashboard/Templates/PurchaseDetails";
+import TemplateMarketplace from "./features/templates/marketplace/pages/MarketplacePage";
+import TemplateDetails from "./features/templates/catalog/pages/TemplateDetailsPage";
+import DashboardTemplatePreview from "./features/templates/marketplace/pages/TemplatePreviewPage";
+import TemplateCheckout from "./features/templates/marketplace/pages/TemplateCheckoutPage";
+import PurchaseSuccess from "./features/templates/marketplace/pages/PurchaseSuccessPage";
+import PurchaseHistory from "./features/templates/marketplace/pages/PurchaseHistoryPage";
+import PurchaseDetails from "./features/templates/marketplace/pages/PurchaseDetailsPage";
 
 // Public Pages
-import PublicTemplateDetails from "./pages/Templates/PublicTemplateDetails";
-import Templates from "./pages/Templates/Templates";
+import PublicTemplateDetails from "./features/templates/catalog/pages/PublicTemplateDetailsPage";
+import Templates from "./features/templates/catalog/pages/TemplatesPage";
 import Pricing from "./pages/Pricing";
 import About from "./pages/About";
 

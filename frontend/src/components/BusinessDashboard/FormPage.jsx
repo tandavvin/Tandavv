@@ -1,6 +1,8 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, Loader2 } from "lucide-react";
+
+const EMPTY_VALUES = {};
 
 export default function FormPage({ 
   title, 
@@ -8,19 +10,22 @@ export default function FormPage({
   fields = [], 
   submitLabel = "Save", 
   backTo = "/dashboard", 
-  initialValues = {}, 
+  initialValues = EMPTY_VALUES, 
   onSubmit 
 }) {
   const navigate = useNavigate();
+  const initialKey = JSON.stringify(initialValues || EMPTY_VALUES);
   const [values, setValues] = useState(initialValues);
+  const [prevInitialKey, setPrevInitialKey] = useState(initialKey);
   const [status, setStatus] = useState({ loading: false, error: "", success: false });
 
   // Sync initialValues if they load asynchronously (e.g., fetched from a database API)
-  useEffect(() => {
+  if (initialKey !== prevInitialKey) {
+    setPrevInitialKey(initialKey);
     if (initialValues && Object.keys(initialValues).length > 0) {
       setValues(initialValues);
     }
-  }, [initialValues]);
+  }
 
   const update = (name, value) => { 
     setValues(v => ({ ...v, [name]: value })); 

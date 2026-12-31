@@ -18,11 +18,13 @@ import {
 
 import ConfirmModal from "./ConfirmModal";
 
+const EMPTY_ITEMS = [];
+
 export default function ResourcePage({
   title,
   description,
   singular = "Item",
-  initialItems = [],
+  initialItems = EMPTY_ITEMS,
   columns = [],
   onAdd,
   addLabel,
@@ -38,15 +40,17 @@ export default function ResourcePage({
   onArchive,
 }) {
   const [items, setItems] = useState(initialItems);
+  const [prevInitialItems, setPrevInitialItems] = useState(initialItems);
   const [query, setQuery] = useState("");
   const [removeIndex, setRemoveIndex] = useState(null);
   const [activeMenuIndex, setActiveMenuIndex] = useState(null);
   const menuRef = useRef(null);
 
   // Sync state if initialItems update asynchronously from a database fetch
-  useEffect(() => {
+  if (initialItems !== prevInitialItems) {
+    setPrevInitialItems(initialItems);
     setItems(initialItems);
-  }, [initialItems]);
+  }
 
   // Close dropdown when clicking outside
   useEffect(() => {

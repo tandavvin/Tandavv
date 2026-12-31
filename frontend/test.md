@@ -1,196 +1,330 @@
+# Frontend File Structure
 
-
-src/
-│
-├── components/
-│   ├── RequireAuth.jsx
-|   |__ OrganizationSchema.jsx
-|   |__ SEO.jsx
-│   │
-│   └── BusinessDashboard/
-│       ├── DashboardLayout.jsx
-│       ├── Sidebar.jsx
-│       ├── Header.jsx
-│       ├── StatCard.jsx
-│       ├── RecentActivity.jsx
-│       ├── TeamMemberCard.jsx
-│       ├── DashboardChart.jsx
-│       |── ConfirmModal.jsx
-|       |__ ResourcePage.jsx
-|       |__ FormPage.jsx
-|       |__ ConfirmModal.jsx
-│
-├── Editor/
-│   ├── TemplateEditor.jsx
-│   ├── AboutPanel.jsx
-│   ├── CustomSectionPanel.jsx
-│   ├── customSectionsConfig.js
-│   ├── FooterPanel.jsx
-│   ├── heroConfig.js
-│   ├── HeroPanel.jsx
-│   ├── modals.jsx
-│   ├── navbarConfig.js
-│   ├── NavbarPanel.jsx
-│   ├── panelControls.jsx
-│   ├── ProductsPanel.jsx
-│   ├── sectionsConfig.js
-│   ├── SettingsPanel.jsx
-│   ├── siteConfig.js
-│   ├── starterTemplates.js
-│   ├── storeConfig.js
-│   |── ThemePanel.jsx
-|   |__ TestimonialsPanel.jsx
-│
-├── pages/
-│   │
-│   ├── BusinessDashboard/
-│   │   ├── Overview.jsx
-│   │   │
-│   │   ├── Website/
-│   │   │   ├── WebsiteOverview.jsx
-│   │   │   ├── ManagePages.jsx
-│   │   │   ├── NavigationMenu.jsx
-│   │   │   ├── DomainSettings.jsx
-│   │   │   |── SEOSettings.jsx
-|   |   |   |__ Domain.jsx
-|   |   |   |__ Pages.jsx
-|   |   |   |__ EditCustomPage.jsx
-│   │   │
-│   │   ├── Products/
-│   │   │   ├── Products.jsx
-│   │   │   ├── AddProduct.jsx
-│   │   │   ├── EditProduct.jsx
-│   │   │   └── Categories.jsx
-│   │   │
-│   │   ├── Orders/
-│   │   │   ├── Orders.jsx
-│   │   │   ├── OrderDetails.jsx
-│   │   │   └── Refunds.jsx
-│   │   │
-│   │   ├── Customers/
-│   │   │   ├── Customers.jsx
-│   │   │   └── CustomerDetails.jsx
-│   │   │
-│   │   ├── Marketing/
-│   │   │   ├── Marketing.jsx
-│   │   │   ├── Coupons.jsx
-│   │   │   └── Campaigns.jsx
-|   |   |   
-|   |   |__ Support/
-|   |   |   |__ Support.jsx
-│   │   │
-│   │   ├── Team/
-│   │   │   ├── TeamMenagement.jsx
-│   │   │   ├── InviteMember.jsx
-│   │   │   ├── EditMember.jsx
-│   │   │   ├── RolesPermissions.jsx
-│   │   │   └── ActivityLogs.jsx
-|   |   |
-|   |   |__ Billing/
-|   |   |   |__ Billing.jsx
-│   │   │
-│   │   ├── Analytics/
-│   │   │   ├── Analytics.jsx
-│   │   │   ├── SalesReports.jsx
-│   │   │   └── RevenueReports.jsx
-│   │   │
-│   │   └── Settings/
-│   │       ├── ProfileSettings.jsx
-│   │       ├── AccountSettings.jsx
-│   │       ├── PaymentSettings.jsx
-│   │       ├── ShippingSettings.jsx
-│   │       ├── NotificationSettings.jsx
-│   │       |── BillingPlans.jsx
-|   |       |__ GeneralSetting.jsx
-|   |       |__ SecuritySettings.jsx
-|   |       |__ Settings.jsx
-│   │
-|   |__ Dashboard.jsx
-|   |
-│   ├── GoogleCallback.jsx
-│   ├── LandingPage.jsx
-│   ├── Login.jsx
-│   ├── NotFound.jsx
-│   ├── PublicStore.jsx
-│   └── Signup.jsx
-│
-├── Templates/
-│   ├── StoreFront.jsx
-│   │
-│   |── Common_Templates/
-│   |    ├── Hero/
-│   |    │   ├── Banner.jsx
-│   |    │   ├── Centered.jsx
-│   |    │   ├── Split.jsx
-│   |    │   ├── Gradient.jsx
-│   |    │   ├── Video.jsx
-│   |    │   ├── ProductShowCase.jsx
-│   |    │   ├── Portfolio.jsx
-│   |    │   ├── Ecommerce.jsx
-│   |    │   ├── HeroSection.jsx
-│   |    │   ├── HeroShell.jsx
-│   |    │   └── Slider.jsx
-│   |    │
-│   |    ├── Custom/
-│   |    │   ├── Cta.jsx
-│   |    │   ├── Faq.jsx
-│   |    │   ├── Features.jsx
-│   |    │   ├── Gallery.jsx
-│   |    │   ├── Pricing.jsx
-│   |    │   └── TextBlock.jsx
-│   |    │
-│   |    ├── Navbar.jsx
-│   |    ├── Products.jsx
-│   |    ├── About.jsx
-│   |    ├── CustomSection.jsx
-│   |    ├── Footer.jsx
-│   |    └── Testimonials.jsx
-│   |__ shared
-|       |__ iconMap.js
-|       |__ icons.jsx
-|       |__ safeHref.js
-|       |__ SectionHeader.jsx
-|       |__ sectionStyle.js
-|       |__ SmartLink.jsx
-|       |__ socialIcons.jsx
-|
-|
-├── utils/
-│   ├── api.js
-│   ├── theme.js
-│   ├── useHistoryState.js
-│   ├── permissions.js
-│   └── dashboardNavigation.js
-│
-├── App.jsx
-└── main.jsx
-
-
-
-
-
-
-
-
-Editor/
-├── TemplateEditor.jsx             # Main layout orchestrator & global state
-├── editorState.js                 # Central state (selected element, viewport, history)
-│
-├── Sidebar/
-│   ├── EditorSidebar.jsx          # Left panel container with 4 professional tabs
-│   ├── AddComponentTab.jsx        # Tab 1: Drag-and-drop elements & sections library
-│   ├── SectionsTab.jsx            # Tab 2: Page sections reordering & visibility
-│   ├── PagesTab.jsx               # Tab 3: Multi-page management
-│   └── LayersTab.jsx              # Tab 4: DOM tree hierarchy
-│
-├── Canvas/
-│   ├── CanvasWorkspace.jsx        # Center workspace with viewport framing (Desktop/Tablet/Mobile)
-│   └── CanvasRenderer.jsx         # Live interactive rendering with selection bounding boxes
-│
-├── Properties/
-│   ├── PropertiesInspector.jsx    # Right panel: Dynamic property inspector (Typography, Style, Layout)
-│   └── panelControls.jsx          # Reusable UI controls (inputs, swatches, sliders)
-│
-└── Toolbar/
-    ├── TopToolbar.jsx             # Header actions (Logo, Undo/Redo, Viewports, Save, Publish)
-    └── Modals.jsx                 # Publish, SEO, and template creation modals
+```text
+frontend/
+├── public/
+│   ├── android-chrome-192x192.png
+│   ├── android-chrome-512x512.png
+│   ├── apple-touch-icon.png
+│   ├── favicon.ico
+│   ├── favicon-16x16.png
+│   ├── favicon-32x32.png
+│   ├── favicon-48x48.png
+│   ├── googled503f0a8183950fc.html
+│   ├── llms.txt
+│   ├── logo.png
+│   ├── logo192.png
+│   ├── logo512.png
+│   ├── logo-transparent.png
+│   ├── og-image.png
+│   ├── robots.txt
+│   ├── site.webmanifest
+│   └── sitemap.xml
+├── src/
+│   ├── admin/
+│   │   ├── components/
+│   │   │   ├── AdminHeader.jsx
+│   │   │   ├── AdminSidebar.jsx
+│   │   │   ├── RequireAdminPermission.jsx
+│   │   │   └── StatCard.jsx
+│   │   ├── constants/
+│   │   │   └── permissions.js
+│   │   ├── layouts/
+│   │   │   └── SuperAdminLayout.jsx
+│   │   └── pages/
+│   │       ├── SubAdmins/
+│   │       │   ├── SubAdminDetails.jsx
+│   │       │   ├── SubAdminForm.jsx
+│   │       │   └── SubAdminList.jsx
+│   │       ├── Dashboard.jsx
+│   │       ├── DomainManagement.jsx
+│   │       ├── Notifications.jsx
+│   │       ├── Payments.jsx
+│   │       ├── Permissions.jsx
+│   │       ├── Products.jsx
+│   │       ├── Settings.jsx
+│   │       ├── Stores.jsx
+│   │       ├── Subscriptions.jsx
+│   │       ├── Templates.jsx
+│   │       └── Users.jsx
+│   ├── components/
+│   │   ├── BusinessDashboard/
+│   │   │   ├── Billing/
+│   │   │   │   ├── BillingNavTabs.jsx
+│   │   │   │   ├── BillingProfileForm.jsx
+│   │   │   │   ├── CancelSubscriptionModal.jsx
+│   │   │   │   └── SubscriptionStatusBadge.jsx
+│   │   │   ├── ConfirmModal.jsx
+│   │   │   ├── DashboardChart.jsx
+│   │   │   ├── DashboardLayout.jsx
+│   │   │   ├── FormPage.jsx
+│   │   │   ├── Header.jsx
+│   │   │   ├── RecentActivity.jsx
+│   │   │   ├── ResourcePage.jsx
+│   │   │   ├── Sidebar.jsx
+│   │   │   ├── StatCard.jsx
+│   │   │   ├── TeamMemberCard.jsx
+│   │   │   └── TeamPermissionMatrix.jsx
+│   │   ├── Notifications/
+│   │   │   └── InternalInbox.jsx
+│   │   ├── StoreAuth/
+│   │   │   └── StoreAuthModal.jsx
+│   │   ├── ExternalRedirect.jsx
+│   │   ├── OrganizationSchema.jsx
+│   │   ├── RequireAuth.jsx
+│   │   └── SEO.jsx
+│   ├── features/
+│   │   ├── editor/
+│   │   │   ├── components/
+│   │   │   │   ├── modals.jsx
+│   │   │   │   └── TopToolbar.jsx
+│   │   │   ├── config/
+│   │   │   │   ├── customSectionsConfig.js
+│   │   │   │   ├── elementCatalog.js
+│   │   │   │   ├── heroConfig.js
+│   │   │   │   ├── navbarConfig.js
+│   │   │   │   ├── sectionsConfig.js
+│   │   │   │   ├── siteConfig.js
+│   │   │   │   ├── starterTemplates.js
+│   │   │   │   └── storeConfig.js
+│   │   │   ├── inspector/
+│   │   │   │   └── PropertiesInspector.jsx
+│   │   │   ├── pages/
+│   │   │   │   └── TemplateEditorPage.jsx
+│   │   │   ├── panels/
+│   │   │   │   ├── AboutPanel.jsx
+│   │   │   │   ├── CustomSectionPanel.jsx
+│   │   │   │   ├── FooterPanel.jsx
+│   │   │   │   ├── HeroPanel.jsx
+│   │   │   │   ├── NavbarPanel.jsx
+│   │   │   │   ├── panelControls.jsx
+│   │   │   │   ├── ProductsPanel.jsx
+│   │   │   │   ├── SettingsPanel.jsx
+│   │   │   │   ├── TestimonialsPanel.jsx
+│   │   │   │   └── ThemePanel.jsx
+│   │   │   ├── registry/
+│   │   │   │   ├── componentRegistry.js
+│   │   │   │   └── sectionRegistry.js
+│   │   │   ├── services/
+│   │   │   │   └── editorService.js
+│   │   │   ├── sidebar/
+│   │   │   │   ├── AddComponentTab.jsx
+│   │   │   │   ├── EditorSidebar.jsx
+│   │   │   │   ├── ElementCard.jsx
+│   │   │   │   ├── LayersTab.jsx
+│   │   │   │   ├── PagesTab.jsx
+│   │   │   │   ├── SectionsTab.jsx
+│   │   │   │   ├── SettingsTab.jsx
+│   │   │   │   └── UpgradeElementModal.jsx
+│   │   │   ├── state/
+│   │   │   │   └── pageState.js
+│   │   │   └── utils/
+│   │   │       └── editorHelpers.js
+│   │   └── templates/
+│   │       ├── catalog/
+│   │       │   ├── components/
+│   │       │   │   ├── TemplateCard.jsx
+│   │       │   │   ├── TemplateFilters.jsx
+│   │       │   │   └── TemplateGallery.jsx
+│   │       │   ├── hooks/
+│   │       │   │   └── useTemplates.js
+│   │       │   ├── pages/
+│   │       │   │   ├── PublicTemplateDetailsPage.jsx
+│   │       │   │   ├── TemplateDetailsPage.jsx
+│   │       │   │   └── TemplatesPage.jsx
+│   │       │   └── services/
+│   │       │       └── catalogService.js
+│   │       ├── definitions/
+│   │       │   └── business-pro/
+│   │       │       ├── components/
+│   │       │       │   ├── FeatureCard.jsx
+│   │       │       │   ├── ServiceCard.jsx
+│   │       │       │   └── TeamCard.jsx
+│   │       │       ├── defaults/
+│   │       │       │   ├── pageConfig.js
+│   │       │       │   └── siteConfig.js
+│   │       │       ├── pages/
+│   │       │       │   ├── AboutPage.jsx
+│   │       │       │   ├── ContactPage.jsx
+│   │       │       │   ├── HomePage.jsx
+│   │       │       │   ├── PricingPage.jsx
+│   │       │       │   └── ServicesPage.jsx
+│   │       │       ├── sections/
+│   │       │       │   ├── Features.jsx
+│   │       │       │   ├── Hero.jsx
+│   │       │       │   ├── sectionOverrides.js
+│   │       │       │   ├── Services.jsx
+│   │       │       │   └── Team.jsx
+│   │       │       ├── styles/
+│   │       │       │   └── business-pro.css
+│   │       │       ├── versions/
+│   │       │       │   ├── v1.js
+│   │       │       │   └── v2.js
+│   │       │       ├── index.js
+│   │       │       ├── manifest.js
+│   │       │       └── theme.js
+│   │       ├── marketplace/
+│   │       │   ├── components/
+│   │       │   │   ├── PaymentStatus.jsx
+│   │       │   │   ├── PurchaseSummary.jsx
+│   │       │   │   ├── TemplateLoginModal.jsx
+│   │       │   │   └── TemplatePricing.jsx
+│   │       │   ├── pages/
+│   │       │   │   ├── MarketplacePage.jsx
+│   │       │   │   ├── PurchaseDetailsPage.jsx
+│   │       │   │   ├── PurchaseHistoryPage.jsx
+│   │       │   │   ├── PurchaseSuccessPage.jsx
+│   │       │   │   ├── TemplateCheckoutPage.jsx
+│   │       │   │   └── TemplatePreviewPage.jsx
+│   │       │   └── services/
+│   │       │       └── purchaseService.js
+│   │       ├── runtime/
+│   │       │   ├── registries/
+│   │       │   │   ├── componentRegistry.js
+│   │       │   │   ├── sectionRegistry.js
+│   │       │   │   └── templateRegistry.js
+│   │       │   ├── routing/
+│   │       │   │   ├── resolveWebsitePage.js
+│   │       │   │   └── resolveWebsiteRoute.js
+│   │       │   ├── ComponentRenderer.jsx
+│   │       │   ├── PageNotFound.jsx
+│   │       │   ├── PageRenderer.jsx
+│   │       │   ├── SectionRenderer.jsx
+│   │       │   └── WebsiteRenderer.jsx
+│   │       ├── services/
+│   │       │   └── templateService.js
+│   │       ├── shared/
+│   │       │   ├── components/
+│   │       │   │   ├── SectionHeader.jsx
+│   │       │   │   └── SmartLink.jsx
+│   │       │   ├── sections/
+│   │       │   │   ├── Custom/
+│   │       │   │   │   ├── CardsGrid.jsx
+│   │       │   │   │   ├── ContainerBlock.jsx
+│   │       │   │   │   ├── CountdownSection.jsx
+│   │       │   │   │   ├── Cta.jsx
+│   │       │   │   │   ├── ElementBlock.jsx
+│   │       │   │   │   ├── ElementRenderer.jsx
+│   │       │   │   │   ├── Faq.jsx
+│   │       │   │   │   ├── Features.jsx
+│   │       │   │   │   ├── FormSection.jsx
+│   │       │   │   │   ├── Gallery.jsx
+│   │       │   │   │   ├── LogosStrip.jsx
+│   │       │   │   │   ├── Pricing.jsx
+│   │       │   │   │   ├── StatsGrid.jsx
+│   │       │   │   │   ├── TeamGrid.jsx
+│   │       │   │   │   └── TextBlock.jsx
+│   │       │   │   ├── Hero/
+│   │       │   │   │   ├── Banner.jsx
+│   │       │   │   │   ├── Centered.jsx
+│   │       │   │   │   ├── Ecommerce.jsx
+│   │       │   │   │   ├── Gradient.jsx
+│   │       │   │   │   ├── HeroSection.jsx
+│   │       │   │   │   ├── HeroShell.jsx
+│   │       │   │   │   ├── Portfolio.jsx
+│   │       │   │   │   ├── ProductShowCase.jsx
+│   │       │   │   │   ├── Slider.jsx
+│   │       │   │   │   ├── Split.jsx
+│   │       │   │   │   └── Video.jsx
+│   │       │   │   ├── About.jsx
+│   │       │   │   ├── CustomSection.jsx
+│   │       │   │   ├── Footer.jsx
+│   │       │   │   ├── Navbar.jsx
+│   │       │   │   ├── Products.jsx
+│   │       │   │   └── Testimonials.jsx
+│   │       │   └── utils/
+│   │       │       ├── iconMap.js
+│   │       │       ├── icons.jsx
+│   │       │       ├── safeHref.js
+│   │       │       ├── sectionStyles.js
+│   │       │       └── socialIcons.jsx
+│   │       └── utils/
+│   │           ├── templateConstants.js
+│   │           └── templateHelpers.js
+│   ├── pages/
+│   │   ├── BusinessDashboard/
+│   │   │   ├── Analytics/
+│   │   │   │   └── Analytics.jsx
+│   │   │   ├── Billing/
+│   │   │   │   ├── Billing.jsx
+│   │   │   │   ├── InvoiceDetails.jsx
+│   │   │   │   ├── InvoiceHistory.jsx
+│   │   │   │   └── PaymentHistory.jsx
+│   │   │   ├── Customers/
+│   │   │   │   ├── CustomerDetails.jsx
+│   │   │   │   └── Customers.jsx
+│   │   │   ├── Marketing/
+│   │   │   │   ├── Campaigns.jsx
+│   │   │   │   ├── Coupons.jsx
+│   │   │   │   └── Marketing.jsx
+│   │   │   ├── Notifications/
+│   │   │   │   └── Inbox.jsx
+│   │   │   ├── Orders/
+│   │   │   │   ├── OrderDetails.jsx
+│   │   │   │   └── Orders.jsx
+│   │   │   ├── Products/
+│   │   │   │   ├── AddProduct.jsx
+│   │   │   │   ├── EditProduct.jsx
+│   │   │   │   └── Products.jsx
+│   │   │   ├── Settings/
+│   │   │   │   ├── GeneralSettings.jsx
+│   │   │   │   ├── ProfileSettings.jsx
+│   │   │   │   ├── SecuritySettings.jsx
+│   │   │   │   └── Settings.jsx
+│   │   │   ├── Support/
+│   │   │   │   └── Support.jsx
+│   │   │   ├── Team/
+│   │   │   │   ├── EditMember.jsx
+│   │   │   │   ├── InviteMember.jsx
+│   │   │   │   └── TeamManagement.jsx
+│   │   │   ├── Website/
+│   │   │   │   ├── Domain.jsx
+│   │   │   │   ├── DomainSettings.jsx
+│   │   │   │   ├── ManagePages.jsx
+│   │   │   │   ├── Pages.jsx
+│   │   │   │   ├── SEOSettings.jsx
+│   │   │   │   └── WebsiteOverview.jsx
+│   │   │   └── Overview.jsx
+│   │   ├── Components/
+│   │   │   ├── Footer.jsx
+│   │   │   └── Navbar.jsx
+│   │   ├── About.jsx
+│   │   ├── Dashboard.jsx
+│   │   ├── ForgetPassword.jsx
+│   │   ├── GoogleCallback.jsx
+│   │   ├── InboxPortal.jsx
+│   │   ├── LandingPage.jsx
+│   │   ├── Login.jsx
+│   │   ├── NotFound.jsx
+│   │   ├── Pricing.jsx
+│   │   ├── ProductDetails.jsx
+│   │   ├── PublicStore.jsx
+│   │   └── Signup.jsx
+│   ├── utils/
+│   │   ├── api.js
+│   │   ├── authRedirect.js
+│   │   ├── billingApi.js
+│   │   ├── permissions.js
+│   │   ├── portalHost.js
+│   │   ├── socket.js
+│   │   ├── storeUrl.js
+│   │   ├── teamRbac.js
+│   │   ├── theme.js
+│   │   └── useHistoryState.js
+│   ├── App.jsx
+│   ├── index.css
+│   └── main.jsx
+├── tests/
+│   └── templateArchitecture.test.js
+├── .env
+├── .env.example
+├── .gitignore
+├── eslint.config.js
+├── index.html
+├── package.json
+├── package-lock.json
+├── README.md
+├── test.md
+├── vercel.json
+└── vite.config.js
+```

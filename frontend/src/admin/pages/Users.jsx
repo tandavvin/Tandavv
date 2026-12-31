@@ -109,7 +109,7 @@ const Users = () => {
 
     const [openMenu, setOpenMenu] = useState(null);
 
-    const [loading, setLoading] = useState(true);
+    const [loading, setLoading] = useState(Boolean(canViewUsers));
 
     const [error, setError] = useState("");
 
@@ -163,10 +163,8 @@ const Users = () => {
     // ==========================================
 
     useEffect(() => {
-
         // Do not request user data without View Users.
         if (!canViewUsers) {
-            setLoading(false);
             return;
         }
 
