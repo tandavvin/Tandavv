@@ -167,7 +167,7 @@ export default function SEOSettings() {
               to={`/dashboard/templates/${encodeURIComponent(
                 store.templateId && store.templateId !== "default"
                   ? store.templateId
-                  : "modern-store"
+                  : "business-pro"
               )}/checkout?storeId=${encodeURIComponent(store._id)}&mode=upgrade`}
               className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#EA580C] px-4 py-2.5 text-xs font-semibold text-white hover:bg-orange-700"
             >
@@ -362,7 +362,7 @@ export default function SEOSettings() {
               to={`/dashboard/templates/${encodeURIComponent(
                 store.templateId && store.templateId !== "default"
                   ? store.templateId
-                  : "modern-store"
+                  : "business-pro"
               )}/checkout?storeId=${encodeURIComponent(store._id)}&mode=upgrade`}
               className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#EA580C] px-3.5 py-2 text-xs font-semibold text-white hover:bg-orange-700"
             >

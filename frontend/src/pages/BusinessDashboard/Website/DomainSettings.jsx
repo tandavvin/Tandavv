@@ -611,7 +611,7 @@ export default function DomainSettings() {
             to={`/dashboard/templates/${encodeURIComponent(
               store.templateId && store.templateId !== "default"
                 ? store.templateId
-                : "modern-store"
+                : "business-pro"
             )}/checkout?storeId=${encodeURIComponent(store._id)}&mode=upgrade`}
             className="inline-flex shrink-0 items-center justify-center rounded-xl bg-orange-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-orange-700"
           >

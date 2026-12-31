@@ -8,7 +8,7 @@ export default function UpgradeElementModal({
     element,
     currentPlan = "starter",
     storeId = "",
-    templateId = "modern-store",
+    templateId = "business-pro",
     onClose,
     onUpgrade,
 }) {
@@ -21,7 +21,7 @@ export default function UpgradeElementModal({
         PLAN_DISPLAY_NAMES[currentPlan] || "Starter";
 
     const checkoutUrl = `/dashboard/templates/${encodeURIComponent(
-        templateId && templateId !== "default" ? templateId : "modern-store"
+        templateId && templateId !== "default" ? templateId : "business-pro"
     )}/checkout?storeId=${encodeURIComponent(storeId || "")}&mode=upgrade`;
 
     return (

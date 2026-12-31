@@ -184,7 +184,7 @@ export default function Billing() {
                 templateId:
                     store.templateId && store.templateId !== "default"
                         ? store.templateId
-                        : "modern-store",
+                        : "business-pro",
                 storeStatus: store.status || "active",
                 storePlan: store.plan || "starter",
                 subscription: primary,
@@ -203,7 +203,7 @@ export default function Billing() {
                     templateId:
                         primary?.storeId?.templateId && primary.storeId.templateId !== "default"
                             ? primary.storeId.templateId
-                            : "modern-store",
+                            : "business-pro",
                     storeStatus: primary?.storeId?.status || "active",
                     storePlan: primary?.storeId?.plan || primary?.plan || "starter",
                     subscription: primary,
@@ -1000,7 +1000,7 @@ export default function Billing() {
                                 selectedEffectiveStatus === "cancelled") && (
                                 <Link
                                     to={`/dashboard/templates/${encodeURIComponent(
-                                        selectedCard.templateId || "modern-store"
+                                        selectedCard.templateId || "business-pro"
                                     )}/checkout?storeId=${encodeURIComponent(
                                         selectedCard.storeId
                                     )}&mode=upgrade`}

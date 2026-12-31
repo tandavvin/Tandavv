@@ -91,7 +91,7 @@ const buildWorkspaceFromStore = (store, ent = null) => {
       storeId: "",
       name: "No Storefront Yet",
       slug: "",
-      templateId: "modern-store",
+      templateId: "business-pro",
       planId: "starter",
       planLabel: "No Template Selected",
       allowSubdomain: false,
@@ -124,7 +124,7 @@ const buildWorkspaceFromStore = (store, ent = null) => {
     templateId:
       store.templateId && store.templateId !== "default"
         ? store.templateId
-        : "modern-store",
+        : "business-pro",
     planId: normalizedPlan,
     planLabel: formatPlanName(normalizedPlan, ent?.planName),
     allowSubdomain: ent ? Boolean(ent.allowSubdomain) : fallback.allowSubdomain,

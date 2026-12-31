@@ -483,7 +483,7 @@ export default function Domain() {
                     {!ent.allowCustomDomain && st?.id && (
                       <Link
                         to={`/dashboard/templates/${encodeURIComponent(
-                          tpl.slug || st?.templateId || "modern-store"
+                          tpl.slug || st?.templateId || "business-pro"
                         )}/checkout?storeId=${encodeURIComponent(st.id)}&mode=upgrade`}
                         className="inline-flex items-center gap-1.5 rounded-xl border border-orange-200 bg-orange-50 px-3.5 py-2 text-xs font-semibold text-[#EA580C] hover:bg-orange-100"
                       >

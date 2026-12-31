@@ -549,56 +549,106 @@ async function test(name, fn) {
     });
 
     // 4. Template seed & marketplace APIs
-    await test("seedDefaultTemplates is idempotent and seeds distinct multi-page templates", async () => {
+    await test("seedDefaultTemplates is idempotent and seeds only Business Pro multi-page template", async () => {
         await seedDefaultTemplates();
         await seedDefaultTemplates();
-        assert.equal(db.templates.length, DEFAULT_TEMPLATES.length);
+        assert.equal(DEFAULT_TEMPLATES.length, 1);
+        assert.equal(db.templates.length, 1);
 
-        const bySlug = Object.fromEntries(db.templates.map((t) => [t.slug, t]));
-        assert.equal(bySlug["modern-store"].price, 0);
-        assert.equal(bySlug["modern-store"].isFree, true);
-        assert.equal(bySlug["portfolio-minimal"].price, 0);
-        assert.equal(bySlug["fashion-store"].price, 49900);
-        assert.equal(bySlug["restaurant-pro"].price, 69900);
-        assert.equal(bySlug["electronics-store"].price, 99900);
+        const bizPro = db.templates[0];
+        assert.equal(bizPro.slug, "business-pro");
+        assert.equal(bizPro.price, 0);
+        assert.equal(bizPro.isFree, true);
 
         const { sanitizePages } = require("../utils/sanitize");
-        const heroVariants = new Set();
-
-        for (const tpl of db.templates) {
-            const pages = tpl.templateConfig?.pages || [];
-            assert.ok(pages.length >= 4, `${tpl.slug} should define at least 4 pages`);
-            const sanitized = sanitizePages(pages);
-            assert.ok(sanitized && sanitized.length === pages.length, `${tpl.slug} pages must survive sanitization`);
-            const home = pages.find((p) => p.isHomePage);
-            assert.ok(home && home.slug === "/", `${tpl.slug} must have "/" home page`);
-            const pageSlugs = new Set(pages.map((p) => p.slug));
-            for (const link of tpl.templateConfig?.navbar?.navLinks || []) {
-                if (String(link.href || "").startsWith("/")) {
-                    assert.ok(pageSlugs.has(link.href), `${tpl.slug} navLink ${link.href} must match a template page`);
-                }
+        const pages = bizPro.templateConfig?.pages || [];
+        assert.ok(pages.length >= 4, "business-pro should define at least 4 pages");
+        const sanitized = sanitizePages(pages);
+        assert.ok(sanitized && sanitized.length === pages.length, "business-pro pages must survive sanitization");
+        const home = pages.find((p) => p.isHomePage);
+        assert.ok(home && home.slug === "/", 'business-pro must have "/" home page');
+        const pageSlugs = new Set(pages.map((p) => p.slug));
+        for (const link of bizPro.templateConfig?.navbar?.navLinks || []) {
+            if (String(link.href || "").startsWith("/")) {
+                assert.ok(pageSlugs.has(link.href), `business-pro navLink ${link.href} must match a template page`);
             }
-            heroVariants.add(tpl.templateConfig?.hero?.variant);
         }
-        assert.ok(heroVariants.size >= 7, "Templates should span distinct hero variants");
 
         // Existing v1 single-page DB records upgrade automatically without clobbering admin price
         await Template.findOneAndUpdate(
-            { slug: "creative-agency" },
+            { slug: "business-pro" },
             {
                 $set: {
                     price: 29900,
                     isFree: false,
                     version: "1.0.0",
-                    "templateConfig.pages": [bySlug["creative-agency"].templateConfig.pages[0]],
+                    "templateConfig.pages": [pages[0]],
                 },
             }
         );
         await seedDefaultTemplates();
-        const upgraded = await Template.findOne({ slug: "creative-agency" });
-        assert.equal(upgraded.templateConfig.pages.length, 4);
+        const upgraded = await Template.findOne({ slug: "business-pro" });
+        assert.equal(upgraded.templateConfig.pages.length, pages.length);
         assert.equal(upgraded.price, 29900);
-        await Template.findOneAndUpdate({ slug: "creative-agency" }, { $set: { price: 0, isFree: true } });
+        await Template.findOneAndUpdate({ slug: "business-pro" }, { $set: { price: 0, isFree: true } });
+
+        // Insert test-only marketplace catalog fixtures for paid/free checkout & plan override tests
+        const baseCfg = bizPro.templateConfig;
+        await Template.create({
+            name: "Modern Store",
+            slug: "modern-store",
+            category: "E-Commerce",
+            description: "Test free e-commerce fixture",
+            price: 0,
+            isFree: true,
+            isPublished: true,
+            isActive: true,
+            templateConfig: baseCfg,
+        });
+        await Template.create({
+            name: "Portfolio Minimal",
+            slug: "portfolio-minimal",
+            category: "Portfolio",
+            description: "Test free portfolio fixture",
+            price: 0,
+            isFree: true,
+            isPublished: true,
+            isActive: true,
+            templateConfig: baseCfg,
+        });
+        await Template.create({
+            name: "Fashion Store",
+            slug: "fashion-store",
+            category: "Fashion",
+            description: "Test paid fashion fixture",
+            price: 49900,
+            isFree: false,
+            isPublished: true,
+            isActive: true,
+            templateConfig: { ...baseCfg, theme: { ...baseCfg.theme, brand: "rose" } },
+        });
+        await Template.create({
+            name: "Electronics Store",
+            slug: "electronics-store",
+            category: "Electronics",
+            description: "Test paid electronics fixture",
+            price: 99900,
+            isFree: false,
+            isPublished: true,
+            isActive: true,
+            templateConfig: baseCfg,
+        });
+        await Template.create({
+            name: "Restaurant Pro",
+            slug: "restaurant-pro",
+            category: "Restaurant",
+            description: "Test paid restaurant fixture",
+            price: 69900,
+            isFree: false,
+            isPublished: true,
+            isActive: true,
+            templateConfig: baseCfg,
+        });
     });
 
     await test("template marketplace filtering, details and read-only preview work without touching stores", async () => {

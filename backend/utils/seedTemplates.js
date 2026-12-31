@@ -1,38 +1,12 @@
 // utils/seedTemplates.js
 //
-// Default marketplace templates (prices stored in INR paise).
-// Each template provides a visually distinct multi-page architecture (pages[]).
+// Default marketplace template (prices stored in INR paise).
+// Provides the Business Pro multi-page template configuration (pages[]).
 
 const Template = require("../models/Template");
-const {
-    modernStore,
-    fashionStore,
-    restaurantPro,
-    electronicsStore,
-} = require("./templateSeeds/commerceAndBrand");
-const {
-    portfolioMinimal,
-    creativeAgency,
-    businessPro,
-} = require("./templateSeeds/agencyAndPortfolio");
-const {
-    healthCare,
-    education,
-    realEstateHub,
-} = require("./templateSeeds/servicesAndHub");
+const { businessPro } = require("./templateSeeds/businessPro");
 
-const DEFAULT_TEMPLATES = [
-    modernStore,
-    portfolioMinimal,
-    creativeAgency,
-    healthCare,
-    education,
-    businessPro,
-    realEstateHub,
-    fashionStore,
-    restaurantPro,
-    electronicsStore,
-];
+const DEFAULT_TEMPLATES = [businessPro];
 
 /**
  * Idempotently seed the marketplace template catalog into MongoDB.

@@ -115,10 +115,8 @@ backend/
 ├── uploads/
 ├── utils/
 │   ├── templateSeeds/
-│   │   ├── agencyAndPortfolio.js
-│   │   ├── commerceAndBrand.js
-│   │   ├── helpers.js
-│   │   └── servicesAndHub.js
+│   │   ├── businessPro.js
+│   │   └── helpers.js
 │   ├── AppError.js
 │   ├── authCookie.js
 │   ├── dnsVerification.js
