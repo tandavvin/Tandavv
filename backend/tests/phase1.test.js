@@ -361,6 +361,16 @@ function installPhase1InMemoryDb() {
             col.splice(idx, 1);
             return { deletedCount: 1 };
         };
+        Model.deleteMany = async (f = {}) => {
+            let deleted = 0;
+            for (let i = col.length - 1; i >= 0; i -= 1) {
+                if (matches(col[i], f)) {
+                    col.splice(i, 1);
+                    deleted += 1;
+                }
+            }
+            return { deletedCount: deleted };
+        };
     };
 
     bindModel(User, store.users, () => ({
@@ -549,7 +559,22 @@ async function test(name, fn) {
     });
 
     // 4. Template seed & marketplace APIs
-    await test("seedDefaultTemplates is idempotent and seeds only Business Pro multi-page template", async () => {
+    await test("seedDefaultTemplates prunes retired templates and idempotently seeds only Business Pro", async () => {
+        await Template.create({
+            name: "Electronics Store",
+            slug: "electronics-store",
+            category: "Electronics",
+            price: 99900,
+            isFree: false,
+        });
+        await Template.create({
+            name: "Modern Store",
+            slug: "modern-store",
+            category: "E-Commerce",
+            price: 0,
+            isFree: true,
+        });
+
         await seedDefaultTemplates();
         await seedDefaultTemplates();
         assert.equal(DEFAULT_TEMPLATES.length, 1);

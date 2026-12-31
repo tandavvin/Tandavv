@@ -8,13 +8,39 @@ const { businessPro } = require("./templateSeeds/businessPro");
 
 const DEFAULT_TEMPLATES = [businessPro];
 
+const RETIRED_TEMPLATE_SLUGS = [
+    "modern-store",
+    "portfolio-minimal",
+    "creative-agency",
+    "health-care",
+    "healthcare",
+    "education",
+    "real-estate-hub",
+    "real-estats-hub",
+    "fashion-store",
+    "restaurant-pro",
+    "electronics-store",
+];
+
+const RETIRED_TEMPLATE_NAME_REGEX =
+    /^(electronics store|restaurant pro|fashion store|real estates? hub|real estats hub|education|health\s*care|creative agency|portfolio minimal|modern store)$/i;
+
 /**
- * Idempotently seed the marketplace template catalog into MongoDB.
- * When `force` is false, newly inserted templates get full defaults and existing
- * single-page / older-version templates automatically receive the multi-page v2
- * design update without overwriting admin pricing or status overrides.
+ * Remove retired marketplace templates from MongoDB and idempotently seed
+ * Business Pro. When `force` is false, newly inserted templates get full
+ * defaults and existing single-page / older-version templates receive the
+ * multi-page v2 design update without overwriting admin pricing overrides.
  */
-const seedDefaultTemplates = async ({ force = false } = {}) => {
+const seedDefaultTemplates = async ({ force = false, pruneRetired = true } = {}) => {
+    if (pruneRetired) {
+        await Template.deleteMany({
+            $or: [
+                { slug: { $in: RETIRED_TEMPLATE_SLUGS } },
+                { name: RETIRED_TEMPLATE_NAME_REGEX },
+            ],
+        });
+    }
+
     const results = [];
 
     for (const tpl of DEFAULT_TEMPLATES) {
@@ -71,5 +97,6 @@ const seedDefaultTemplates = async ({ force = false } = {}) => {
 
 module.exports = {
     DEFAULT_TEMPLATES,
+    RETIRED_TEMPLATE_SLUGS,
     seedDefaultTemplates,
 };

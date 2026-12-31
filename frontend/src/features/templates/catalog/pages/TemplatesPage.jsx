@@ -12,7 +12,7 @@ export default function Templates() {
       <OrganizationSchema />
       <SEO
         title="Website Templates for Every Business"
-        description="Explore professional website templates for fashion, restaurant, healthcare, education, electronics and more. Customize and launch with TANDAVV."
+        description="Explore TANDAVV website templates, preview desktop and mobile layouts live, and launch your business storefront."
         path="/templates"
       />
 
