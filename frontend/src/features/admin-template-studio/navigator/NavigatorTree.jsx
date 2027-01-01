@@ -60,8 +60,8 @@ export default function NavigatorTree({
     };
 
     return (
-        <div className="flex h-full flex-col">
-            <div className="flex-1 overflow-y-auto px-2 py-2.5">
+        <div className="flex h-full min-h-0 flex-col">
+            <div className="studio-canvas-scroll min-h-0 flex-1 overflow-y-auto px-2 py-2.5">
                 <NavigatorNode
                     node={tree}
                     depth={0}

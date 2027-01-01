@@ -20,7 +20,7 @@ export default function AddPanel({
     const [query, setQuery] = useState("");
 
     return (
-        <div className="flex h-full flex-col">
+        <div className="flex h-full min-h-0 flex-col">
             {/* Three required Add tabs: Elements, Containers, Sections */}
             <div className="grid grid-cols-3 gap-1 border-b border-slate-200 bg-slate-50 p-2">
                 {TABS.map((tab) => {
@@ -58,7 +58,7 @@ export default function AddPanel({
                 </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-2.5">
+            <div className="studio-canvas-scroll min-h-0 flex-1 overflow-y-auto p-2.5">
                 {activeTab === "elements" && (
                     <ElementsTab query={query} onInsert={onInsert} />
                 )}

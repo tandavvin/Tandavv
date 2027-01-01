@@ -105,7 +105,7 @@ export default function PropertiesPanel({
     };
 
     return (
-        <div className="flex h-full flex-col">
+        <div className="flex h-full min-h-0 flex-col">
             <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-3.5 py-2.5">
                 <div className="min-w-0">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
@@ -147,7 +147,7 @@ export default function PropertiesPanel({
                 })}
             </div>
 
-            <div className="flex-1 overflow-y-auto p-3.5">
+            <div className="studio-canvas-scroll min-h-0 flex-1 overflow-y-auto p-3.5">
                 {resolvedTab === "content" && (
                     <ContentProperties
                         schema={schema}

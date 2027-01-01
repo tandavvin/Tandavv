@@ -8,9 +8,9 @@ import SelectionOverlay from "./SelectionOverlay";
 import { applyViewportProjection } from "../utils/treeUtils";
 
 const VIEWPORT_WIDTHS = {
-    desktop: "w-full min-w-[320px] min-h-[680px]",
-    tablet: "w-[768px] min-h-[680px]",
-    mobile: "w-[390px] min-h-[680px]",
+    desktop: "w-full min-w-[320px]",
+    tablet: "w-[768px]",
+    mobile: "w-[390px]",
 };
 
 export default function CanvasRenderer({
@@ -147,7 +147,7 @@ export default function CanvasRenderer({
     };
 
     const handleCanvasScroll = () => {
-        const el = scrollContainerRef.current;
+        const el = canvasRootRef.current;
         if (!el) return;
         setShowScrollTop(el.scrollTop > 240);
     };
@@ -157,7 +157,7 @@ export default function CanvasRenderer({
         e.preventDefault();
         setDragOver(true);
 
-        const scroller = scrollContainerRef.current;
+        const scroller = canvasRootRef.current || scrollContainerRef.current;
         if (!scroller) return;
         const rect = scroller.getBoundingClientRect();
         const edge = 64;
@@ -171,7 +171,6 @@ export default function CanvasRenderer({
     return (
         <div
             ref={scrollContainerRef}
-            onScroll={handleCanvasScroll}
             onDragOver={handleDragOverAutoScroll}
             onDragLeave={() => setDragOver(false)}
             onDrop={(e) => {
@@ -183,24 +182,24 @@ export default function CanvasRenderer({
                 e.preventDefault();
                 onDropInsert?.(payload);
             }}
-            className="studio-canvas-scroll relative min-h-0 flex-1 overflow-y-scroll overflow-x-auto bg-slate-200/80"
+            className="studio-canvas-scroll relative flex min-h-0 flex-1 flex-col overflow-auto bg-slate-200/80 p-3 sm:p-6"
         >
-            <div className="min-h-full min-w-full p-4 pb-16 sm:p-8 sm:pb-20">
-                <SelectionOverlay
-                    selectedLabel={selectedOverlayLabel}
-                    canMove={canMoveSelected}
-                    canDelete={canDeleteSelected}
-                    onMoveUp={() => onMoveSection?.(activePage?.id, activeSectionId, "up")}
-                    onMoveDown={() => onMoveSection?.(activePage?.id, activeSectionId, "down")}
-                    onDelete={() => onDeleteNode?.(selectedNodeId)}
-                />
+            <SelectionOverlay
+                selectedLabel={selectedOverlayLabel}
+                canMove={canMoveSelected}
+                canDelete={canDeleteSelected}
+                onMoveUp={() => onMoveSection?.(activePage?.id, activeSectionId, "up")}
+                onMoveDown={() => onMoveSection?.(activePage?.id, activeSectionId, "down")}
+                onDelete={() => onDeleteNode?.(selectedNodeId)}
+            />
 
-                <div
-                    ref={canvasRootRef}
-                    className={`relative mx-auto shrink-0 overflow-x-clip rounded-xl bg-white shadow-2xl transition-[width] duration-300 ${
-                        VIEWPORT_WIDTHS[viewport] || VIEWPORT_WIDTHS.desktop
-                    } ${dragOver ? "ring-4 ring-[#EA580C]/40" : ""}`}
-                >
+            <div
+                ref={canvasRootRef}
+                onScroll={handleCanvasScroll}
+                className={`studio-canvas-scroll relative mx-auto min-h-[360px] flex-1 overflow-y-scroll overflow-x-auto rounded-xl border border-slate-300/80 bg-white shadow-2xl transition-[width] duration-300 ${
+                    VIEWPORT_WIDTHS[viewport] || VIEWPORT_WIDTHS.desktop
+                } ${dragOver ? "ring-4 ring-[#EA580C]/40" : ""}`}
+            >
                 <WebsiteRenderer
                     templateSlug={templateMeta?.slug || ""}
                     config={projectedConfig}
@@ -236,15 +235,14 @@ export default function CanvasRenderer({
                     onDropComponent={handleDropOnSectionEdge}
                     onDropComponentInContainer={handleDropIntoContainer}
                 />
-                </div>
 
                 {showScrollTop && (
-                    <div className="pointer-events-none sticky bottom-4 z-30 mt-4 flex justify-end">
+                    <div className="pointer-events-none sticky bottom-4 z-30 flex justify-end px-4 pb-3">
                         <button
                             type="button"
-                            aria-label="Scroll canvas to top"
+                            aria-label="Scroll template to top"
                             onClick={() =>
-                                scrollContainerRef.current?.scrollTo({
+                                canvasRootRef.current?.scrollTo({
                                     top: 0,
                                     behavior: "smooth",
                                 })

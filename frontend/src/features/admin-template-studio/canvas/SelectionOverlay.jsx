@@ -13,7 +13,7 @@ export default function SelectionOverlay({
     if (!selectedLabel) return null;
 
     return (
-        <div className="pointer-events-auto sticky top-2 z-30 mx-auto mb-3 flex w-fit items-center gap-2 rounded-full border border-orange-200 bg-white/95 px-3 py-1.5 text-xs shadow-md backdrop-blur">
+        <div className="pointer-events-auto sticky top-2 z-30 mx-auto mb-3 flex w-fit shrink-0 items-center gap-2 rounded-full border border-orange-200 bg-white/95 px-3 py-1.5 text-xs shadow-md backdrop-blur">
             <span className="inline-flex items-center gap-1.5 font-semibold text-[#EA580C]">
                 <Layers size={12} />
                 {selectedLabel}
