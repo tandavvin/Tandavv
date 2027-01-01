@@ -13,6 +13,7 @@ import {
     Settings2,
     ExternalLink,
     Layers3,
+    Pencil,
     Check,
     X,
 } from "lucide-react";
@@ -53,21 +54,21 @@ export default function PageItem({
 
     return (
         <div
-            className={`group rounded-xl border p-2.5 transition ${
+            className={`rounded-xl border p-2 transition-all ${
                 isActive
-                    ? "border-orange-300 bg-orange-50/70 shadow-2xs"
-                    : "border-slate-200 bg-white hover:border-slate-300"
+                    ? "border-orange-300 bg-orange-50/70 shadow-sm"
+                    : "border-gray-200 bg-white hover:border-orange-200"
             }`}
         >
             {editing ? (
-                <form onSubmit={commitRename} className="space-y-1.5">
+                <form onSubmit={commitRename} className="space-y-1.5 p-1">
                     <input
                         type="text"
                         value={draftName}
                         onChange={(e) => setDraftName(e.target.value)}
                         placeholder="Page name"
                         autoFocus
-                        className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold outline-none focus:border-[#EA580C]"
+                        className="w-full rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-semibold outline-none focus:border-orange-500"
                     />
                     {!page.isHomePage && (
                         <input
@@ -75,110 +76,115 @@ export default function PageItem({
                             value={draftSlug}
                             onChange={(e) => setDraftSlug(e.target.value)}
                             placeholder="/slug"
-                            className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600 outline-none focus:border-[#EA580C]"
+                            className="w-full rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-[11px] text-gray-600 outline-none focus:border-orange-500"
                         />
                     )}
                     <div className="flex justify-end gap-1">
                         <button
                             type="button"
                             onClick={() => setEditing(false)}
-                            className="rounded p-1 text-slate-400 hover:bg-slate-100"
+                            className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100"
                         >
-                            <X size={12} />
+                            <X size={13} />
                         </button>
                         <button
                             type="submit"
-                            className="rounded bg-[#EA580C] px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-orange-700"
+                            className="rounded-lg bg-orange-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-orange-700"
                         >
-                            <Check size={12} />
+                            <Check size={13} />
                         </button>
                     </div>
                 </form>
             ) : (
                 <>
-                    <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2">
                         <button
                             type="button"
                             onClick={() => onSelect?.(page.id)}
-                            onDoubleClick={() => {
-                                setDraftName(page.name || "");
-                                setDraftSlug(page.slug || "/");
-                                setEditing(true);
-                            }}
-                            className="flex min-w-0 flex-1 items-start gap-2 text-left"
+                            aria-pressed={isActive}
+                            className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 p-1 text-left"
                         >
-                            {page.isHomePage ? (
-                                <Home
-                                    size={14}
-                                    className={`mt-0.5 shrink-0 ${
-                                        isActive ? "text-[#EA580C]" : "text-slate-500"
+                            <div
+                                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+                                    isActive
+                                        ? "bg-orange-100 text-orange-600"
+                                        : "bg-gray-100 text-gray-500"
+                                }`}
+                            >
+                                {page.isHomePage ? (
+                                    <Home size={17} />
+                                ) : (
+                                    <FileText size={17} />
+                                )}
+                            </div>
+
+                            <div className="min-w-0 flex-1">
+                                <p
+                                    className={`truncate text-xs font-semibold ${
+                                        isActive ? "text-orange-700" : "text-gray-800"
                                     }`}
-                                />
-                            ) : (
-                                <FileText
-                                    size={14}
-                                    className={`mt-0.5 shrink-0 ${
-                                        isActive ? "text-[#EA580C]" : "text-slate-400"
-                                    }`}
-                                />
-                            )}
-                            <div className="min-w-0">
-                                <div className="flex items-center gap-1.5">
-                                    <span
-                                        className={`truncate text-xs font-bold ${
-                                            isActive ? "text-slate-900" : "text-slate-700"
-                                        }`}
-                                    >
-                                        {page.name}
-                                    </span>
+                                >
+                                    {page.name}
                                     {page.isHomePage && (
-                                        <span className="rounded bg-orange-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-[#EA580C]">
-                                            Home
+                                        <span className="ml-1 text-[9px] font-medium text-gray-400">
+                                            (Homepage)
                                         </span>
                                     )}
+                                </p>
+                                <div className="mt-0.5 flex items-center gap-1.5">
+                                    <span className="truncate text-[10px] text-gray-400">
+                                        {page.slug}
+                                    </span>
                                     {hiddenInNav && (
-                                        <span
-                                            title="Hidden from navigation"
-                                            className="rounded bg-slate-100 px-1 py-0.5 text-[9px] font-medium text-slate-500"
-                                        >
+                                        <span className="rounded bg-gray-100 px-1 py-0.5 text-[9px] font-medium text-gray-500">
                                             Hidden
                                         </span>
                                     )}
                                 </div>
-                                <p className="truncate text-[11px] font-medium text-slate-400">
-                                    {page.slug}
-                                </p>
                             </div>
+
+                            {isActive && (
+                                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-orange-600 text-white">
+                                    <Check size={13} />
+                                </span>
+                            )}
                         </button>
 
-                        <div className="flex items-center gap-0.5">
+                        <div className="flex shrink-0 items-center gap-0.5">
                             <button
                                 type="button"
-                                title="Inspect page layers in Navigator"
-                                onClick={() => onOpenNavigator?.(page.id)}
-                                className="rounded p-1 text-slate-400 hover:bg-orange-50 hover:text-[#EA580C]"
+                                title="Rename / Edit URL"
+                                onClick={() => {
+                                    setDraftName(page.name || "");
+                                    setDraftSlug(page.slug || "/");
+                                    setEditing(true);
+                                }}
+                                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-gray-400 transition hover:bg-orange-100 hover:text-orange-600"
                             >
-                                <Layers3 size={13} />
+                                <Pencil size={13} />
                             </button>
-                            <button
-                                type="button"
-                                title="Page settings & SEO"
-                                onClick={() => onOpenSettings?.(page.id)}
-                                className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-800"
-                            >
-                                <Settings2 size={13} />
-                            </button>
+
+                            {!page.isHomePage && (
+                                <button
+                                    type="button"
+                                    title="Delete page"
+                                    onClick={() => onDelete?.(page.id)}
+                                    className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-gray-400 transition hover:bg-red-100 hover:text-red-600"
+                                >
+                                    <Trash2 size={13} />
+                                </button>
+                            )}
                         </div>
                     </div>
 
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-1 border-t border-slate-100 pt-1.5 text-[10px]">
+                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 border-t border-gray-100 px-1 pt-1.5 text-[10px]">
                         <div className="flex items-center gap-0.5">
                             <button
                                 type="button"
                                 disabled={isFirst}
                                 title="Move page up"
                                 onClick={() => onMove?.(page.id, "up")}
-                                className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-800 disabled:opacity-30"
+                                className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-800 disabled:opacity-30"
                             >
                                 <ArrowUp size={11} />
                             </button>
@@ -187,7 +193,7 @@ export default function PageItem({
                                 disabled={isLast}
                                 title="Move page down"
                                 onClick={() => onMove?.(page.id, "down")}
-                                className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-800 disabled:opacity-30"
+                                className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-800 disabled:opacity-30"
                             >
                                 <ArrowDown size={11} />
                             </button>
@@ -195,7 +201,7 @@ export default function PageItem({
                                 type="button"
                                 title={hiddenInNav ? "Show in navigation" : "Hide from navigation"}
                                 onClick={() => onToggleNav?.(page.id)}
-                                className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-800"
+                                className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-800"
                             >
                                 {hiddenInNav ? <EyeOff size={11} /> : <Eye size={11} />}
                             </button>
@@ -203,7 +209,7 @@ export default function PageItem({
                                 type="button"
                                 title="Duplicate page"
                                 onClick={() => onDuplicate?.(page.id)}
-                                className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-800"
+                                className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-800"
                             >
                                 <Copy size={11} />
                             </button>
@@ -211,7 +217,7 @@ export default function PageItem({
                                 type="button"
                                 title="Preview page fullscreen"
                                 onClick={() => onPreview?.(page.id)}
-                                className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-800"
+                                className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-800"
                             >
                                 <ExternalLink size={11} />
                             </button>
@@ -222,33 +228,29 @@ export default function PageItem({
                                 <button
                                     type="button"
                                     onClick={() => onSetHomepage?.(page.id)}
-                                    className="rounded px-1.5 py-0.5 font-semibold text-slate-500 hover:bg-orange-50 hover:text-[#EA580C]"
+                                    className="rounded px-1.5 py-0.5 font-semibold text-gray-500 hover:bg-orange-50 hover:text-orange-600"
                                 >
                                     Set Home
                                 </button>
                             )}
                             <button
                                 type="button"
-                                title="Rename / Edit URL"
-                                onClick={() => {
-                                    setDraftName(page.name || "");
-                                    setDraftSlug(page.slug || "/");
-                                    setEditing(true);
-                                }}
-                                className="rounded px-1.5 py-0.5 font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                                title="Open in Navigator"
+                                onClick={() => onOpenNavigator?.(page.id)}
+                                className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-semibold text-gray-500 hover:bg-orange-50 hover:text-orange-600"
                             >
-                                Edit
+                                <Layers3 size={11} />
+                                Layers
                             </button>
-                            {!page.isHomePage && (
-                                <button
-                                    type="button"
-                                    title="Delete page"
-                                    onClick={() => onDelete?.(page.id)}
-                                    className="rounded p-1 text-red-400 hover:bg-red-50 hover:text-red-600"
-                                >
-                                    <Trash2 size={11} />
-                                </button>
-                            )}
+                            <button
+                                type="button"
+                                title="Page settings & SEO"
+                                onClick={() => onOpenSettings?.(page.id)}
+                                className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-semibold text-gray-500 hover:bg-gray-100 hover:text-gray-900"
+                            >
+                                <Settings2 size={11} />
+                                SEO
+                            </button>
                         </div>
                     </div>
                 </>

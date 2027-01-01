@@ -1,6 +1,6 @@
 // src/features/admin-template-studio/components/StudioLayout.jsx
 
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertCircle, X } from "lucide-react";
 import StudioHeader from "./StudioHeader";
 import StudioLeftPanel from "./StudioLeftPanel";
@@ -16,6 +16,9 @@ function isEditableElement(target) {
 }
 
 export default function StudioLayout({ studio, onBack }) {
+    const [leftWidth, setLeftWidth] = useState(360);
+    const isResizingLeft = useRef(false);
+
     const {
         undo,
         redo,
@@ -35,6 +38,22 @@ export default function StudioLayout({ studio, onBack }) {
         isMultiPageOverviewOpen,
         setIsMultiPageOverviewOpen,
     } = studio;
+
+    useEffect(() => {
+        const handleMove = (e) => {
+            if (!isResizingLeft.current) return;
+            setLeftWidth(Math.max(280, Math.min(480, e.clientX)));
+        };
+        const handleUp = () => {
+            isResizingLeft.current = false;
+        };
+        window.addEventListener("mousemove", handleMove);
+        window.addEventListener("mouseup", handleUp);
+        return () => {
+            window.removeEventListener("mousemove", handleMove);
+            window.removeEventListener("mouseup", handleUp);
+        };
+    }, []);
 
     useEffect(() => {
         // Prevent Ctrl+Wheel / trackpad pinch browser zoom across Studio sidebars/header
@@ -133,7 +152,7 @@ export default function StudioLayout({ studio, onBack }) {
     ]);
 
     return (
-        <div className="flex h-screen w-full flex-col overflow-hidden bg-slate-100 select-none">
+        <div className="flex h-screen w-full flex-col overflow-hidden bg-gray-100 font-sans select-none">
             <StudioHeader studio={studio} onBack={onBack} />
 
             {studio.errorMessage && (
@@ -152,8 +171,17 @@ export default function StudioLayout({ studio, onBack }) {
                 </div>
             )}
 
-            <div className="flex min-h-0 flex-1 overflow-hidden">
-                <StudioLeftPanel studio={studio} />
+            <div className="relative flex min-h-0 flex-1 overflow-hidden">
+                <StudioLeftPanel studio={studio} leftWidth={leftWidth} />
+
+                <div
+                    onMouseDown={(e) => {
+                        e.preventDefault();
+                        isResizingLeft.current = true;
+                    }}
+                    className="z-10 w-1 cursor-col-resize bg-gray-200 transition-colors hover:bg-orange-500"
+                />
+
                 <StudioCanvas studio={studio} />
                 <StudioRightPanel studio={studio} />
             </div>

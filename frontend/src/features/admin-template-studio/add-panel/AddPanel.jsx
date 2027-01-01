@@ -20,45 +20,45 @@ export default function AddPanel({
     const [query, setQuery] = useState("");
 
     return (
-        <div className="flex h-full min-h-0 flex-col">
-            {/* Three required Add tabs: Elements, Containers, Sections */}
-            <div className="grid grid-cols-3 gap-1 border-b border-slate-200 bg-slate-50 p-2">
-                {TABS.map((tab) => {
-                    const active = activeTab === tab.id;
-                    return (
-                        <button
-                            key={tab.id}
-                            type="button"
-                            onClick={() => onChangeTab?.(tab.id)}
-                            className={`rounded-lg py-1.5 text-xs font-semibold transition ${
-                                active
-                                    ? "bg-white text-[#EA580C] shadow-xs"
-                                    : "text-slate-600 hover:text-slate-900"
-                            }`}
-                        >
-                            {tab.label}
-                        </button>
-                    );
-                })}
-            </div>
+        <div className="animate-fadeIn flex h-full min-h-0 flex-col">
+            <div className="space-y-3 p-4 pb-3">
+                {/* Three Add tabs: Elements, Containers, Sections */}
+                <div className="grid grid-cols-3 gap-1 rounded-xl border border-gray-200 bg-gray-50 p-1">
+                    {TABS.map((tab) => {
+                        const active = activeTab === tab.id;
+                        return (
+                            <button
+                                key={tab.id}
+                                type="button"
+                                onClick={() => onChangeTab?.(tab.id)}
+                                className={`cursor-pointer rounded-lg py-1.5 text-xs font-semibold transition ${
+                                    active
+                                        ? "bg-white text-orange-600 shadow-xs"
+                                        : "text-gray-500 hover:text-gray-900"
+                                }`}
+                            >
+                                {tab.label}
+                            </button>
+                        );
+                    })}
+                </div>
 
-            <div className="border-b border-slate-100 p-2.5">
                 <div className="relative">
                     <Search
                         size={13}
-                        className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"
+                        className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
                     />
                     <input
                         type="text"
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
                         placeholder={`Search ${activeTab}...`}
-                        className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-2.5 text-xs outline-none focus:border-[#EA580C] focus:bg-white"
+                        className="w-full rounded-xl border border-gray-200 bg-gray-50 py-2 pl-8 pr-3 text-xs outline-none transition focus:border-orange-500 focus:bg-white"
                     />
                 </div>
             </div>
 
-            <div className="studio-canvas-scroll min-h-0 flex-1 overflow-y-auto p-2.5">
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 [scrollbar-width:thin] [scrollbar-color:#d1d5db_transparent]">
                 {activeTab === "elements" && (
                     <ElementsTab query={query} onInsert={onInsert} />
                 )}

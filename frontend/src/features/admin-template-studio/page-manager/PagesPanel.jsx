@@ -28,25 +28,8 @@ export default function PagesPanel({
         : null;
 
     return (
-        <div className="flex h-full min-h-0 flex-col">
-            <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
-                <div>
-                    <p className="text-[11px] font-bold text-slate-800">Website Pages</p>
-                    <p className="text-[10px] text-slate-400">
-                        {pages.length} {pages.length === 1 ? "Page" : "Pages"}
-                    </p>
-                </div>
-                <button
-                    type="button"
-                    onClick={onOpenMultiPageOverview}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[10px] font-semibold text-slate-600 transition hover:border-orange-200 hover:bg-orange-50 hover:text-[#EA580C]"
-                >
-                    <LayoutGrid size={12} />
-                    Site Map
-                </button>
-            </div>
-
-            <div className="studio-canvas-scroll min-h-0 flex-1 overflow-y-auto p-2.5">
+        <div className="animate-fadeIn flex h-full min-h-0 flex-col">
+            <div className="min-h-0 flex-1 overflow-y-auto p-4 [scrollbar-width:thin] [scrollbar-color:#d1d5db_transparent]">
                 {settingsPage ? (
                     <PageSettings
                         key={settingsPage.id}
@@ -59,22 +42,44 @@ export default function PagesPanel({
                         onUpdateSeo={onUpdatePageSeo}
                     />
                 ) : (
-                    <PageList
-                        pages={pages}
-                        selectedPageId={selectedPageId}
-                        onSelectPage={onSelectPage}
-                        onAddPage={onAddPage}
-                        onRenamePage={onRenamePage}
-                        onUpdatePageSlug={onUpdatePageSlug}
-                        onDuplicatePage={onDuplicatePage}
-                        onDeletePage={onDeletePage}
-                        onSetHomepage={onSetHomepage}
-                        onReorderPage={onReorderPage}
-                        onTogglePageNav={onTogglePageNav}
-                        onOpenSettings={(pid) => setSettingsPageId(pid)}
-                        onOpenNavigator={onOpenNavigator}
-                        onPreviewPage={onPreviewPage}
-                    />
+                    <div className="space-y-4">
+                        <div className="flex items-start justify-between gap-2">
+                            <div>
+                                <h3 className="text-sm font-bold text-gray-900">
+                                    Website Pages
+                                </h3>
+                                <p className="mt-1 text-[11px] text-gray-400">
+                                    Manage and edit your website pages.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={onOpenMultiPageOverview}
+                                title="View multi-page site map"
+                                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-gray-200 bg-gray-50 px-2 py-1 text-[10px] font-semibold text-gray-600 transition hover:border-orange-200 hover:bg-orange-50 hover:text-orange-600"
+                            >
+                                <LayoutGrid size={12} />
+                                Site Map
+                            </button>
+                        </div>
+
+                        <PageList
+                            pages={pages}
+                            selectedPageId={selectedPageId}
+                            onSelectPage={onSelectPage}
+                            onAddPage={onAddPage}
+                            onRenamePage={onRenamePage}
+                            onUpdatePageSlug={onUpdatePageSlug}
+                            onDuplicatePage={onDuplicatePage}
+                            onDeletePage={onDeletePage}
+                            onSetHomepage={onSetHomepage}
+                            onReorderPage={onReorderPage}
+                            onTogglePageNav={onTogglePageNav}
+                            onOpenSettings={(pid) => setSettingsPageId(pid)}
+                            onOpenNavigator={onOpenNavigator}
+                            onPreviewPage={onPreviewPage}
+                        />
+                    </div>
                 )}
             </div>
         </div>
