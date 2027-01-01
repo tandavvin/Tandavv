@@ -85,6 +85,10 @@ export function useAdminStudioStore(initialTemplate = null) {
     } = selection;
     const [viewport, setViewport] = useState("desktop"); // desktop | tablet | mobile
     const [zoom, setZoom] = useState(100);
+    const [panX, setPanX] = useState(24);
+    const [panY, setPanY] = useState(24);
+    const [panMode, setPanMode] = useState(false);
+    const [artboardView, setArtboardView] = useState("single"); // single | all
     const [showRulers, setShowRulers] = useState(false);
     const [showGrid, setShowGrid] = useState(false);
     const [snapToGrid, setSnapToGrid] = useState(true);
@@ -563,6 +567,14 @@ export function useAdminStudioStore(initialTemplate = null) {
         setViewport,
         zoom,
         setZoom,
+        panX,
+        setPanX,
+        panY,
+        setPanY,
+        panMode,
+        setPanMode,
+        artboardView,
+        setArtboardView,
         showRulers,
         setShowRulers,
         showGrid,

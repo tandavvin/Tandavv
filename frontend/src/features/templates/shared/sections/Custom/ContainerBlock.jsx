@@ -97,6 +97,8 @@ export default function ContainerBlock({
 
                 {visibleElements.length > 0 ? (
                     <div
+                        data-studio-container={sectionId}
+                        data-layout-mode={layoutMode}
                         className={containerClass}
                         style={gap ? { gap } : undefined}
                     >
@@ -112,6 +114,7 @@ export default function ContainerBlock({
                             return (
                                 <div
                                     key={child.id}
+                                    data-studio-child={child.id}
                                     draggable={editor}
                                     onDragStart={
                                         editor

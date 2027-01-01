@@ -1,26 +1,73 @@
 // src/features/admin-template-studio/canvas/CanvasRenderer.jsx
+//
+// Combines the 4 stacked visual designer layers:
+// 1. Viewport Container + 2. GPU Infinite Stage (CanvasViewport.jsx)
+// 3. Isolated Artboard Frames (single page or multi-page horizontal row with gap: 64px,
+//    container-type: inline-size, target widths 1440/768/390px, and Viewport Culling)
+// 4. Screen-Space SelectionOverlay (ResizeObserver + getBoundingClientRect + smart guides)
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, Minimize2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Minimize2, Home, FileText } from "lucide-react";
 import WebsiteRenderer from "../../templates/runtime/WebsiteRenderer";
-import { hasStudioDrag, readStudioDrag } from "./DragDropManager";
+import {
+    hasStudioDrag,
+    hitTestContainerDrop,
+    readStudioDrag,
+} from "./DragDropManager";
 import SelectionOverlay from "./SelectionOverlay";
 import MultiSelection from "./MultiSelection";
 import CanvasToolbar from "./CanvasToolbar";
 import CanvasViewport from "./CanvasViewport";
+import { isArtboardInViewport } from "./canvasMath";
 import { applyViewportProjection } from "../utils/treeUtils";
-
-const VIEWPORT_WIDTHS = {
-    desktop: "w-full min-w-[320px]",
-    tablet: "w-[768px]",
-    mobile: "w-[390px]",
-};
 
 const VIEWPORT_TARGET_PX = {
     desktop: 1440,
     tablet: 768,
     mobile: 390,
 };
+
+function buildArtboardProjection({ page, studioConfig, templateMeta, viewport }) {
+    const nav = studioConfig?.navbar || {};
+    const useDerivedLinks = !(
+        Array.isArray(nav.navLinks) &&
+        nav.navLinks.length > 0 &&
+        nav.syncWithPages === false
+    );
+    const visiblePages = (studioConfig?.pages || []).filter((p) => p.showInNav !== false);
+    const pageLinks = visiblePages.map((p) => ({
+        label: p.name || "Page",
+        href: p.slug || "/",
+    }));
+    const derivedNavbar = {
+        ...nav,
+        navLinks: useDerivedLinks
+            ? Array.isArray(nav.navLinks) &&
+              nav.navLinks.length > 0 &&
+              !studioConfig?.pages?.length
+                ? nav.navLinks
+                : pageLinks
+            : nav.navLinks,
+    };
+
+    const baseProjection = {
+        storeName: templateMeta?.name || studioConfig?.navbar?.logoName || "Template",
+        templateId: templateMeta?.slug || "business-pro",
+        templateVersion: templateMeta?.version || "2.0.0",
+        theme: studioConfig?.theme || {},
+        navbar: derivedNavbar,
+        footer: studioConfig?.footer || {},
+        pages: studioConfig?.pages || [],
+        hero: page?.content?.hero || {},
+        products: page?.content?.products || {},
+        about: page?.content?.about || {},
+        testimonials: page?.content?.testimonials || {},
+        sections: page?.sections || [],
+        custom: page?.custom || {},
+        seo: page?.seo || {},
+    };
+    return applyViewportProjection(baseProjection, viewport);
+}
 
 export default function CanvasRenderer({
     templateMeta,
@@ -30,6 +77,14 @@ export default function CanvasRenderer({
     onChangeViewport,
     zoom = 100,
     onChangeZoom,
+    panX = 24,
+    panY = 24,
+    onChangePanX,
+    onChangePanY,
+    panMode = false,
+    onTogglePanMode,
+    artboardView = "single",
+    onToggleArtboardView,
     showRulers = false,
     onToggleRulers,
     showGrid = false,
@@ -55,9 +110,12 @@ export default function CanvasRenderer({
     onDeleteSelectedNodes,
 }) {
     const [dragOver, setDragOver] = useState(false);
-    const [showScrollTop, setShowScrollTop] = useState(false);
-    const scrollContainerRef = useRef(null);
-    const canvasRootRef = useRef(null);
+    const [dropHit, setDropHit] = useState(null);
+    const [customWidth, setCustomWidth] = useState(null);
+    const [culledPageIds, setCulledPageIds] = useState(() => new Set());
+
+    const viewportElRef = useRef(null);
+    const stageRef = useRef(null);
 
     const activeSectionId = useMemo(() => {
         if (!selectedNodeId) return null;
@@ -67,25 +125,6 @@ export default function CanvasRenderer({
         }
         return null;
     }, [selectedNodeId]);
-
-    // Sync Navigator selection -> Canvas scroll position
-    useEffect(() => {
-        if (!activeSectionId || !canvasRootRef.current) return;
-        const targetEl = canvasRootRef.current.querySelector(`#sec-${activeSectionId}`);
-        if (targetEl && typeof targetEl.scrollIntoView === "function") {
-            targetEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
-        }
-    }, [activeSectionId]);
-
-    // Escape closes fullscreen interactive preview
-    useEffect(() => {
-        if (!isFullscreenPreview) return undefined;
-        const onKey = (e) => {
-            if (e.key === "Escape") onToggleFullscreen?.(false);
-        };
-        window.addEventListener("keydown", onKey);
-        return () => window.removeEventListener("keydown", onKey);
-    }, [isFullscreenPreview, onToggleFullscreen]);
 
     const runtimeSelectedElement = useMemo(() => {
         if (!selectedNodeId) return null;
@@ -106,46 +145,121 @@ export default function CanvasRenderer({
         return null;
     }, [selectedNodeId]);
 
-    // Build navbar navigation links dynamically from visible pages unless manually customized
-    const derivedNavbar = useMemo(() => {
-        const nav = studioConfig?.navbar || {};
-        if (Array.isArray(nav.navLinks) && nav.navLinks.length > 0 && nav.syncWithPages === false) {
-            return nav;
-        }
-        const visiblePages = (studioConfig?.pages || []).filter((p) => p.showInNav !== false);
-        const pageLinks = visiblePages.map((p) => ({
-            label: p.name || "Page",
-            href: p.slug || "/",
-        }));
-        return {
-            ...nav,
-            navLinks:
-                Array.isArray(nav.navLinks) && nav.navLinks.length > 0 && !studioConfig?.pages?.length
-                    ? nav.navLinks
-                    : pageLinks,
-        };
-    }, [studioConfig?.navbar, studioConfig?.pages]);
+    const handleChangeTransform = useCallback(
+        (next) => {
+            if (typeof next?.panX === "number") onChangePanX?.(next.panX);
+            if (typeof next?.panY === "number") onChangePanY?.(next.panY);
+            if (typeof next?.zoom === "number") onChangeZoom?.(next.zoom);
+        },
+        [onChangePanX, onChangePanY, onChangeZoom]
+    );
 
-    const projectedConfig = useMemo(() => {
-        if (!activePage) return studioConfig;
-        const baseProjection = {
-            storeName: templateMeta?.name || studioConfig?.navbar?.logoName || "Template",
-            templateId: templateMeta?.slug || "business-pro",
-            templateVersion: templateMeta?.version || "2.0.0",
-            theme: studioConfig?.theme || {},
-            navbar: derivedNavbar,
-            footer: studioConfig?.footer || {},
-            pages: studioConfig?.pages || [],
-            hero: activePage?.content?.hero || {},
-            products: activePage?.content?.products || {},
-            about: activePage?.content?.about || {},
-            testimonials: activePage?.content?.testimonials || {},
-            sections: activePage?.sections || [],
-            custom: activePage?.custom || {},
-            seo: activePage?.seo || {},
+    const artboardWidthPx = customWidth || VIEWPORT_TARGET_PX[viewport] || 1440;
+
+    // Fit artboard cleanly inside visible workspace
+    const handleFitToScreen = useCallback(() => {
+        const vp = viewportElRef.current;
+        const availW = vp?.clientWidth || 960;
+        const pad = 48;
+        const fitRatio = Math.max(0.25, Math.min(1, (availW - pad) / artboardWidthPx));
+        const nextZoom = Math.round(fitRatio * 100);
+        const scaledW = artboardWidthPx * (nextZoom / 100);
+        const centeredX = Math.max(16, Math.round((availW - scaledW) / 2));
+        handleChangeTransform({ panX: centeredX, panY: 28, zoom: nextZoom });
+    }, [artboardWidthPx, handleChangeTransform]);
+
+    const handleResetPan = useCallback(() => {
+        setCustomWidth(null);
+        const vp = viewportElRef.current;
+        const availW = vp?.clientWidth || 960;
+        const targetW = VIEWPORT_TARGET_PX[viewport] || 1440;
+        const centeredX = Math.max(24, Math.round((availW - targetW) / 2));
+        handleChangeTransform({ panX: centeredX, panY: 28, zoom: 100 });
+    }, [handleChangeTransform, viewport]);
+
+    // Sync Navigator selection -> pan viewport smoothly so selected section stays visible
+    useEffect(() => {
+        if (!activeSectionId || !viewportElRef.current || !activePage?.id) return;
+        const vp = viewportElRef.current;
+        const targetEl = vp.querySelector(
+            `[data-artboard-id="${activePage.id}"] #sec-${activeSectionId}`
+        );
+        if (!targetEl) return;
+        const vpRect = vp.getBoundingClientRect();
+        const elRect = targetEl.getBoundingClientRect();
+
+        let nextPanX = panX;
+        let nextPanY = panY;
+        const margin = 48;
+
+        if (elRect.top < vpRect.top + margin) {
+            nextPanY += vpRect.top + margin - elRect.top;
+        } else if (elRect.bottom > vpRect.bottom - margin && elRect.height < vpRect.height) {
+            nextPanY -= elRect.bottom - (vpRect.bottom - margin);
+        }
+
+        if (elRect.left < vpRect.left + 16) {
+            nextPanX += vpRect.left + 24 - elRect.left;
+        } else if (elRect.right > vpRect.right - 16 && elRect.width < vpRect.width) {
+            nextPanX -= elRect.right - (vpRect.right - 24);
+        }
+
+        if (nextPanX !== panX || nextPanY !== panY) {
+            handleChangeTransform({ panX: Math.round(nextPanX), panY: Math.round(nextPanY), zoom });
+        }
+        // Only run when section or page selection changes, not on continuous pan
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [activeSectionId, activePage?.id]);
+
+    // Viewport Culling in Multi-Artboard mode
+    useEffect(() => {
+        const vp = viewportElRef.current;
+        if (!vp || artboardView !== "all") {
+            setCulledPageIds(new Set());
+            return;
+        }
+        const vpRect = vp.getBoundingClientRect();
+        const nextCulled = new Set();
+        const frames = vp.querySelectorAll("[data-artboard-id]");
+        for (const frame of frames) {
+            const pid = frame.getAttribute("data-artboard-id");
+            if (!pid || pid === activePage?.id) continue;
+            const visible = isArtboardInViewport({
+                artboardRect: frame.getBoundingClientRect(),
+                viewportRect: vpRect,
+                margin: 320,
+            });
+            if (!visible) nextCulled.add(pid);
+        }
+        setCulledPageIds(nextCulled);
+    }, [artboardView, panX, panY, zoom, activePage?.id, studioConfig?.pages?.length]);
+
+    // Escape closes fullscreen interactive preview
+    useEffect(() => {
+        if (!isFullscreenPreview) return undefined;
+        const onKey = (e) => {
+            if (e.key === "Escape") onToggleFullscreen?.(false);
         };
-        return applyViewportProjection(baseProjection, viewport);
-    }, [activePage, derivedNavbar, studioConfig, templateMeta, viewport]);
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [isFullscreenPreview, onToggleFullscreen]);
+
+    const visibleArtboardPages = useMemo(() => {
+        const all = Array.isArray(studioConfig?.pages) ? studioConfig.pages : [];
+        if (artboardView === "all") return all;
+        return activePage ? [activePage] : all.slice(0, 1);
+    }, [activePage, artboardView, studioConfig]);
+
+    const fullscreenConfig = useMemo(
+        () =>
+            buildArtboardProjection({
+                page: activePage,
+                studioConfig,
+                templateMeta,
+                viewport,
+            }),
+        [activePage, studioConfig, templateMeta, viewport]
+    );
 
     const canDeleteSelected = Boolean(
         selectedNodeId &&
@@ -184,15 +298,13 @@ export default function CanvasRenderer({
         return selectedNodeId;
     }, [selectedNodeId, activePage]);
 
-    const handleFitToScreen = () => {
-        const availWidth = scrollContainerRef.current?.clientWidth || 1000;
-        const targetPx = VIEWPORT_TARGET_PX[viewport] || 1440;
-        const pct = Math.max(50, Math.min(100, Math.floor(((availWidth - 48) / targetPx) * 100)));
-        onChangeZoom?.(pct);
-    };
-
-    const handleDropOnSectionEdge = (payload, anchorSectionId, position) => {
+    const handleDropOnSectionEdge = (pageId) => (payload, anchorSectionId, position) => {
         if (!payload) return;
+        setDropHit(null);
+        setDragOver(false);
+        if (pageId && pageId !== activePage?.id) {
+            onSelectNode?.(`page:${pageId}`);
+        }
         if (payload.category && payload.itemId) {
             onDropInsert?.({
                 category: payload.category,
@@ -203,8 +315,16 @@ export default function CanvasRenderer({
         }
     };
 
-    const handleDropIntoContainer = (targetSectionId, payload, beforeElementId = null) => {
-        if (!payload || !targetSectionId || !activePage?.id) return;
+    const handleDropIntoContainer = (pageId) => (
+        targetSectionId,
+        payload,
+        beforeElementId = null
+    ) => {
+        if (!payload || !targetSectionId) return;
+        const targetPid = pageId || activePage?.id;
+        if (!targetPid) return;
+        setDropHit(null);
+        setDragOver(false);
 
         if (payload.moveExistingChild || payload.moveExistingSectionElement) {
             onMoveElement?.({
@@ -220,42 +340,69 @@ export default function CanvasRenderer({
             onDropInsert?.({
                 category: payload.category,
                 itemId: payload.itemId,
-                targetNodeId: `section:${activePage.id}:${targetSectionId}`,
+                targetNodeId: `section:${targetPid}:${targetSectionId}`,
             });
         }
     };
 
-    const handleCanvasScroll = () => {
-        const el = canvasRootRef.current;
-        if (!el) return;
-        setShowScrollTop(el.scrollTop > 240);
-    };
-
-    const handleDragOverAutoScroll = (e) => {
+    const handleViewportDragOver = (e) => {
         if (!hasStudioDrag(e)) return;
         e.preventDefault();
         setDragOver(true);
 
-        const scroller = canvasRootRef.current || scrollContainerRef.current;
-        if (!scroller) return;
-        const rect = scroller.getBoundingClientRect();
-        const edge = 64;
-        if (e.clientY - rect.top < edge) {
-            scroller.scrollTop -= 14;
-        } else if (rect.bottom - e.clientY < edge) {
-            scroller.scrollTop += 14;
+        const hit = hitTestContainerDrop({
+            clientX: e.clientX,
+            clientY: e.clientY,
+            viewportEl: viewportElRef.current,
+        });
+        setDropHit(hit);
+    };
+
+    const handleViewportDragLeave = (e) => {
+        if (e.currentTarget === e.target) {
+            setDragOver(false);
+            setDropHit(null);
         }
     };
 
-    const handleSelectSectionOnCanvas = (secId, info = {}) => {
-        if (!activePage?.id || !secId) return;
-        const shiftKey = Boolean(info?.shiftKey);
-        const secCfg = activePage?.custom?.[secId];
-        if (!shiftKey && secCfg?.type === "element" && secCfg?.element?.id) {
-            onSelectNode?.(`element:${activePage.id}:${secId}:${secCfg.element.id}`, { shiftKey });
-        } else {
-            onSelectNode?.(`section:${activePage.id}:${secId}`, { shiftKey });
+    const handleViewportDrop = (e) => {
+        setDragOver(false);
+        const currentHit =
+            dropHit ||
+            hitTestContainerDrop({
+                clientX: e.clientX,
+                clientY: e.clientY,
+                viewportEl: viewportElRef.current,
+            });
+        setDropHit(null);
+
+        const payload = readStudioDrag(e);
+        if (!payload) return;
+        e.preventDefault();
+
+        if (currentHit?.kind === "container" && currentHit.containerId) {
+            handleDropIntoContainer(activePage?.id)(
+                currentHit.containerId,
+                payload,
+                currentHit.beforeElementId || null
+            );
+            return;
         }
+
+        if (payload.moveExistingChild || payload.moveExistingSectionElement) {
+            return;
+        }
+
+        if (currentHit?.kind === "section" && currentHit.sectionId) {
+            onDropInsert?.({
+                ...payload,
+                anchorSectionId: currentHit.sectionId,
+                position: currentHit.position || "after",
+            });
+            return;
+        }
+
+        onDropInsert?.(payload);
     };
 
     return (
@@ -281,7 +428,7 @@ export default function CanvasRenderer({
                     <div className="studio-canvas-scroll min-h-0 flex-1 overflow-y-scroll overflow-x-auto bg-white">
                         <WebsiteRenderer
                             templateSlug={templateMeta?.slug || ""}
-                            config={projectedConfig}
+                            config={fullscreenConfig}
                             editor={false}
                         />
                     </div>
@@ -291,7 +438,18 @@ export default function CanvasRenderer({
             <CanvasToolbar
                 activePage={activePage}
                 viewport={viewport}
-                onChangeViewport={onChangeViewport}
+                customWidth={customWidth}
+                onChangeViewport={(nextVp) => {
+                    setCustomWidth(null);
+                    onChangeViewport?.(nextVp);
+                }}
+                artboardView={artboardView}
+                onToggleArtboardView={() =>
+                    onToggleArtboardView?.((v) => (v === "all" ? "single" : "all"))
+                }
+                panMode={panMode}
+                onTogglePanMode={() => onTogglePanMode?.((v) => !v)}
+                onResetPan={handleResetPan}
                 zoom={zoom}
                 onChangeZoom={onChangeZoom}
                 onFitToScreen={handleFitToScreen}
@@ -307,22 +465,8 @@ export default function CanvasRenderer({
                 onOpenFullscreen={() => onToggleFullscreen?.(true)}
             />
 
-            <div
-                ref={scrollContainerRef}
-                onDragOver={handleDragOverAutoScroll}
-                onDragLeave={() => setDragOver(false)}
-                onDrop={(e) => {
-                    setDragOver(false);
-                    const payload = readStudioDrag(e);
-                    if (!payload || payload.moveExistingChild || payload.moveExistingSectionElement) {
-                        return;
-                    }
-                    e.preventDefault();
-                    onDropInsert?.(payload);
-                }}
-                className="studio-canvas-scroll relative flex min-h-0 flex-1 flex-col overflow-auto bg-slate-200/80 p-3 sm:p-5"
-            >
-                {selectedNodeIds.length > 1 ? (
+            {selectedNodeIds.length > 1 && (
+                <div className="border-b border-slate-200 bg-slate-900 px-3 py-1.5">
                     <MultiSelection
                         count={selectedNodeIds.length}
                         onCopy={() => onCopySelected?.()}
@@ -330,80 +474,180 @@ export default function CanvasRenderer({
                         onDelete={() => onDeleteSelectedNodes?.()}
                         onClear={() => onClearMultiSelection?.()}
                     />
-                ) : (
-                    <SelectionOverlay
-                        selectedLabel={selectedOverlayLabel}
-                        canCopy={canCopySelected}
-                        canSaveToLibrary={canSaveLibrary}
-                        canMove={canMoveSelected}
-                        canDelete={canDeleteSelected}
-                        onCopy={() => onCopySelected?.()}
-                        onDuplicate={() => onDuplicateSelected?.()}
-                        onSaveToLibrary={() => onSaveSectionToLibrary?.(activeSectionId)}
-                        onMoveUp={() => onMoveSection?.(activePage?.id, activeSectionId, "up")}
-                        onMoveDown={() => onMoveSection?.(activePage?.id, activeSectionId, "down")}
-                        onDelete={() => onDeleteNode?.(selectedNodeId)}
-                    />
-                )}
+                </div>
+            )}
 
-                <CanvasViewport
-                    viewportWidthClass={VIEWPORT_WIDTHS[viewport] || VIEWPORT_WIDTHS.desktop}
-                    zoom={zoom}
-                    showRulers={showRulers}
-                    showGrid={showGrid}
-                    snapToGrid={snapToGrid}
-                    dragOver={dragOver}
-                    canvasRootRef={canvasRootRef}
-                    onScroll={handleCanvasScroll}
-                >
-                    <WebsiteRenderer
-                        templateSlug={templateMeta?.slug || ""}
-                        config={projectedConfig}
-                        editor
-                        activeSection={activeSectionId}
-                        selectedElement={runtimeSelectedElement}
-                        onSelectSection={handleSelectSectionOnCanvas}
-                        onSelectChildElement={(secId, child) => {
-                            if (!activePage?.id || !secId || !child?.id) return;
-                            onSelectNode?.(`element:${activePage.id}:${secId}:${child.id}`);
-                        }}
-                        onMutateSection={(secId, action) => {
-                            if (!activePage?.id || !secId) return;
-                            if (action === "up" || action === "down") {
-                                onMoveSection?.(activePage.id, secId, action);
-                            } else if (action === "duplicate") {
-                                onDuplicateSelected?.(`section:${activePage.id}:${secId}`);
-                            } else if (action === "delete" || action === "hide") {
-                                onDeleteNode?.(`section:${activePage.id}:${secId}`);
+            {/* Stacked Layers 1 (Viewport), 2 (Infinite Stage), 3 (Artboards), 4 (Screen-Space Overlay) */}
+            <CanvasViewport
+                viewportElRef={viewportElRef}
+                stageRef={stageRef}
+                panX={panX}
+                panY={panY}
+                zoom={zoom}
+                panMode={panMode}
+                showRulers={showRulers}
+                showGrid={showGrid}
+                snapToGrid={snapToGrid}
+                dragOver={dragOver}
+                onChangeTransform={handleChangeTransform}
+                onDragOver={handleViewportDragOver}
+                onDragLeave={handleViewportDragLeave}
+                onDrop={handleViewportDrop}
+                overlayLayer={
+                    selectedNodeIds.length <= 1 ? (
+                        <SelectionOverlay
+                            viewportElRef={viewportElRef}
+                            selectedNodeId={selectedNodeId}
+                            selectedLabel={selectedOverlayLabel}
+                            zoom={zoom}
+                            panX={panX}
+                            panY={panY}
+                            snapToGrid={snapToGrid}
+                            dropIndicatorRect={dropHit?.indicatorRect || null}
+                            canCopy={canCopySelected}
+                            canSaveToLibrary={canSaveLibrary}
+                            canMove={canMoveSelected}
+                            canDelete={canDeleteSelected}
+                            onCopy={() => onCopySelected?.()}
+                            onDuplicate={() => onDuplicateSelected?.()}
+                            onSaveToLibrary={() => onSaveSectionToLibrary?.(activeSectionId)}
+                            onMoveUp={() =>
+                                onMoveSection?.(activePage?.id, activeSectionId, "up")
                             }
-                        }}
-                        onMutateContainerChild={(secId, childId, action) => {
-                            onMutateChildElement?.(secId, childId, action);
-                        }}
-                        onDropComponent={handleDropOnSectionEdge}
-                        onDropComponentInContainer={handleDropIntoContainer}
-                    />
+                            onMoveDown={() =>
+                                onMoveSection?.(activePage?.id, activeSectionId, "down")
+                            }
+                            onDelete={() => onDeleteNode?.(selectedNodeId)}
+                            onResizeWidth={
+                                selectedNodeId?.startsWith("page:")
+                                    ? (nextW) => setCustomWidth(nextW)
+                                    : undefined
+                            }
+                        />
+                    ) : null
+                }
+            >
+                {/* Layer 3: Multi-Artboard / Isolated Artboard Frames Row (gap: 64px) */}
+                <div className="flex items-start gap-16 pb-24">
+                    {visibleArtboardPages.map((page) => {
+                        const isActivePage = page.id === activePage?.id;
+                        const isCulled = culledPageIds.has(page.id);
+                        const pageProjection = buildArtboardProjection({
+                            page,
+                            studioConfig,
+                            templateMeta,
+                            viewport,
+                        });
 
-                    {showScrollTop && (
-                        <div className="pointer-events-none sticky bottom-4 z-30 flex justify-end px-4 pb-3">
-                            <button
-                                type="button"
-                                aria-label="Scroll template to top"
-                                onClick={() =>
-                                    canvasRootRef.current?.scrollTo({
-                                        top: 0,
-                                        behavior: "smooth",
-                                    })
-                                }
-                                className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white/95 px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-lg backdrop-blur transition hover:border-orange-300 hover:text-[#EA580C]"
+                        return (
+                            <div
+                                key={page.id}
+                                className="flex shrink-0 flex-col"
                             >
-                                <ArrowUp size={13} />
-                                Top
-                            </button>
-                        </div>
-                    )}
-                </CanvasViewport>
-            </div>
+                                {/* Clickable Artboard Title Header */}
+                                <button
+                                    type="button"
+                                    onClick={() => onSelectNode?.(`page:${page.id}`)}
+                                    className={`mb-2.5 flex items-center justify-between gap-3 rounded-lg px-2.5 py-1 text-left transition ${
+                                        isActivePage
+                                            ? "bg-orange-50 text-[#EA580C] ring-1 ring-orange-200"
+                                            : "text-slate-600 hover:bg-white/80 hover:text-slate-900"
+                                    }`}
+                                >
+                                    <span className="inline-flex items-center gap-1.5 text-xs font-bold">
+                                        {page.isHomePage ? (
+                                            <Home size={12} />
+                                        ) : (
+                                            <FileText size={12} />
+                                        )}
+                                        {page.name}
+                                    </span>
+                                    <span className="font-mono text-[11px] opacity-75">
+                                        {page.slug} · {artboardWidthPx}px
+                                    </span>
+                                </button>
+
+                                {/* Artboard Container with container-type: inline-size */}
+                                <div
+                                    data-artboard-id={page.id}
+                                    style={{
+                                        width: `${artboardWidthPx}px`,
+                                        containerType: "inline-size",
+                                    }}
+                                    className={`relative min-h-[720px] overflow-x-clip rounded-xl bg-white shadow-2xl transition-shadow ${
+                                        isActivePage
+                                            ? "ring-2 ring-[#EA580C]/40"
+                                            : "ring-1 ring-slate-300/80"
+                                    }`}
+                                >
+                                    {isCulled ? (
+                                        <div className="flex h-[720px] flex-col items-center justify-center bg-slate-50 text-slate-400">
+                                            <p className="text-sm font-semibold">{page.name}</p>
+                                            <p className="text-xs">
+                                                Off-screen artboard (pan into view to render)
+                                            </p>
+                                        </div>
+                                    ) : (
+                                        <WebsiteRenderer
+                                            templateSlug={templateMeta?.slug || ""}
+                                            config={pageProjection}
+                                            editor
+                                            activeSection={isActivePage ? activeSectionId : null}
+                                            selectedElement={
+                                                isActivePage ? runtimeSelectedElement : null
+                                            }
+                                            onSelectSection={(secId, info = {}) => {
+                                                const shiftKey = Boolean(info?.shiftKey);
+                                                const secCfg = page?.custom?.[secId];
+                                                if (
+                                                    !shiftKey &&
+                                                    secCfg?.type === "element" &&
+                                                    secCfg?.element?.id
+                                                ) {
+                                                    onSelectNode?.(
+                                                        `element:${page.id}:${secId}:${secCfg.element.id}`,
+                                                        { shiftKey }
+                                                    );
+                                                } else {
+                                                    onSelectNode?.(
+                                                        `section:${page.id}:${secId}`,
+                                                        { shiftKey }
+                                                    );
+                                                }
+                                            }}
+                                            onSelectChildElement={(secId, child) => {
+                                                if (!secId || !child?.id) return;
+                                                onSelectNode?.(
+                                                    `element:${page.id}:${secId}:${child.id}`
+                                                );
+                                            }}
+                                            onMutateSection={(secId, action) => {
+                                                if (!secId) return;
+                                                if (action === "up" || action === "down") {
+                                                    onMoveSection?.(page.id, secId, action);
+                                                } else if (action === "duplicate") {
+                                                    onDuplicateSelected?.(
+                                                        `section:${page.id}:${secId}`
+                                                    );
+                                                } else if (action === "delete" || action === "hide") {
+                                                    onDeleteNode?.(`section:${page.id}:${secId}`);
+                                                }
+                                            }}
+                                            onMutateContainerChild={(secId, childId, action) => {
+                                                onMutateChildElement?.(secId, childId, action);
+                                            }}
+                                            onDropComponent={handleDropOnSectionEdge(page.id)}
+                                            onDropComponentInContainer={handleDropIntoContainer(
+                                                page.id
+                                            )}
+                                        />
+                                    )}
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
+            </CanvasViewport>
         </>
     );
 }

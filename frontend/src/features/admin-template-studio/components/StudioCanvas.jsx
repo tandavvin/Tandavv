@@ -11,6 +11,14 @@ export default function StudioCanvas({ studio }) {
         setViewport,
         zoom,
         setZoom,
+        panX,
+        setPanX,
+        panY,
+        setPanY,
+        panMode,
+        setPanMode,
+        artboardView,
+        setArtboardView,
         showRulers,
         setShowRulers,
         showGrid,
@@ -46,6 +54,14 @@ export default function StudioCanvas({ studio }) {
                 onChangeViewport={setViewport}
                 zoom={zoom}
                 onChangeZoom={setZoom}
+                panX={panX}
+                onChangePanX={setPanX}
+                panY={panY}
+                onChangePanY={setPanY}
+                panMode={panMode}
+                onTogglePanMode={setPanMode}
+                artboardView={artboardView}
+                onToggleArtboardView={setArtboardView}
                 showRulers={showRulers}
                 onToggleRulers={setShowRulers}
                 showGrid={showGrid}

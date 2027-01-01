@@ -56,6 +56,7 @@ try {
         studioDupMod,
         studioPasteMod,
         studioSecLibMod,
+        studioCanvasMathMod,
     ] = await Promise.all([
         load("/src/features/editor/config/storeConfig.js"),
         load("/src/features/editor/state/pageState.js"),
@@ -84,6 +85,7 @@ try {
         load("/src/features/admin-template-studio/clipboard/duplicateNode.js"),
         load("/src/features/admin-template-studio/clipboard/pasteNode.js"),
         load("/src/features/admin-template-studio/section-library/sectionLibraryService.js"),
+        load("/src/features/admin-template-studio/canvas/canvasMath.js"),
     ]);
 
     const { configFromDoc, configToPayload, createPage } = storeConfigMod;
@@ -848,6 +850,79 @@ try {
             studioConfig: cfg,
         });
         assert.equal(validation.valid, true, validation.errors?.join("; "));
+    });
+
+    await test("Admin Template Studio Canvas Geometry: Screen-to-Canvas, Zoom-to-Cursor, Smart Guides & Viewport Culling", async () => {
+        const {
+            screenToCanvas,
+            zoomToCursor,
+            computeSmartSnapGuides,
+            isArtboardInViewport,
+        } = studioCanvasMathMod;
+
+        const viewportRect = { left: 288, top: 60, width: 1000, height: 700, right: 1288, bottom: 760 };
+
+        // 1. Screen-to-Canvas conversion
+        const coords = screenToCanvas({
+            clientX: 488,
+            clientY: 260,
+            viewportRect,
+            panX: 50,
+            panY: 40,
+            zoom: 0.5,
+        });
+        assert.equal(coords.viewX, 200);
+        assert.equal(coords.viewY, 200);
+        assert.equal(coords.canvasX, 300);
+        assert.equal(coords.canvasY, 320);
+
+        // 2. Cursor-centered zoom keeps canvas point locked under mouse cursor
+        const zoomed = zoomToCursor({
+            clientX: 488,
+            clientY: 260,
+            viewportRect,
+            panX: 50,
+            panY: 40,
+            zoom: 0.5,
+            nextZoom: 1.5,
+        });
+        const after = screenToCanvas({
+            clientX: 488,
+            clientY: 260,
+            viewportRect,
+            panX: zoomed.panX,
+            panY: zoomed.panY,
+            zoom: zoomed.zoom,
+        });
+        assert.equal(Math.round(after.canvasX), 300);
+        assert.equal(Math.round(after.canvasY), 320);
+
+        // 3. Smart Alignment Guides snap within 6px threshold
+        const snapRes = computeSmartSnapGuides({
+            targetBox: { left: 103, top: 50, width: 200, height: 100, right: 303, bottom: 150 },
+            siblingBoxes: [{ left: 100, top: 200, width: 200, height: 100, right: 300, bottom: 300 }],
+            threshold: 6,
+        });
+        assert.equal(snapRes.snappedX, 100);
+        assert.ok(snapRes.guides.some((g) => g.axis === "x" && g.pos === 100));
+
+        // 4. Viewport Culling hides far off-screen artboards
+        assert.equal(
+            isArtboardInViewport({
+                artboardRect: { left: 3000, right: 4440, top: 100, bottom: 800 },
+                viewportRect,
+                margin: 240,
+            }),
+            false
+        );
+        assert.equal(
+            isArtboardInViewport({
+                artboardRect: { left: 400, right: 1100, top: 100, bottom: 800 },
+                viewportRect,
+                margin: 240,
+            }),
+            true
+        );
     });
 
     console.log(results.join("\n"));
