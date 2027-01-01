@@ -572,7 +572,7 @@ export function deleteStudioNode(studioCfg, nodeId) {
     if (kind === "page") {
         const pageId = parts[1];
         const target = next.pages.find((p) => p.id === pageId);
-        if (!target || target.isHomePage || next.pages.length <= 1) {
+        if (!target || target.isHomePage || target.locked || next.pages.length <= 1) {
             return { nextConfig: studioCfg, fallbackNodeId: nodeId };
         }
         next.pages = next.pages.filter((p) => p.id !== pageId);
@@ -584,6 +584,10 @@ export function deleteStudioNode(studioCfg, nodeId) {
         const [, pageId, sectionId] = parts;
         const page = getPageById(next, pageId);
         if (!page || sectionId === "navbar") {
+            return { nextConfig: studioCfg, fallbackNodeId: nodeId };
+        }
+        const currentSecData = getSectionData(next, pageId, sectionId);
+        if (currentSecData?.locked) {
             return { nextConfig: studioCfg, fallbackNodeId: nodeId };
         }
         if (CORE_SECTION_IDS.has(sectionId)) {
@@ -604,12 +608,15 @@ export function deleteStudioNode(studioCfg, nodeId) {
         const [, pageId, sectionId, elementId] = parts;
         const page = getPageById(next, pageId);
         const secCfg = page?.custom?.[sectionId];
-        if (!secCfg) return { nextConfig: studioCfg, fallbackNodeId: nodeId };
+        if (!secCfg || secCfg.locked) return { nextConfig: studioCfg, fallbackNodeId: nodeId };
 
         if (secCfg.type === "container") {
+            const targetEl = (secCfg.elements || []).find((e) => e.id === elementId);
+            if (targetEl?.locked) return { nextConfig: studioCfg, fallbackNodeId: nodeId };
             secCfg.elements = (secCfg.elements || []).filter((e) => e.id !== elementId);
             return { nextConfig: next, fallbackNodeId: `section:${page.id}:${sectionId}` };
         }
+        if (secCfg.element?.locked) return { nextConfig: studioCfg, fallbackNodeId: nodeId };
         page.sections = (page.sections || []).filter((s) => s.id !== sectionId);
         delete page.custom[sectionId];
         return { nextConfig: next, fallbackNodeId: `page:${page.id}` };
@@ -635,6 +642,111 @@ export function moveStudioSection(studioCfg, pageId, sectionId, direction) {
     list.splice(targetIdx, 0, item);
     page.sections = list;
     return next;
+}
+
+/**
+ * Drag-and-drop section reordering between non-pinned positions (never moving navbar/footer).
+ */
+export function reorderStudioSectionDrop(
+    studioCfg,
+    pageId,
+    fromSectionId,
+    toSectionId,
+    position = "after"
+) {
+    if (
+        !studioCfg ||
+        !pageId ||
+        !fromSectionId ||
+        !toSectionId ||
+        fromSectionId === toSectionId ||
+        fromSectionId === "navbar" ||
+        fromSectionId === "footer" ||
+        toSectionId === "navbar" ||
+        toSectionId === "footer"
+    ) {
+        return studioCfg;
+    }
+
+    const next = structuredClone(studioCfg);
+    const page = getPageById(next, pageId);
+    if (!page) return studioCfg;
+
+    const fromData = getSectionData(next, pageId, fromSectionId);
+    if (fromData?.locked) return studioCfg;
+
+    const list = [...(page.sections || [])];
+    const fromIdx = list.findIndex((s) => s.id === fromSectionId);
+    if (fromIdx < 0) return studioCfg;
+    const [moved] = list.splice(fromIdx, 1);
+
+    const toIdx = list.findIndex((s) => s.id === toSectionId);
+    if (toIdx < 0) return studioCfg;
+
+    const insertIdx = position === "before" ? toIdx : toIdx + 1;
+    list.splice(insertIdx, 0, moved);
+    page.sections = list;
+    return next;
+}
+
+/**
+ * Rename a Page, Section, Container, or Element node safely in the canonical document.
+ */
+export function renameStudioNode(studioCfg, nodeId, newLabel) {
+    const trimmed = String(newLabel || "").trim().slice(0, 60);
+    if (!studioCfg || !nodeId || !trimmed) return studioCfg;
+
+    const next = structuredClone(studioCfg);
+    const parts = nodeId.split(":");
+    const kind = parts[0];
+
+    if (kind === "page" && parts[1]) {
+        const page = getPageById(next, parts[1]);
+        if (page) page.name = trimmed;
+        return next;
+    }
+
+    if (kind === "section" && parts[1] && parts[2]) {
+        const [, pageId, sectionId] = parts;
+        const page = getPageById(next, pageId);
+        if (!page) return studioCfg;
+        page.sections = (page.sections || []).map((s) =>
+            s.id === sectionId ? { ...s, label: trimmed } : s
+        );
+        if (page.custom?.[sectionId]) {
+            page.custom[sectionId].label = trimmed;
+        }
+        return next;
+    }
+
+    if (kind === "element" && parts[1] && parts[2]) {
+        const [, pageId, sectionId, elementId] = parts;
+        const page = getPageById(next, pageId);
+        const secCfg = page?.custom?.[sectionId];
+        if (!secCfg) return studioCfg;
+        if (secCfg.type === "container") {
+            const target = (secCfg.elements || []).find((e) => e.id === elementId);
+            if (target) target.label = trimmed;
+        } else if (secCfg.type === "element") {
+            if (secCfg.element) secCfg.element.label = trimmed;
+            page.sections = (page.sections || []).map((s) =>
+                s.id === sectionId ? { ...s, label: trimmed } : s
+            );
+        }
+        return next;
+    }
+
+    return next;
+}
+
+/**
+ * Toggle lock state for a Page, Section, Container, or Element node.
+ */
+export function toggleLockStudioNode(studioCfg, nodeId) {
+    if (!studioCfg || !nodeId || nodeId === "website") return studioCfg;
+    return updateStudioNode(studioCfg, nodeId, (target) => {
+        target.locked = !target.locked;
+    });
 }
 
 /**

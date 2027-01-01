@@ -162,6 +162,26 @@ export function reorderPageInStudio(studioConfig, pageId, direction) {
     };
 }
 
+export function reorderPageByDrop(studioConfig, fromPageId, toPageId, position = "after") {
+    if (!studioConfig || !fromPageId || !toPageId || fromPageId === toPageId) {
+        return studioConfig;
+    }
+    const pages = [...(studioConfig.pages || [])];
+    const fromIdx = pages.findIndex((p) => p.id === fromPageId);
+    if (fromIdx < 0) return studioConfig;
+    const [moved] = pages.splice(fromIdx, 1);
+
+    const toIdx = pages.findIndex((p) => p.id === toPageId);
+    if (toIdx < 0) return studioConfig;
+
+    const insertIdx = position === "before" ? toIdx : toIdx + 1;
+    pages.splice(insertIdx, 0, moved);
+    return {
+        ...studioConfig,
+        pages,
+    };
+}
+
 export function togglePageNavVisibilityInStudio(studioConfig, pageId) {
     return {
         ...studioConfig,

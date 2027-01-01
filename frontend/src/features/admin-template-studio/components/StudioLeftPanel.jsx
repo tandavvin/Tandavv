@@ -1,27 +1,34 @@
 // src/features/admin-template-studio/components/StudioLeftPanel.jsx
+//
+// Android Studio-inspired IDE Left Sidebar:
+// - Compact left tool-window rail (Navigator / Pages / Library / Add)
+// - SidebarHeader (Project icon, template name, page jump menu, Dark/Light IDE toggle, Collapse)
+// - SidebarToolbar (Mode title, Search, Expand All, Collapse All, Sort, right-aligned +/X Add)
+// - Main Mode Views: NavigatorPanel (Explorer), PagesPanel, SectionLibraryPanel, AddPanel
 
 import { useState } from "react";
 import {
     Plus,
     FileText,
-    Layers3,
+    FolderTree,
     Bookmark,
     ChevronLeft,
     ChevronRight,
-    X,
 } from "lucide-react";
-
-import NavigatorTree from "../navigator/NavigatorTree";
+import SidebarHeader from "./SidebarHeader";
+import SidebarToolbar from "./SidebarToolbar";
+import NavigatorPanel from "../navigator/NavigatorPanel";
 import AddPanel from "../add-panel/AddPanel";
 import PagesPanel from "../page-manager/PagesPanel";
 import SectionLibraryPanel from "../section-library/SectionLibraryPanel";
+import { collectExpandableIds } from "../navigator/navigatorUtils";
 import { getStoredUser } from "../../../utils/api";
 
-const PANEL_ITEMS = [
+const TOOL_WINDOW_ITEMS = [
     {
         id: "navigator",
-        label: "Navigator",
-        icon: Layers3,
+        label: "Project Explorer",
+        icon: FolderTree,
     },
     {
         id: "pages",
@@ -33,37 +40,54 @@ const PANEL_ITEMS = [
         label: "Section Library",
         icon: Bookmark,
     },
+    {
+        id: "add",
+        label: "Add Component",
+        icon: Plus,
+    },
 ];
 
 export default function StudioLeftPanel({ studio, leftWidth = 360 }) {
     const [isCollapsed, setIsCollapsed] = useState(false);
+    const [showSearch, setShowSearch] = useState(false);
+    const [searchQuery, setSearchQuery] = useState("");
+    const [collapsedIds, setCollapsedIds] = useState(() => new Set());
+    const [previousNonAddMode, setPreviousNonAddMode] = useState("navigator");
 
     const user = getStoredUser();
-
     const userInitial = user?.name
         ? user.name.trim().charAt(0).toUpperCase()
         : "A";
 
     const {
+        templateMeta,
         leftMode,
         setLeftMode,
         openAddPanel,
         activeAddTab,
         setActiveAddTab,
-
         studioConfig,
         selectedPageId,
         activePage,
-
-        navigatorTree,
+        explorerTree,
+        explorerSortMode,
+        setExplorerSortMode,
+        sidebarTheme,
+        setSidebarTheme,
+        clipboard,
         selectedNodeId,
         selectNode,
-
         insertItem,
         moveElement,
+        moveSectionByDrop,
+        renameNode,
+        toggleNodeLock,
+        copySelected,
+        cutSelected,
+        pasteClipboard,
+        duplicateSelected,
         updateSelectedNode,
         deleteNode,
-
         addPage,
         renamePage,
         updatePageSlug,
@@ -71,398 +95,376 @@ export default function StudioLeftPanel({ studio, leftWidth = 360 }) {
         deletePage,
         setHomepage,
         reorderPage,
+        reorderPageDrop,
         togglePageNav,
         updatePageSeo,
-
         setIsFullscreenPreview,
         setIsMultiPageOverviewOpen,
-
         savedSections,
         saveSelectedToLibrary,
         insertSavedSection,
+        renameSavedSection,
+        duplicateSavedSection,
         removeSavedSection,
     } = studio;
 
-    const isAddOpen = leftMode === "add";
+    const isDark = sidebarTheme === "dark";
+    const isAddMode = leftMode === "add";
 
-    const currentPanel =
-        PANEL_ITEMS.find((item) => item.id === leftMode) ||
-        PANEL_ITEMS[0];
+    const handleExpandAll = () => setCollapsedIds(new Set());
+    const handleCollapseAll = () => {
+        const all = collectExpandableIds(explorerTree);
+        all.delete("website");
+        all.delete("folder:pages");
+        setCollapsedIds(all);
+    };
+    const handleToggleExpand = (nodeId) => {
+        setCollapsedIds((prev) => {
+            const next = new Set(prev);
+            if (next.has(nodeId)) next.delete(nodeId);
+            else next.add(nodeId);
+            return next;
+        });
+    };
 
-    const CurrentIcon = currentPanel.icon;
+    const handleToolButtonClick = (id) => {
+        if (leftMode === id && !isCollapsed) {
+            setIsCollapsed(true);
+            return;
+        }
+        if (id === "add") {
+            if (leftMode !== "add") setPreviousNonAddMode(leftMode);
+            openAddPanel(activeAddTab || "elements");
+        } else {
+            setPreviousNonAddMode(id);
+            setLeftMode(id);
+        }
+        setIsCollapsed(false);
+    };
 
-    // Open the Add panel or return to Navigator.
-    const handleAddClick = () => {
-        if (isAddOpen) {
-            setLeftMode("navigator");
+    const handleToggleAdd = () => {
+        if (isAddMode) {
+            setLeftMode(previousNonAddMode || "navigator");
+        } else {
+            setPreviousNonAddMode(leftMode);
+            openAddPanel(activeAddTab || "elements");
+        }
+    };
+
+    const targetMeta = (() => {
+        if (!selectedNodeId || selectedNodeId === "website") {
+            return { label: activePage?.name || "Active Page", locked: Boolean(activePage?.locked) };
+        }
+        const parts = selectedNodeId.split(":");
+        if (parts[0] === "page") {
+            const p = (studioConfig?.pages || []).find((pg) => pg.id === parts[1]);
+            return { label: p?.name || "Page", locked: Boolean(p?.locked) };
+        }
+        if (parts[0] === "section") {
+            const p = (studioConfig?.pages || []).find((pg) => pg.id === parts[1]);
+            const sec = (p?.sections || []).find((s) => s.id === parts[2]);
+            const secCfg = p?.custom?.[parts[2]] || p?.content?.[parts[2]];
+            return { label: sec?.label || parts[2], locked: Boolean(secCfg?.locked) };
+        }
+        if (parts[0] === "element") {
+            const p = (studioConfig?.pages || []).find((pg) => pg.id === parts[1]);
+            const secCfg = p?.custom?.[parts[2]];
+            const el =
+                secCfg?.type === "container"
+                    ? (secCfg.elements || []).find((e) => e.id === parts[3])
+                    : secCfg?.element;
+            return {
+                label: el?.label || el?.kind || parts[3],
+                locked: Boolean(secCfg?.locked || el?.locked),
+            };
+        }
+        return { label: "Active Page", locked: false };
+    })();
+
+    const activeSectionInfo = (() => {
+        if (!selectedNodeId?.startsWith("section:")) return null;
+        const [, pId, sId] = selectedNodeId.split(":");
+        if (!sId || sId === "navbar" || sId === "footer") return null;
+        const page = (studioConfig?.pages || []).find((p) => p.id === pId);
+        const sec = (page?.sections || []).find((s) => s.id === sId);
+        return { sectionId: sId, label: sec?.label || sId };
+    })();
+
+    const handleDropOnNavigatorNode = (targetNode, payload, position = "after") => {
+        if (!targetNode || !payload) return;
+
+        // 1. Page drag reorder
+        if (payload.moveTreePage && targetNode.nodeType === "page") {
+            reorderPageDrop?.(payload.pageId, targetNode.pageId, position);
             return;
         }
 
-        openAddPanel(activeAddTab || "elements");
-        setIsCollapsed(false);
-    };
-
-    // Switch between Pages, Navigator and Section Library.
-    const handlePanelChange = (mode) => {
-        setLeftMode(mode);
-        setIsCollapsed(false);
-    };
-
-    // Return from Add panel to the hierarchy.
-    const handleCloseAddPanel = () => {
-        setLeftMode("navigator");
-    };
-
-    // Find currently selected section for Section Library.
-    const activeSectionInfo = (() => {
-        if (!selectedNodeId?.startsWith("section:")) return null;
-
-        const [, pageId, sectionId] = selectedNodeId.split(":");
-
+        // 2. Section drag reorder inside page
         if (
-            !sectionId ||
-            sectionId === "navbar" ||
-            sectionId === "footer"
+            payload.moveTreeSection &&
+            (targetNode.nodeType === "section" || targetNode.nodeType === "container")
         ) {
-            return null;
+            moveSectionByDrop?.(
+                payload.pageId,
+                payload.sectionId,
+                targetNode.sectionId,
+                position
+            );
+            return;
         }
 
-        const page = (studioConfig?.pages || []).find(
-            (item) => item.id === pageId
-        );
-
-        const section = (page?.sections || []).find(
-            (item) => item.id === sectionId
-        );
-
-        return {
-            sectionId,
-            label: section?.label || sectionId,
-        };
-    })();
-
-    // Handle drops on Navigator nodes.
-    const handleDropOnNavigatorNode = (targetNode, payload) => {
-        if (!targetNode || !payload) return;
-
+        // 3. Element transfer across/within containers
         const targetSectionId =
-            targetNode.nodeType === "container"
+            targetNode.nodeType === "container" || targetNode.nodeType === "element"
                 ? targetNode.sectionId
-                : targetNode.nodeType === "element"
-                  ? targetNode.sectionId
-                  : targetNode.nodeType === "section"
-                    ? targetNode.sectionId
-                    : null;
+                : null;
 
-        if (!targetSectionId) return;
-
-        if (
-            payload.moveExistingChild ||
-            payload.moveExistingSectionElement
-        ) {
+        if (payload.moveExistingChild || payload.moveExistingSectionElement) {
+            if (!targetSectionId) return;
             moveElement?.({
                 fromSectionId: payload.fromSectionId,
                 elementId: payload.elementId || null,
                 toSectionId: targetSectionId,
                 beforeElementId:
-                    targetNode.nodeType === "element"
+                    targetNode.nodeType === "element" && position === "before"
                         ? targetNode.elementId
                         : null,
             });
-
             return;
         }
 
+        // 4. AddPanel item drag-drop into tree node
         if (payload.category && payload.itemId) {
             insertItem?.({
                 category: payload.category,
                 itemId: payload.itemId,
-                targetNodeId: `section:${targetNode.pageId}:${targetSectionId}`,
+                targetNodeId: targetNode.targetNodeId || targetNode.nodeId,
+                anchorSectionId: targetNode.sectionId || null,
+                position: position === "inside" ? "after" : position,
             });
         }
     };
 
-    const panelTitle = isAddOpen
-        ? "Add to Website"
-        : leftMode === "pages"
-          ? "Website Pages"
-          : leftMode === "library"
+    const modeLabel =
+        leftMode === "add"
+            ? "Add Component"
+            : leftMode === "pages"
+            ? "Pages"
+            : leftMode === "library"
             ? "Section Library"
-            : "Template Studio";
+            : "Project Explorer";
 
     return (
-        <aside className="z-20 flex h-full shrink-0 border-r border-gray-200 bg-white shadow-sm">
-
-            {/* Left Sidebar */}
+        <aside
+            className={`z-20 flex h-full shrink-0 border-r shadow-sm ${
+                isDark
+                    ? "border-neutral-800 bg-[#171717] text-neutral-100"
+                    : "border-gray-200 bg-white text-gray-900"
+            }`}
+        >
+            {/* 1. Compact Vertical IDE Tool Window Strip (48px) */}
             <div
-                style={{
-                    width: isCollapsed ? "56px" : `${leftWidth}px`,
-                }}
-                className="flex h-full min-w-0 flex-col transition-[width] duration-200"
+                className={`flex w-12 shrink-0 flex-col items-center justify-between border-r py-3 ${
+                    isDark
+                        ? "border-neutral-800 bg-[#121212]"
+                        : "border-gray-200 bg-gray-50/90"
+                }`}
             >
+                <div className="flex w-full flex-col items-center gap-1.5 px-1.5">
+                    {TOOL_WINDOW_ITEMS.map((item) => {
+                        const Icon = item.icon;
+                        const isActive = leftMode === item.id && !isCollapsed;
 
-                {/* Top Header */}
-                <div className="flex h-[57px] shrink-0 items-center justify-between border-b border-gray-100 px-3">
-
-                    <div className="flex min-w-0 items-center gap-2.5">
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-orange-50 text-orange-600">
-                            {isAddOpen ? (
-                                <Plus size={18} />
-                            ) : (
-                                <CurrentIcon size={17} />
-                            )}
-                        </div>
-
-                        {!isCollapsed && (
-                            <div className="min-w-0">
-                                <h3 className="truncate text-[13px] font-semibold text-gray-900">
-                                    {panelTitle}
-                                </h3>
-
-                                <p className="text-[10px] font-medium text-gray-400">
-                                    {isAddOpen
-                                        ? "Add components to your page"
-                                        : activePage?.name || "Website Builder"}
-                                </p>
-                            </div>
-                        )}
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-1">
-
-                        {/* Main + button: top-right of sidebar */}
-                        {!isCollapsed && (
+                        return (
                             <button
+                                key={item.id}
                                 type="button"
-                                onClick={handleAddClick}
-                                title={
-                                    isAddOpen
-                                        ? "Back to Navigator"
-                                        : "Add elements, containers or sections"
-                                }
-                                aria-label={
-                                    isAddOpen
-                                        ? "Back to Navigator"
-                                        : "Add to website"
-                                }
-                                className={`flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg transition ${
-                                    isAddOpen
-                                        ? "bg-orange-100 text-orange-700"
-                                        : "bg-orange-600 text-white shadow-sm hover:bg-orange-700"
+                                onClick={() => handleToolButtonClick(item.id)}
+                                title={item.label}
+                                aria-label={item.label}
+                                aria-pressed={isActive}
+                                className={`group relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg transition ${
+                                    isActive
+                                        ? "bg-[#EA580C] text-white shadow-sm"
+                                        : isDark
+                                        ? "text-neutral-400 hover:bg-neutral-800 hover:text-white"
+                                        : "text-gray-500 hover:bg-orange-50 hover:text-[#EA580C]"
                                 }`}
                             >
-                                {isAddOpen ? (
-                                    <X size={17} />
-                                ) : (
-                                    <Plus size={19} />
+                                <Icon size={17} strokeWidth={isActive ? 2.2 : 1.8} />
+                                {isActive && (
+                                    <span className="absolute -left-[6px] h-5 w-[3px] rounded-r bg-[#EA580C]" />
                                 )}
                             </button>
-                        )}
-
-                        {/* Collapse / Expand */}
-                        <button
-                            type="button"
-                            onClick={() =>
-                                setIsCollapsed((previous) => !previous)
-                            }
-                            title={
-                                isCollapsed
-                                    ? "Expand sidebar"
-                                    : "Collapse sidebar"
-                            }
-                            aria-label={
-                                isCollapsed
-                                    ? "Expand sidebar"
-                                    : "Collapse sidebar"
-                            }
-                            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-gray-400 transition hover:bg-gray-100 hover:text-gray-700"
-                        >
-                            {isCollapsed ? (
-                                <ChevronRight size={17} />
-                            ) : (
-                                <ChevronLeft size={17} />
-                            )}
-                        </button>
-                    </div>
+                        );
+                    })}
                 </div>
 
-                {/* Collapsed Sidebar Navigation */}
-                {isCollapsed ? (
-                    <div className="flex flex-1 flex-col items-center justify-between py-3">
+                <div className="flex flex-col items-center gap-2.5">
+                    <span
+                        title={user?.name || "Admin Studio"}
+                        className="flex h-7 w-7 items-center justify-center overflow-hidden rounded-full border border-[#EA580C]/40 bg-[#EA580C]/15 text-[11px] font-bold text-[#EA580C]"
+                    >
+                        {userInitial}
+                    </span>
 
-                        <div className="flex flex-col items-center gap-2">
-                            {PANEL_ITEMS.map((item) => {
-                                const Icon = item.icon;
-                                const active = leftMode === item.id;
-
-                                return (
-                                    <button
-                                        key={item.id}
-                                        type="button"
-                                        onClick={() =>
-                                            handlePanelChange(item.id)
-                                        }
-                                        title={item.label}
-                                        aria-label={item.label}
-                                        className={`flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl transition ${
-                                            active
-                                                ? "bg-orange-600 text-white"
-                                                : "text-gray-500 hover:bg-orange-50 hover:text-orange-600"
-                                        }`}
-                                    >
-                                        <Icon size={18} />
-                                    </button>
-                                );
-                            })}
-
-                            <button
-                                type="button"
-                                onClick={handleAddClick}
-                                title="Add to Website"
-                                aria-label="Add to Website"
-                                className={`flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl transition ${
-                                    isAddOpen
-                                        ? "bg-orange-600 text-white"
-                                        : "text-gray-500 hover:bg-orange-50 hover:text-orange-600"
-                                }`}
-                            >
-                                <Plus size={19} />
-                            </button>
-                        </div>
-
-                        <div className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-orange-200 bg-orange-100 text-xs font-bold text-orange-700">
-                            {user?.avatar ? (
-                                <img
-                                    src={user.avatar}
-                                    alt={user?.name || "Profile"}
-                                    className="h-full w-full object-cover"
-                                />
-                            ) : (
-                                userInitial
-                            )}
-                        </div>
-                    </div>
-                ) : (
-                    <>
-                        {/* Secondary Navigation */}
-                        {!isAddOpen && (
-                            <div className="flex shrink-0 items-center gap-1 border-b border-gray-100 px-3 py-2">
-                                {PANEL_ITEMS.map((item) => {
-                                    const Icon = item.icon;
-                                    const active = leftMode === item.id;
-
-                                    return (
-                                        <button
-                                            key={item.id}
-                                            type="button"
-                                            onClick={() =>
-                                                handlePanelChange(item.id)
-                                            }
-                                            title={item.label}
-                                            className={`flex min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg px-1 py-2 text-[10px] font-medium transition ${
-                                                active
-                                                    ? "bg-orange-50 text-orange-700"
-                                                    : "text-gray-500 hover:bg-gray-50 hover:text-gray-800"
-                                            }`}
-                                        >
-                                            <Icon size={16} />
-                                            <span className="truncate">
-                                                {item.label === "Section Library"
-                                                    ? "Library"
-                                                    : item.label}
-                                            </span>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        )}
-
-                        {/* Main Panel Content */}
-                        <div className="min-h-0 flex-1 overflow-hidden bg-white">
-
-                            {isAddOpen ? (
-                                <AddPanel
-                                    activeTab={activeAddTab}
-                                    onChangeTab={setActiveAddTab}
-                                    onInsert={(category, itemId) => {
-                                        insertItem?.({
-                                            category,
-                                            itemId,
-                                        });
-                                    }}
-                                />
-                            ) : leftMode === "pages" ? (
-                                <PagesPanel
-                                    pages={studioConfig.pages}
-                                    selectedPageId={selectedPageId}
-                                    onSelectPage={(pageId) => {
-                                        selectNode(`page:${pageId}`);
-                                    }}
-                                    onAddPage={addPage}
-                                    onRenamePage={renamePage}
-                                    onUpdatePageSlug={updatePageSlug}
-                                    onDuplicatePage={duplicatePage}
-                                    onDeletePage={deletePage}
-                                    onSetHomepage={setHomepage}
-                                    onReorderPage={reorderPage}
-                                    onTogglePageNav={togglePageNav}
-                                    onUpdatePageSeo={updatePageSeo}
-                                    onOpenNavigator={(pageId) => {
-                                        selectNode(`page:${pageId}`);
-                                        setLeftMode("navigator");
-                                    }}
-                                    onPreviewPage={(pageId) => {
-                                        selectNode(`page:${pageId}`);
-                                        setIsFullscreenPreview(true);
-                                    }}
-                                    onOpenMultiPageOverview={() => {
-                                        setIsMultiPageOverviewOpen(true);
-                                    }}
-                                />
-                            ) : leftMode === "library" ? (
-                                <SectionLibraryPanel
-                                    sections={savedSections}
-                                    canSaveCurrentSection={Boolean(
-                                        activeSectionInfo
-                                    )}
-                                    currentSectionLabel={
-                                        activeSectionInfo?.label || ""
-                                    }
-                                    onSaveCurrentSection={(name) => {
-                                        if (activeSectionInfo) {
-                                            saveSelectedToLibrary(
-                                                activeSectionInfo.sectionId,
-                                                name
-                                            );
-                                        }
-                                    }}
-                                    onInsertSection={insertSavedSection}
-                                    onDeleteSection={removeSavedSection}
-                                />
-                            ) : (
-                                <NavigatorTree
-                                    tree={navigatorTree}
-                                    selectedNodeId={selectedNodeId}
-                                    onSelectNode={selectNode}
-                                    onToggleVisible={(node) => {
-                                        updateSelectedNode(
-                                            node.nodeId,
-                                            (target) => {
-                                                target.visible =
-                                                    target.visible === false;
-                                            }
-                                        );
-                                    }}
-                                    onDeleteNode={deleteNode}
-                                    onDropOnNode={
-                                        handleDropOnNavigatorNode
-                                    }
-                                />
-                            )}
-                        </div>
-                    </>
-                )}
+                    <button
+                        type="button"
+                        onClick={() => setIsCollapsed((prev) => !prev)}
+                        title={isCollapsed ? "Expand Explorer" : "Collapse Explorer"}
+                        aria-label={isCollapsed ? "Expand Explorer" : "Collapse Explorer"}
+                        className={`flex h-8 w-8 cursor-pointer items-center justify-center rounded-md transition ${
+                            isDark
+                                ? "text-neutral-400 hover:bg-neutral-800 hover:text-white"
+                                : "text-gray-400 hover:bg-gray-200 hover:text-gray-700"
+                        }`}
+                    >
+                        {isCollapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
+                    </button>
+                </div>
             </div>
+
+            {/* 2. Resizable Explorer / IDE Panel */}
+            {!isCollapsed && (
+                <div
+                    style={{ width: `${Math.max(212, leftWidth - 48)}px` }}
+                    className="flex h-full min-w-0 flex-col"
+                >
+                    <SidebarHeader
+                        projectName={templateMeta?.name || "My Website"}
+                        pageCount={(studioConfig?.pages || []).length}
+                        pages={studioConfig?.pages || []}
+                        activePageId={selectedPageId}
+                        sidebarTheme={sidebarTheme}
+                        onToggleTheme={() =>
+                            setSidebarTheme((prev) => (prev === "dark" ? "light" : "dark"))
+                        }
+                        onSelectPage={(pid) => selectNode(`page:${pid}`)}
+                        onExpandAll={handleExpandAll}
+                        onCollapseAll={handleCollapseAll}
+                        onOpenMultiPageOverview={() => setIsMultiPageOverviewOpen(true)}
+                        onCollapseSidebar={() => setIsCollapsed(true)}
+                    />
+
+                    <SidebarToolbar
+                        modeLabel={modeLabel}
+                        isAddMode={isAddMode}
+                        showSearch={showSearch}
+                        sortMode={explorerSortMode}
+                        sidebarTheme={sidebarTheme}
+                        onToggleSearch={() => setShowSearch((s) => !s)}
+                        onExpandAll={handleExpandAll}
+                        onCollapseAll={handleCollapseAll}
+                        onToggleSortMode={() =>
+                            setExplorerSortMode((m) => (m === "order" ? "alpha" : "order"))
+                        }
+                        onToggleAddMode={handleToggleAdd}
+                    />
+
+                    <div className="min-h-0 flex-1">
+                        {leftMode === "add" ? (
+                            <AddPanel
+                                activeTab={activeAddTab}
+                                targetLabel={targetMeta.label}
+                                targetLocked={targetMeta.locked}
+                                sidebarTheme={sidebarTheme}
+                                onChangeTab={setActiveAddTab}
+                                onInsert={(category, itemId) =>
+                                    insertItem({ category, itemId })
+                                }
+                            />
+                        ) : leftMode === "pages" ? (
+                            <PagesPanel
+                                pages={studioConfig.pages}
+                                selectedPageId={selectedPageId}
+                                sidebarTheme={sidebarTheme}
+                                onSelectPage={(pid) => {
+                                    selectNode(`page:${pid}`);
+                                }}
+                                onAddPage={addPage}
+                                onRenamePage={renamePage}
+                                onUpdatePageSlug={updatePageSlug}
+                                onDuplicatePage={duplicatePage}
+                                onDeletePage={deletePage}
+                                onSetHomepage={setHomepage}
+                                onReorderPage={reorderPage}
+                                onTogglePageNav={togglePageNav}
+                                onUpdatePageSeo={updatePageSeo}
+                                onOpenNavigator={(pid) => {
+                                    selectNode(`page:${pid}`);
+                                    setLeftMode("navigator");
+                                }}
+                                onPreviewPage={(pid) => {
+                                    selectNode(`page:${pid}`);
+                                    setIsFullscreenPreview(true);
+                                }}
+                                onOpenMultiPageOverview={() =>
+                                    setIsMultiPageOverviewOpen(true)
+                                }
+                            />
+                        ) : leftMode === "library" ? (
+                            <SectionLibraryPanel
+                                sections={savedSections}
+                                canSaveCurrentSection={Boolean(activeSectionInfo)}
+                                currentSectionLabel={activeSectionInfo?.label || ""}
+                                sidebarTheme={sidebarTheme}
+                                onSaveCurrentSection={(name) =>
+                                    activeSectionInfo &&
+                                    saveSelectedToLibrary(activeSectionInfo.sectionId, name)
+                                }
+                                onInsertSection={insertSavedSection}
+                                onRenameSection={renameSavedSection}
+                                onDuplicateSection={duplicateSavedSection}
+                                onDeleteSection={removeSavedSection}
+                            />
+                        ) : (
+                            <NavigatorPanel
+                                tree={explorerTree}
+                                selectedNodeId={selectedNodeId}
+                                activePageId={selectedPageId}
+                                showSearch={showSearch}
+                                searchQuery={searchQuery}
+                                onChangeSearch={setSearchQuery}
+                                collapsedIds={collapsedIds}
+                                onToggleExpand={handleToggleExpand}
+                                hasClipboard={Boolean(clipboard)}
+                                sidebarTheme={sidebarTheme}
+                                onSelectNode={(targetId) => selectNode(targetId)}
+                                onRenameNode={renameNode}
+                                onToggleVisible={(node) => {
+                                    updateSelectedNode(
+                                        node.targetNodeId || node.nodeId,
+                                        (target) => {
+                                            target.visible = target.visible === false;
+                                        }
+                                    );
+                                }}
+                                onToggleLock={toggleNodeLock}
+                                onCopyNode={copySelected}
+                                onCutNode={cutSelected}
+                                onPasteNode={() => pasteClipboard()}
+                                onDuplicateNode={duplicateSelected}
+                                onDeleteNode={deleteNode}
+                                onSaveToLibrary={(secId, label) =>
+                                    saveSelectedToLibrary(secId, label)
+                                }
+                                onOpenAddForNode={(tab, nodeId) => {
+                                    selectNode(nodeId);
+                                    setPreviousNonAddMode("navigator");
+                                    openAddPanel(tab);
+                                }}
+                                onSetHomepage={setHomepage}
+                                onTogglePageNav={togglePageNav}
+                                onOpenPageSeo={(pid) => {
+                                    selectNode(`page:${pid}`);
+                                    setLeftMode("pages");
+                                }}
+                                onDropOnNode={handleDropOnNavigatorNode}
+                            />
+                        )}
+                    </div>
+                </div>
+            )}
         </aside>
     );
 }

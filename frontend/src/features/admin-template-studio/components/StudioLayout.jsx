@@ -16,7 +16,17 @@ function isEditableElement(target) {
 }
 
 export default function StudioLayout({ studio, onBack }) {
-    const [leftWidth, setLeftWidth] = useState(360);
+    const [leftWidth, setLeftWidth] = useState(() => {
+        try {
+            if (typeof window !== "undefined" && window.localStorage) {
+                const saved = Number(window.localStorage.getItem("tandav_studio_left_width_v1"));
+                if (Number.isFinite(saved) && saved >= 260 && saved <= 480) return saved;
+            }
+        } catch {
+            // ignore
+        }
+        return 340;
+    });
     const isResizingLeft = useRef(false);
 
     const {
@@ -42,7 +52,13 @@ export default function StudioLayout({ studio, onBack }) {
     useEffect(() => {
         const handleMove = (e) => {
             if (!isResizingLeft.current) return;
-            setLeftWidth(Math.max(280, Math.min(480, e.clientX)));
+            const nextW = Math.max(260, Math.min(480, e.clientX));
+            setLeftWidth(nextW);
+            try {
+                window.localStorage?.setItem("tandav_studio_left_width_v1", String(nextW));
+            } catch {
+                // ignore
+            }
         };
         const handleUp = () => {
             isResizingLeft.current = false;

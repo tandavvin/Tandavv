@@ -15,9 +15,13 @@ import {
     moveStudioSection,
     mutateContainerChild,
     normalizeStudioConfig,
+    renameStudioNode,
+    reorderStudioSectionDrop,
     serializeStudioConfig,
+    toggleLockStudioNode,
     updateStudioNode,
 } from "../utils/treeUtils";
+import { buildExplorerTree } from "../navigator/navigatorUtils";
 import { validateStudioTemplate } from "../utils/schemaValidator";
 import { saveStudioTemplateDraft } from "../services/studioService";
 import { publishStudioTemplate } from "../services/templatePublishService";
@@ -27,7 +31,9 @@ import { pasteStudioPayload } from "../clipboard/pasteNode";
 import { readClipboard, writeClipboard } from "../clipboard/clipboardService";
 import {
     deleteLibrarySection,
+    duplicateLibrarySection,
     listSavedSections,
+    renameLibrarySection,
     saveSectionToLibrary,
 } from "../section-library/sectionLibraryService";
 import {
@@ -35,6 +41,7 @@ import {
     deletePageInStudio,
     duplicatePageInStudio,
     renamePageInStudio,
+    reorderPageByDrop,
     reorderPageInStudio,
     setHomepageInStudio,
     togglePageNavVisibilityInStudio,
@@ -92,6 +99,30 @@ export function useAdminStudioStore(initialTemplate = null) {
     const [showRulers, setShowRulers] = useState(false);
     const [showGrid, setShowGrid] = useState(false);
     const [snapToGrid, setSnapToGrid] = useState(true);
+    const [sidebarTheme, setSidebarThemeState] = useState(() => {
+        try {
+            if (typeof window !== "undefined" && window.localStorage) {
+                return window.localStorage.getItem("tandav_studio_sidebar_theme_v1") || "light";
+            }
+        } catch {
+            // ignore
+        }
+        return "light";
+    });
+    const setSidebarTheme = useCallback((nextTheme) => {
+        setSidebarThemeState((prev) => {
+            const val = typeof nextTheme === "function" ? nextTheme(prev) : nextTheme;
+            try {
+                if (typeof window !== "undefined" && window.localStorage) {
+                    window.localStorage.setItem("tandav_studio_sidebar_theme_v1", val);
+                }
+            } catch {
+                // ignore
+            }
+            return val;
+        });
+    }, []);
+    const [explorerSortMode, setExplorerSortMode] = useState("order"); // order | alpha
     const [isFullscreenPreview, setIsFullscreenPreview] = useState(false);
     const [isMultiPageOverviewOpen, setIsMultiPageOverviewOpen] = useState(false);
     const [clipboard, setClipboard] = useState(() => readClipboard());
@@ -131,8 +162,13 @@ export function useAdminStudioStore(initialTemplate = null) {
     );
 
     const navigatorTree = useMemo(
-        () => buildNavigatorTree(studioConfig, templateMeta.name),
-        [studioConfig, templateMeta.name]
+        () => buildNavigatorTree(studioConfig, templateMeta.name, selection.selectedPageId),
+        [studioConfig, templateMeta.name, selection.selectedPageId]
+    );
+
+    const explorerTree = useMemo(
+        () => buildExplorerTree(studioConfig, templateMeta.name, explorerSortMode),
+        [explorerSortMode, studioConfig, templateMeta.name]
     );
 
     const activePage = useMemo(
@@ -244,6 +280,29 @@ export function useAdminStudioStore(initialTemplate = null) {
         [mutateConfig]
     );
 
+    const moveSectionByDrop = useCallback(
+        (pageId, fromSectionId, toSectionId, position = "after") => {
+            mutateConfig((prev) =>
+                reorderStudioSectionDrop(prev, pageId, fromSectionId, toSectionId, position)
+            );
+        },
+        [mutateConfig]
+    );
+
+    const renameNode = useCallback(
+        (nodeId, nextLabel) => {
+            mutateConfig((prev) => renameStudioNode(prev, nodeId, nextLabel));
+        },
+        [mutateConfig]
+    );
+
+    const toggleNodeLock = useCallback(
+        (nodeId) => {
+            mutateConfig((prev) => toggleLockStudioNode(prev, nodeId));
+        },
+        [mutateConfig]
+    );
+
     const addPage = useCallback(
         ({ name, slug }) => {
             let result = { nextConfig: studioConfig, createdPage: null, error: "" };
@@ -324,6 +383,13 @@ export function useAdminStudioStore(initialTemplate = null) {
     const reorderPage = useCallback(
         (pageId, direction) => {
             mutateConfig((prev) => reorderPageInStudio(prev, pageId, direction));
+        },
+        [mutateConfig]
+    );
+
+    const reorderPageDrop = useCallback(
+        (fromPageId, toPageId, position = "after") => {
+            mutateConfig((prev) => reorderPageByDrop(prev, fromPageId, toPageId, position));
         },
         [mutateConfig]
     );
@@ -487,6 +553,16 @@ export function useAdminStudioStore(initialTemplate = null) {
         setSavedSections([...nextList]);
     }, []);
 
+    const renameSavedSection = useCallback((entryId, nextName) => {
+        const nextList = renameLibrarySection(entryId, nextName);
+        setSavedSections([...nextList]);
+    }, []);
+
+    const duplicateSavedSection = useCallback((entryId) => {
+        const nextList = duplicateLibrarySection(entryId);
+        setSavedSections([...nextList]);
+    }, []);
+
     const saveDraft = useCallback(async () => {
         if (!templateMeta._id) return false;
         const validation = validateStudioTemplate({
@@ -562,6 +638,11 @@ export function useAdminStudioStore(initialTemplate = null) {
         setTemplateMeta,
         studioConfig,
         navigatorTree,
+        explorerTree,
+        explorerSortMode,
+        setExplorerSortMode,
+        sidebarTheme,
+        setSidebarTheme,
         activePage,
         viewport,
         setViewport,
@@ -606,6 +687,9 @@ export function useAdminStudioStore(initialTemplate = null) {
         deleteNode,
         deleteSelectedNodes,
         moveSection,
+        moveSectionByDrop,
+        renameNode,
+        toggleNodeLock,
         addPage,
         renamePage,
         updatePageSlug,
@@ -613,6 +697,7 @@ export function useAdminStudioStore(initialTemplate = null) {
         deletePage,
         setHomepage,
         reorderPage,
+        reorderPageDrop,
         togglePageNav,
         updatePageSeo,
         copySelected,
@@ -623,6 +708,8 @@ export function useAdminStudioStore(initialTemplate = null) {
         saveSelectedToLibrary,
         insertSavedSection,
         removeSavedSection,
+        renameSavedSection,
+        duplicateSavedSection,
         saveDraft,
         togglePublish,
         ...selection,

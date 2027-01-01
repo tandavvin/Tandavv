@@ -1,20 +1,26 @@
 // src/features/admin-template-studio/navigator/NavigatorTree.jsx
 
-import { useMemo, useState } from "react";
-import { Search } from "lucide-react";
+import { useMemo, useRef } from "react";
 import NavigatorNode from "./NavigatorNode";
-import { collectExpandableIds } from "./navigatorUtils";
+import {
+    collectExpandableIds,
+    flattenVisibleExplorerNodes,
+} from "./navigatorUtils";
 
-function filterNodeByQuery(node, q) {
-    if (!node || !q) return node;
+function filterExplorerTree(node, query) {
+    if (!node) return null;
+    const q = query.trim().toLowerCase();
+    if (!q) return node;
+
     const matchSelf =
         node.label?.toLowerCase().includes(q) ||
         node.kind?.toLowerCase().includes(q) ||
-        node.sectionType?.toLowerCase().includes(q);
+        node.sectionType?.toLowerCase().includes(q) ||
+        node.slug?.toLowerCase().includes(q);
 
     const children = Array.isArray(node.children) ? node.children : [];
     const filteredChildren = children
-        .map((ch) => filterNodeByQuery(ch, q))
+        .map((ch) => filterExplorerTree(ch, q))
         .filter(Boolean);
 
     if (matchSelf || filteredChildren.length > 0) {
@@ -29,29 +35,43 @@ function filterNodeByQuery(node, q) {
 export default function NavigatorTree({
     tree,
     selectedNodeId,
+    activePageId,
+    searchQuery = "",
+    collapsedIds: propCollapsedIds,
+    onToggleExpand,
+    renamingNodeId = null,
+    sidebarTheme = "light",
     onSelectNode,
+    onStartRename,
+    onCommitRename,
+    onCancelRename,
+    onContextMenu,
     onToggleVisible,
-    onDeleteNode,
+    onRequestDelete,
     onDropOnNode,
 }) {
-    const [collapsedIds, setCollapsedIds] = useState(() => new Set());
-    const [searchTerm, setSearchTerm] = useState("");
+    const treeContainerRef = useRef(null);
+    const isDark = sidebarTheme === "dark";
 
-    const activePageNode = tree?.children?.[0] || null;
-    const rawRoot = activePageNode || tree;
-    const q = searchTerm.trim().toLowerCase();
-    const displayRoot = useMemo(() => {
-        if (!rawRoot) return null;
-        return q ? filterNodeByQuery(rawRoot, q) : rawRoot;
-    }, [q, rawRoot]);
+    const filteredTree = useMemo(
+        () => (searchQuery.trim() ? filterExplorerTree(tree, searchQuery) : tree),
+        [searchQuery, tree]
+    );
 
     const expandedIds = useMemo(() => {
-        const all = collectExpandableIds(tree);
-        for (const id of collapsedIds) {
-            all.delete(id);
+        const all = collectExpandableIds(filteredTree);
+        // When searching, auto-expand matching parents
+        if (!searchQuery.trim() && propCollapsedIds) {
+            for (const id of propCollapsedIds) {
+                all.delete(id);
+            }
+        }
+        if (activePageId) {
+            all.add(`page:${activePageId}`);
         }
         if (selectedNodeId) {
             all.add("website");
+            all.add("folder:pages");
             const parts = selectedNodeId.split(":");
             if (parts[1]) all.add(`page:${parts[1]}`);
             if (parts[0] === "element" && parts[1] && parts[2]) {
@@ -59,75 +79,83 @@ export default function NavigatorTree({
             }
         }
         return all;
-    }, [tree, collapsedIds, selectedNodeId]);
+    }, [activePageId, filteredTree, propCollapsedIds, searchQuery, selectedNodeId]);
 
-    const toggleExpand = (nodeId) => {
-        setCollapsedIds((prev) => {
-            const next = new Set(prev);
-            if (next.has(nodeId)) next.delete(nodeId);
-            else next.add(nodeId);
-            return next;
-        });
+    const toggleExpand = (nodeId) => onToggleExpand?.(nodeId);
+
+    // Keyboard tree navigation (ArrowUp/Down/Left/Right, F2 Rename) when Explorer focused
+    const handleTreeKeyDown = (e) => {
+        if (!filteredTree || renamingNodeId) return;
+        const flat = flattenVisibleExplorerNodes(filteredTree, expandedIds);
+        const curIdx = flat.findIndex(
+            (n) => n.nodeId === selectedNodeId || n.targetNodeId === selectedNodeId
+        );
+        const current = curIdx >= 0 ? flat[curIdx] : flat[0];
+
+        if (e.key === "ArrowDown") {
+            e.preventDefault();
+            const next = flat[Math.min(flat.length - 1, curIdx + 1)];
+            if (next && next.nodeType !== "folder") {
+                onSelectNode?.(next.targetNodeId || next.nodeId, next);
+            } else if (next) {
+                toggleExpand(next.nodeId);
+            }
+        } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            const prev = flat[Math.max(0, curIdx - 1)];
+            if (prev && prev.nodeType !== "folder") {
+                onSelectNode?.(prev.targetNodeId || prev.nodeId, prev);
+            }
+        } else if (e.key === "ArrowRight" && current?.children?.length) {
+            e.preventDefault();
+            if (!expandedIds.has(current.nodeId)) toggleExpand(current.nodeId);
+        } else if (e.key === "ArrowLeft" && current) {
+            e.preventDefault();
+            if (expandedIds.has(current.nodeId)) toggleExpand(current.nodeId);
+        } else if (e.key === "F2" && current && current.nodeType !== "folder" && current.nodeType !== "website") {
+            e.preventDefault();
+            onStartRename?.(current.nodeId);
+        }
     };
 
     return (
-        <div className="animate-fadeIn flex h-full min-h-0 flex-col">
-            <div className="space-y-3 p-4 pb-3">
-                <div>
-                    <h3 className="text-sm font-bold text-gray-900">
-                        Page Navigator
-                    </h3>
-                    <p className="mt-0.5 text-[11px] text-gray-400">
-                        Inspect sections and elements on the selected page.
+        <div
+            ref={treeContainerRef}
+            role="tree"
+            tabIndex={0}
+            onKeyDown={handleTreeKeyDown}
+            className={`min-h-0 flex-1 overflow-y-auto px-2 py-2 outline-none [scrollbar-width:thin] ${
+                isDark
+                    ? "bg-[#171717] [scrollbar-color:#404040_transparent]"
+                    : "bg-white [scrollbar-color:#d1d5db_transparent]"
+            }`}
+        >
+            {filteredTree ? (
+                <NavigatorNode
+                    node={filteredTree}
+                    depth={0}
+                    expandedIds={expandedIds}
+                    onToggleExpand={toggleExpand}
+                    selectedNodeId={selectedNodeId}
+                    renamingNodeId={renamingNodeId}
+                    searchQuery={searchQuery}
+                    sidebarTheme={sidebarTheme}
+                    onSelectNode={onSelectNode}
+                    onStartRename={onStartRename}
+                    onCommitRename={onCommitRename}
+                    onCancelRename={onCancelRename}
+                    onContextMenu={onContextMenu}
+                    onToggleVisible={onToggleVisible}
+                    onRequestDelete={onRequestDelete}
+                    onDropOnNode={onDropOnNode}
+                />
+            ) : (
+                <div className="py-10 text-center text-xs">
+                    <p className={isDark ? "text-neutral-400" : "text-gray-500"}>
+                        No matching nodes for &ldquo;{searchQuery}&rdquo;
                     </p>
                 </div>
-
-                {/* Search Input matching Merchant LayersTab */}
-                <div className="relative">
-                    <Search
-                        size={13}
-                        className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-                    />
-                    <input
-                        type="text"
-                        value={searchTerm}
-                        onChange={(e) => setSearchTerm(e.target.value)}
-                        placeholder="Search layers or sections..."
-                        className="w-full rounded-xl border border-gray-200 bg-gray-50 py-2 pl-8 pr-3 text-xs outline-none transition focus:border-orange-500 focus:bg-white"
-                    />
-                </div>
-
-                {activePageNode && (
-                    <div className="flex items-center justify-between border-b border-gray-100 pb-2.5">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
-                            Active Page
-                        </span>
-                        <span className="rounded-md bg-orange-50 px-2 py-0.5 text-[10px] font-semibold text-orange-700 ring-1 ring-orange-200">
-                            {activePageNode.label} ({activePageNode.slug || "/"})
-                        </span>
-                    </div>
-                )}
-            </div>
-
-            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 [scrollbar-width:thin] [scrollbar-color:#d1d5db_transparent]">
-                {displayRoot ? (
-                    <NavigatorNode
-                        node={displayRoot}
-                        depth={0}
-                        expandedIds={expandedIds}
-                        onToggleExpand={toggleExpand}
-                        selectedNodeId={selectedNodeId}
-                        onSelectNode={onSelectNode}
-                        onToggleVisible={onToggleVisible}
-                        onDeleteNode={onDeleteNode}
-                        onDropOnNode={onDropOnNode}
-                    />
-                ) : (
-                    <p className="py-8 text-center text-xs text-gray-400">
-                        No layers match &ldquo;{searchTerm}&rdquo;.
-                    </p>
-                )}
-            </div>
+            )}
         </div>
     );
 }

@@ -57,6 +57,7 @@ try {
         studioPasteMod,
         studioSecLibMod,
         studioCanvasMathMod,
+        studioNavUtilsMod,
     ] = await Promise.all([
         load("/src/features/editor/config/storeConfig.js"),
         load("/src/features/editor/state/pageState.js"),
@@ -86,6 +87,7 @@ try {
         load("/src/features/admin-template-studio/clipboard/pasteNode.js"),
         load("/src/features/admin-template-studio/section-library/sectionLibraryService.js"),
         load("/src/features/admin-template-studio/canvas/canvasMath.js"),
+        load("/src/features/admin-template-studio/navigator/navigatorUtils.js"),
     ]);
 
     const { configFromDoc, configToPayload, createPage } = storeConfigMod;
@@ -923,6 +925,124 @@ try {
             }),
             true
         );
+    });
+
+    await test("Admin Studio IDE Explorer: tree folders, lock/rename protection, drag drop validation & Section Library rename/duplicate", async () => {
+        const {
+            normalizeStudioConfig,
+            insertStudioItem,
+            renameStudioNode,
+            toggleLockStudioNode,
+            deleteStudioNode,
+            reorderStudioSectionDrop,
+        } = studioTreeMod;
+        const { createPageInStudio, reorderPageByDrop } = studioPageMgrMod;
+        const {
+            saveSectionToLibrary,
+            renameLibrarySection,
+            duplicateLibrarySection,
+            deleteLibrarySection,
+        } = studioSecLibMod;
+        const {
+            buildExplorerTree,
+            flattenVisibleExplorerNodes,
+            isValidTreeDrop,
+            collectExpandableIds,
+        } = studioNavUtilsMod;
+
+        let cfg = normalizeStudioConfig({}, "IDE Store");
+        const about = createPageInStudio(cfg, { name: "About", slug: "/about" });
+        cfg = about.nextConfig;
+        const contRes = insertStudioItem(cfg, {
+            category: "containers",
+            itemId: "grid",
+            pageId: "home",
+        });
+        cfg = contRes.nextConfig;
+        const contSecId = contRes.selectedNodeId.split(":")[2];
+        const headingRes = insertStudioItem(cfg, {
+            category: "elements",
+            itemId: "heading",
+            pageId: "home",
+            targetNodeId: contRes.selectedNodeId,
+        });
+        cfg = headingRes.nextConfig;
+
+        // 1. Explorer tree shows Pages folder + Global Components folder directly from canonical doc
+        const explorer = buildExplorerTree(cfg, "IDE Store");
+        assert.equal(explorer.nodeType, "website");
+        assert.equal(explorer.children[0].nodeId, "folder:pages");
+        assert.equal(explorer.children[0].children.length, 2);
+        assert.equal(explorer.children[1].nodeId, "folder:globals");
+        assert.equal(explorer.children[1].children.length, 3);
+
+        // 2. Keyboard flattening returns visible nodes
+        const expanded = collectExpandableIds(explorer);
+        const flat = flattenVisibleExplorerNodes(explorer, expanded);
+        assert.ok(flat.some((n) => n.nodeId === headingRes.selectedNodeId));
+
+        // 3. Rename & Lock protection prevent deleting locked node
+        cfg = renameStudioNode(cfg, headingRes.selectedNodeId, "Hero Main Headline");
+        const renamedHeading = cfg.pages[0].custom[contSecId].elements[0];
+        assert.equal(renamedHeading.label, "Hero Main Headline");
+
+        cfg = toggleLockStudioNode(cfg, headingRes.selectedNodeId);
+        const delLocked = deleteStudioNode(cfg, headingRes.selectedNodeId);
+        assert.equal(delLocked.nextConfig.pages[0].custom[contSecId].elements.length, 1);
+
+        // Unlock allows clean deletion
+        cfg = toggleLockStudioNode(cfg, headingRes.selectedNodeId);
+        cfg = deleteStudioNode(cfg, headingRes.selectedNodeId).nextConfig;
+        assert.equal(cfg.pages[0].custom[contSecId].elements.length, 0);
+
+        // 4. Circular / self drop validation + section & page drop reorder
+        const homeGridNode = explorer.children[0].children[0].children.find(
+            (s) => s.sectionId === contSecId
+        );
+        const navbarNode = explorer.children[0].children[0].children.find(
+            (s) => s.sectionId === "navbar"
+        );
+        assert.equal(
+            isValidTreeDrop({
+                dragPayload: { moveTreeSection: true, pageId: "home", sectionId: contSecId },
+                targetNode: navbarNode,
+            }),
+            false
+        );
+        assert.equal(
+            isValidTreeDrop({
+                dragPayload: { moveTreeSection: true, pageId: "home", sectionId: contSecId },
+                targetNode: homeGridNode,
+            }),
+            false
+        );
+
+        const textSecRes = insertStudioItem(cfg, {
+            category: "sections",
+            itemId: "features",
+            pageId: "home",
+        });
+        cfg = textSecRes.nextConfig;
+        const featSecId = textSecRes.selectedNodeId.split(":")[2];
+        cfg = reorderStudioSectionDrop(cfg, "home", featSecId, contSecId, "before");
+        const orderIds = cfg.pages[0].sections.map((s) => s.id);
+        assert.ok(orderIds.indexOf(featSecId) < orderIds.indexOf(contSecId));
+
+        // 5. Reorder pages via drop & rename/duplicate saved section in library
+        cfg = reorderPageByDrop(cfg, about.createdPage.id, "home", "before");
+        assert.equal(cfg.pages[0].id, about.createdPage.id);
+
+        const saved = saveSectionToLibrary({
+            studioConfig: cfg,
+            pageId: "home",
+            sectionId: featSecId,
+            name: "Feature Block",
+        });
+        const renamedLib = renameLibrarySection(saved.id, "Renamed Feature Block");
+        assert.equal(renamedLib.find((i) => i.id === saved.id).name, "Renamed Feature Block");
+        const dupLib = duplicateLibrarySection(saved.id);
+        assert.ok(dupLib.some((i) => i.name === "Renamed Feature Block Copy"));
+        for (const item of dupLib) deleteLibrarySection(item.id);
     });
 
     console.log(results.join("\n"));

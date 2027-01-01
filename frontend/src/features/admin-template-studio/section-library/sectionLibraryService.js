@@ -81,3 +81,25 @@ export function deleteLibrarySection(entryId) {
     const current = loadStore();
     return saveStore(current.filter((item) => item.id !== entryId));
 }
+
+export function renameLibrarySection(entryId, nextName) {
+    const trimmed = String(nextName || "").trim().slice(0, 80);
+    if (!trimmed) return loadStore();
+    const current = loadStore();
+    return saveStore(
+        current.map((item) => (item.id === entryId ? { ...item, name: trimmed } : item))
+    );
+}
+
+export function duplicateLibrarySection(entryId) {
+    const current = loadStore();
+    const orig = current.find((item) => item.id === entryId);
+    if (!orig) return current;
+    const copy = {
+        ...structuredClone(orig),
+        id: `lib-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        name: `${orig.name} Copy`.slice(0, 80),
+        savedAt: Date.now(),
+    };
+    return saveStore([copy, ...current].slice(0, 50));
+}
