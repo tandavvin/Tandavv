@@ -8,6 +8,7 @@ import ElementRenderer from "./ElementRenderer";
 const LAYOUT_CLASSES = {
     stack: "flex flex-col gap-5",
     flex: "flex flex-wrap items-center gap-5",
+    "flex-wrap": "flex flex-wrap items-center gap-5",
     "grid-2": `grid gap-6 ${gridCols(2)}`,
     "grid-3": `grid gap-6 ${gridCols(3)}`,
     "grid-4": `grid gap-6 ${gridCols(4)}`,
@@ -41,7 +42,11 @@ export default function ContainerBlock({
 
     const handleDragOver = (e) => {
         if (!editor) return;
-        if (e.dataTransfer?.types?.includes("application/tandav-component")) {
+        const types = e.dataTransfer?.types;
+        if (
+            types?.includes("application/tandav-component") ||
+            types?.includes("application/tandav-studio-node")
+        ) {
             e.preventDefault();
             e.stopPropagation();
             setDragOver(true);
@@ -54,7 +59,9 @@ export default function ContainerBlock({
 
     const handleDrop = (e) => {
         if (!editor) return;
-        const raw = e.dataTransfer?.getData("application/tandav-component");
+        const raw =
+            e.dataTransfer?.getData("application/tandav-component") ||
+            e.dataTransfer?.getData("application/tandav-studio-node");
         if (!raw) return;
         e.preventDefault();
         e.stopPropagation();
@@ -105,6 +112,64 @@ export default function ContainerBlock({
                             return (
                                 <div
                                     key={child.id}
+                                    draggable={editor}
+                                    onDragStart={
+                                        editor
+                                            ? (e) => {
+                                                  e.stopPropagation();
+                                                  e.dataTransfer.setData(
+                                                      "application/tandav-component",
+                                                      JSON.stringify({
+                                                          moveExistingChild: true,
+                                                          fromSectionId: sectionId,
+                                                          elementId: child.id,
+                                                      })
+                                                  );
+                                                  e.dataTransfer.effectAllowed = "move";
+                                              }
+                                            : undefined
+                                    }
+                                    onDragOver={
+                                        editor
+                                            ? (e) => {
+                                                  const types = e.dataTransfer?.types;
+                                                  if (
+                                                      types?.includes("application/tandav-component") ||
+                                                      types?.includes("application/tandav-studio-node")
+                                                  ) {
+                                                      e.preventDefault();
+                                                      e.stopPropagation();
+                                                  }
+                                              }
+                                            : undefined
+                                    }
+                                    onDrop={
+                                        editor
+                                            ? (e) => {
+                                                  const raw =
+                                                      e.dataTransfer?.getData(
+                                                          "application/tandav-component"
+                                                      ) ||
+                                                      e.dataTransfer?.getData(
+                                                          "application/tandav-studio-node"
+                                                      );
+                                                  if (!raw) return;
+                                                  e.preventDefault();
+                                                  e.stopPropagation();
+                                                  setDragOver(false);
+                                                  try {
+                                                      const payload = JSON.parse(raw);
+                                                      onDropComponentInContainer?.(
+                                                          sectionId,
+                                                          payload,
+                                                          child.id
+                                                      );
+                                                  } catch {
+                                                      // ignore invalid payload
+                                                  }
+                                              }
+                                            : undefined
+                                    }
                                     onClick={
                                         editor
                                             ? (e) => {
@@ -114,7 +179,9 @@ export default function ContainerBlock({
                                             : undefined
                                     }
                                     className={`relative transition ${
-                                        layoutMode === "flex" ? "min-w-[180px] flex-1" : "w-full"
+                                        layoutMode === "flex" || layoutMode === "flex-wrap"
+                                            ? "min-w-[180px] flex-1"
+                                            : "w-full"
                                     } ${
                                         editor
                                             ? `group/child cursor-pointer rounded-xl p-2 ${

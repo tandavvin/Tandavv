@@ -191,7 +191,7 @@ function SafeCommerceWidget({ data, inlineStyle, textHeading, textBody, textMute
     if (widgetType === "shopping-cart" || widgetType === "cart-drawer" || widgetType === "checkout-section" || widgetType === "wishlist") {
         return (
             <div style={inlineStyle} className={`rounded-2xl border p-6 ${cardCls}`}>
-                <div className="flex items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5">
                         <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
                             {widgetType === "wishlist" ? <HiHeart className="h-5 w-5" /> : <HiShoppingCart className="h-5 w-5" />}
@@ -199,13 +199,23 @@ function SafeCommerceWidget({ data, inlineStyle, textHeading, textBody, textMute
                         <div>
                             <h3 data-el="heading" className={`text-base font-bold ${textHeading}`}>{data.title || "Shopping Cart"}</h3>
                             {data.subtitle && <p data-el="description" className={`text-xs ${textMuted}`}>{data.subtitle}</p>}
+                            {data.showSubtotal !== false && widgetType === "shopping-cart" && (
+                                <p className={`mt-1 text-xs font-semibold ${textBody}`}>Subtotal: ₹2,499</p>
+                            )}
                         </div>
                     </div>
-                    {data.buttonText && (
-                        <SmartLink href={data.buttonLink || "#products"} data-el="button" className="rounded-full bg-brand-600 px-5 py-2.5 text-xs font-semibold text-white">
-                            {data.buttonText}
-                        </SmartLink>
-                    )}
+                    <div className="flex items-center gap-2">
+                        {data.showCoupon && widgetType === "shopping-cart" && (
+                            <span className="rounded-lg border border-dashed border-gray-300 px-3 py-1.5 text-[11px] font-medium text-gray-500">
+                                Promo code enabled
+                            </span>
+                        )}
+                        {data.buttonText && (
+                            <SmartLink href={data.buttonLink || "#products"} data-el="button" className="rounded-full bg-brand-600 px-5 py-2.5 text-xs font-semibold text-white">
+                                {data.buttonText}
+                            </SmartLink>
+                        )}
+                    </div>
                 </div>
             </div>
         );
@@ -231,6 +241,30 @@ function SafeCommerceWidget({ data, inlineStyle, textHeading, textBody, textMute
     }
 
     // Default commerce grids: product-grid, product-carousel, related-products, product-details
+    const columns = Number(data?.columns || 3);
+    const gridColCls =
+        columns === 4
+            ? "@md:grid-cols-2 @2xl:grid-cols-4"
+            : columns === 2
+            ? "@md:grid-cols-2"
+            : "@md:grid-cols-3";
+    const pageSize = Math.max(1, Number(data?.pagination?.pageSize || 3));
+    const sourceItems =
+        Array.isArray(data?.items) && data.items.length > 0
+            ? data.items
+            : [1, 2, 3, 4].map((idx) => ({
+                  name: `Product Item ${idx}`,
+                  category: "Featured",
+                  price: data.price || "₹1,499",
+                  badge: idx === 1 ? "Popular" : "",
+              }));
+    const visibleItems = sourceItems.slice(0, data?.pagination?.enabled ? pageSize : 3);
+    const mapping = data?.cardMapping || {};
+    const showCategory = mapping.showCategory !== false;
+    const showPrice = mapping.showPrice !== false;
+    const showBadge = mapping.showBadge !== false;
+    const cardCtaText = mapping.ctaText || data.buttonText || "Add to Cart";
+
     return (
         <div style={inlineStyle} className={`rounded-2xl border p-6 ${cardCls}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -238,23 +272,60 @@ function SafeCommerceWidget({ data, inlineStyle, textHeading, textBody, textMute
                     <h3 data-el="heading" className={`text-lg font-bold ${textHeading}`}>{data.title || "Featured Products"}</h3>
                     {data.subtitle && <p data-el="description" className={`mt-1 text-sm ${textBody}`}>{data.subtitle}</p>}
                 </div>
-                {data.buttonText && (
-                    <SmartLink href={data.buttonLink || "#products"} data-el="button" className="rounded-full bg-brand-600 px-4 py-2 text-xs font-semibold text-white">
-                        {data.buttonText}
-                    </SmartLink>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                    {data?.filtering?.enabled && (
+                        <span className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-[11px] font-medium text-gray-600">
+                            Filters: On
+                        </span>
+                    )}
+                    {data?.sorting?.enabled && (
+                        <span className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-[11px] font-medium text-gray-600">
+                            Sort: {data.sorting.defaultSort || "newest"}
+                        </span>
+                    )}
+                    {data.buttonText && (
+                        <SmartLink href={data.buttonLink || "#products"} data-el="button" className="rounded-full bg-brand-600 px-4 py-2 text-xs font-semibold text-white">
+                            {data.buttonText}
+                        </SmartLink>
+                    )}
+                </div>
             </div>
-            <div className="mt-5 grid gap-4 @md:grid-cols-3">
-                {[1, 2, 3].map((idx) => (
-                    <div key={idx} className="rounded-xl border border-gray-100 bg-gray-50/70 p-4">
-                        <div className="flex aspect-[4/3] items-center justify-center rounded-lg bg-white text-gray-300">
-                            <HiPhotograph className="h-8 w-8" />
+            <div className={`mt-5 grid gap-4 ${gridColCls}`}>
+                {visibleItems.map((item, idx) => (
+                    <div key={item.id || idx} className="rounded-xl border border-gray-100 bg-gray-50/70 p-4">
+                        <div className="relative flex aspect-[4/3] items-center justify-center overflow-hidden rounded-lg bg-white text-gray-300">
+                            {item.image ? (
+                                <img src={item.image} alt={item.name} className="h-full w-full object-cover" />
+                            ) : (
+                                <HiPhotograph className="h-8 w-8" />
+                            )}
+                            {showBadge && item.badge && (
+                                <span className="absolute left-2 top-2 rounded-full bg-brand-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                                    {item.badge}
+                                </span>
+                            )}
                         </div>
-                        <p className={`mt-3 text-sm font-bold ${textHeading}`}>Product Item {idx}</p>
-                        <p className="mt-1 text-xs font-semibold text-brand-600">{data.price || "₹1,499"}</p>
+                        {showCategory && item.category && (
+                            <p className={`mt-2.5 text-[10px] font-semibold uppercase tracking-wider ${textMuted}`}>
+                                {item.category}
+                            </p>
+                        )}
+                        <p className={`mt-1 text-sm font-bold ${textHeading}`}>{item.name}</p>
+                        <div className="mt-2 flex items-center justify-between gap-2">
+                            {showPrice && (
+                                <p className="text-xs font-semibold text-brand-600">{item.price || "₹1,499"}</p>
+                            )}
+                            <span className="text-[11px] font-semibold text-gray-700">{cardCtaText}</span>
+                        </div>
                     </div>
                 ))}
             </div>
+            {data?.pagination?.enabled && (
+                <div className={`mt-4 flex items-center justify-between border-t border-gray-100 pt-3 text-xs ${textMuted}`}>
+                    <span>Showing {visibleItems.length} per page</span>
+                    <span>Page 1 of 3</span>
+                </div>
+            )}
         </div>
     );
 }
@@ -288,6 +359,32 @@ function SafeInteractiveWidget({ data, inlineStyle, textHeading, textBody, cardC
                     ))}
                 </div>
                 <p className={`mt-4 text-sm leading-relaxed ${textBody}`}>{bodies[activeTab]}</p>
+            </div>
+        );
+    }
+
+    if (widgetType === "store-login") {
+        return (
+            <div style={inlineStyle} className={`mx-auto max-w-md rounded-2xl border p-6 ${cardCls}`}>
+                <h3 data-el="heading" className={`text-lg font-bold ${textHeading}`}>{data.title || "Customer Sign In"}</h3>
+                {data.subtitle && <p data-el="description" className={`mt-1 text-sm ${textBody}`}>{data.subtitle}</p>}
+                <div className="mt-4 space-y-2.5">
+                    <input
+                        type="email"
+                        readOnly
+                        placeholder="customer@example.com"
+                        className="w-full rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-800"
+                    />
+                    <input
+                        type="password"
+                        readOnly
+                        placeholder="••••••••"
+                        className="w-full rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-800"
+                    />
+                    <SmartLink href={data.buttonLink || "#"} data-el="button" className="block w-full rounded-xl bg-brand-600 py-2.5 text-center text-xs font-bold text-white">
+                        {data.buttonText || "Sign In"}
+                    </SmartLink>
+                </div>
             </div>
         );
     }

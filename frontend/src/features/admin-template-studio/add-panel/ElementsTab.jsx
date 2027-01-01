@@ -13,6 +13,9 @@ import {
     MoveVertical,
     Mail,
     Plus,
+    Store,
+    ShoppingCart,
+    Lock,
 } from "lucide-react";
 import { STUDIO_ELEMENTS } from "../registry/elementRegistry";
 import { startStudioDrag } from "../canvas/DragDropManager";
@@ -29,6 +32,9 @@ const ICONS = {
     Minus,
     MoveVertical,
     Mail,
+    Store,
+    ShoppingCart,
+    Lock,
 };
 
 export default function ElementsTab({ query = "", onInsert }) {

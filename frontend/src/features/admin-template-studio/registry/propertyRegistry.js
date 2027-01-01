@@ -1,6 +1,11 @@
 // src/features/admin-template-studio/registry/propertyRegistry.js
 //
-// Defines Inspector property tabs and schema hints per Studio node type.
+// Resolves the dynamic `propertySchema` for any selected Studio node directly
+// from element, container, section, page, or website registry definitions.
+
+import { findElementSchemaSpec } from "./elementRegistry";
+import { getContainerPropertySchema } from "./containerRegistry";
+import { findSectionSchemaSpec } from "./sectionRegistry";
 
 export const PROPERTY_TABS = [
     { id: "content", label: "Content" },
@@ -20,32 +25,82 @@ export const TABS_BY_NODE_TYPE = {
     element: ["content", "style", "layout", "responsive", "data", "action", "advanced"],
 };
 
-export const BACKGROUND_OPTIONS = [
-    { value: "white", label: "White" },
-    { value: "gray", label: "Soft Gray" },
-    { value: "brand", label: "Brand Tint" },
-    { value: "dark", label: "Dark" },
+const PAGE_SCHEMA = [
+    { tab: "content", path: "name", label: "Page Name", type: "text" },
+    {
+        tab: "content",
+        path: "slug",
+        label: "Page URL Slug",
+        type: "text",
+        disabledIf: (data) => Boolean(data?.isHomePage),
+    },
+    { tab: "content", path: "seo.title", label: "SEO Meta Title", type: "text" },
+    { tab: "content", path: "seo.description", label: "SEO Description", type: "textarea", rows: 3 },
 ];
 
-export const SPACING_OPTIONS = [
-    { value: "compact", label: "Compact" },
-    { value: "normal", label: "Normal" },
-    { value: "spacious", label: "Spacious" },
+const FALLBACK_SECTION_SCHEMA = [
+    { tab: "content", path: "heading", label: "Heading", type: "text" },
+    { tab: "content", path: "subtitle", label: "Subtitle", type: "textarea", rows: 3 },
+    {
+        tab: "style",
+        path: "background",
+        label: "Surface Background",
+        type: "select",
+        options: [
+            { value: "white", label: "White" },
+            { value: "gray", label: "Soft Gray" },
+            { value: "brand", label: "Brand Tint" },
+            { value: "dark", label: "Dark" },
+        ],
+    },
+    {
+        tab: "layout",
+        path: "spacing",
+        label: "Vertical Spacing",
+        type: "select",
+        options: [
+            { value: "compact", label: "Compact" },
+            { value: "normal", label: "Normal" },
+            { value: "spacious", label: "Spacious" },
+        ],
+    },
 ];
 
-export const LAYOUT_MODE_OPTIONS = [
-    { value: "stack", label: "Vertical Stack" },
-    { value: "grid-2", label: "Row (2 Columns)" },
-    { value: "grid-3", label: "3 Columns" },
-    { value: "grid-4", label: "4-Column Grid" },
-    { value: "flex-wrap", label: "Flexbox Wrap" },
-];
+export function getPropertySchemaForNode(nodeInfo) {
+    if (!nodeInfo) return [];
+    if (nodeInfo.nodeType === "page") return PAGE_SCHEMA;
+    if (nodeInfo.nodeType === "container") return getContainerPropertySchema();
+    if (nodeInfo.nodeType === "element") {
+        const spec = findElementSchemaSpec(nodeInfo.data);
+        return spec?.propertySchema || [
+            { tab: "content", path: "label", label: "Element Label", type: "text" },
+            { tab: "content", path: "data.text", label: "Text", type: "textarea", rows: 2 },
+        ];
+    }
+    if (nodeInfo.nodeType === "section") {
+        const spec = findSectionSchemaSpec(nodeInfo.sectionId, nodeInfo.data);
+        return spec?.propertySchema || FALLBACK_SECTION_SCHEMA;
+    }
+    return [];
+}
 
-export const HERO_VARIANT_OPTIONS = [
-    { value: "split", label: "Split Executive" },
-    { value: "banner", label: "Full Banner" },
-    { value: "centered", label: "Centered Focus" },
-    { value: "gradient", label: "Gradient" },
-    { value: "ecommerce", label: "Product Mosaic" },
-    { value: "slider", label: "Slider" },
-];
+export function getByDotPath(obj, dotPath) {
+    if (!obj || !dotPath) return undefined;
+    return String(dotPath)
+        .split(".")
+        .reduce((acc, part) => (acc != null ? acc[part] : undefined), obj);
+}
+
+export function setByDotPath(obj, dotPath, value) {
+    if (!obj || !dotPath) return;
+    const parts = String(dotPath).split(".");
+    let cursor = obj;
+    for (let i = 0; i < parts.length - 1; i += 1) {
+        const key = parts[i];
+        if (!cursor[key] || typeof cursor[key] !== "object") {
+            cursor[key] = {};
+        }
+        cursor = cursor[key];
+    }
+    cursor[parts[parts.length - 1]] = value;
+}

@@ -1201,15 +1201,20 @@ async function test(name, fn) {
     });
 
     await test("generateNextInvoiceNumber allocates sequential INV-YYYY-XXXX numbers safely under concurrency", async () => {
-        const prevCount = db.counters.find((c) => c._id === "invoice_2027")?.seq || 0;
+        const testYear = new Date().getUTCFullYear() + 5;
+        const testDate = new Date(`${testYear}-03-01T00:00:00.000Z`);
+        const prevCount = db.counters.find((c) => c._id === `invoice_${testYear}`)?.seq || 0;
         const numbers = await Promise.all([
-            invoiceService.generateNextInvoiceNumber(new Date("2027-03-01T00:00:00.000Z")),
-            invoiceService.generateNextInvoiceNumber(new Date("2027-03-01T00:00:00.000Z")),
-            invoiceService.generateNextInvoiceNumber(new Date("2027-03-01T00:00:00.000Z")),
+            invoiceService.generateNextInvoiceNumber(testDate),
+            invoiceService.generateNextInvoiceNumber(testDate),
+            invoiceService.generateNextInvoiceNumber(testDate),
         ]);
         assert.equal(prevCount, 0);
         assert.equal(new Set(numbers).size, 3);
-        assert.deepEqual(numbers.sort(), ["INV-2027-0001", "INV-2027-0002", "INV-2027-0003"]);
+        assert.deepEqual(
+            numbers.sort(),
+            [`INV-${testYear}-0001`, `INV-${testYear}-0002`, `INV-${testYear}-0003`]
+        );
     });
 
     await test("invoices are created idempotently for captured paid renewals, skipped for free/failed, and downloadable as PDF/HTML", async () => {

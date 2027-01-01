@@ -2,7 +2,11 @@
 
 import { useMemo } from "react";
 import { Trash2 } from "lucide-react";
-import { PROPERTY_TABS, TABS_BY_NODE_TYPE } from "../registry/propertyRegistry";
+import {
+    getPropertySchemaForNode,
+    PROPERTY_TABS,
+    TABS_BY_NODE_TYPE,
+} from "../registry/propertyRegistry";
 import { getPageById, getSectionData } from "../utils/treeUtils";
 import ContentProperties from "./ContentProperties";
 import StyleProperties from "./StyleProperties";
@@ -17,6 +21,8 @@ export default function PropertiesPanel({
     studioConfig,
     templateMeta,
     setTemplateMeta,
+    viewport = "desktop",
+    onChangeViewport,
     activeTab,
     setActiveTab,
     onUpdateNode,
@@ -52,7 +58,7 @@ export default function PropertiesPanel({
                 nodeType: secData?.type === "container" ? "container" : "section",
                 pageId,
                 sectionId,
-                label: sectionId,
+                label: secData?.heading || sectionId,
                 data: secData,
             };
         }
@@ -76,6 +82,8 @@ export default function PropertiesPanel({
         }
         return null;
     }, [selectedNodeId, studioConfig, templateMeta?.name]);
+
+    const schema = useMemo(() => getPropertySchemaForNode(nodeInfo), [nodeInfo]);
 
     const availableTabs = useMemo(() => {
         const allowed = TABS_BY_NODE_TYPE[nodeInfo?.nodeType || "website"] || ["content"];
@@ -142,7 +150,7 @@ export default function PropertiesPanel({
             <div className="flex-1 overflow-y-auto p-3.5">
                 {resolvedTab === "content" && (
                     <ContentProperties
-                        nodeInfo={nodeInfo}
+                        schema={schema}
                         nodeData={nodeInfo?.data}
                         onUpdate={handleUpdate}
                     />
@@ -151,6 +159,7 @@ export default function PropertiesPanel({
                     <StyleProperties
                         nodeInfo={nodeInfo}
                         nodeData={nodeInfo?.data}
+                        schema={schema}
                         studioConfig={studioConfig}
                         onUpdate={handleUpdate}
                         onUpdateTheme={onUpdateTheme}
@@ -158,19 +167,23 @@ export default function PropertiesPanel({
                 )}
                 {resolvedTab === "layout" && (
                     <LayoutProperties
-                        nodeInfo={nodeInfo}
+                        schema={schema}
                         nodeData={nodeInfo?.data}
                         onUpdate={handleUpdate}
                     />
                 )}
                 {resolvedTab === "responsive" && (
                     <ResponsiveProperties
+                        nodeInfo={nodeInfo}
                         nodeData={nodeInfo?.data}
+                        viewport={viewport}
+                        onChangeViewport={onChangeViewport}
                         onUpdate={handleUpdate}
                     />
                 )}
                 {resolvedTab === "data" && (
                     <DataProperties
+                        nodeInfo={nodeInfo}
                         nodeData={nodeInfo?.data}
                         onUpdate={handleUpdate}
                     />

@@ -8,6 +8,8 @@ export default function StudioRightPanel({ studio }) {
         studioConfig,
         templateMeta,
         setTemplateMeta,
+        viewport,
+        setViewport,
         activePropertyTab,
         setActivePropertyTab,
         updateSelectedNode,
@@ -22,6 +24,8 @@ export default function StudioRightPanel({ studio }) {
                 studioConfig={studioConfig}
                 templateMeta={templateMeta}
                 setTemplateMeta={setTemplateMeta}
+                viewport={viewport}
+                onChangeViewport={setViewport}
                 activeTab={activePropertyTab}
                 setActiveTab={setActivePropertyTab}
                 onUpdateNode={updateSelectedNode}

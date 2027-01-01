@@ -1,9 +1,4 @@
 // src/features/admin-template-studio/components/StudioLeftPanel.jsx
-//
-// Left Sidebar:
-// - Default view: Navigator hierarchy tree with a compact `+` icon at the top-right header.
-// - Clicking `+` opens "Add to Website" (Elements, Containers, Sections).
-// - Clicking `X` closes the Add panel and returns to Navigator.
 
 import { Plus, X } from "lucide-react";
 import NavigatorTree from "../navigator/NavigatorTree";
@@ -20,12 +15,45 @@ export default function StudioLeftPanel({ studio }) {
         selectedNodeId,
         selectNode,
         insertItem,
+        moveElement,
         updateSelectedNode,
         deleteNode,
         addPage,
     } = studio;
 
     const isAddMode = leftMode === "add";
+
+    const handleDropOnNavigatorNode = (targetNode, payload) => {
+        if (!targetNode || !payload) return;
+
+        // Resolve target container section
+        const targetSectionId =
+            targetNode.nodeType === "container"
+                ? targetNode.sectionId
+                : targetNode.nodeType === "element"
+                ? targetNode.sectionId
+                : null;
+        if (!targetSectionId) return;
+
+        if (payload.moveExistingChild || payload.moveExistingSectionElement) {
+            moveElement?.({
+                fromSectionId: payload.fromSectionId,
+                elementId: payload.elementId || null,
+                toSectionId: targetSectionId,
+                beforeElementId:
+                    targetNode.nodeType === "element" ? targetNode.elementId : null,
+            });
+            return;
+        }
+
+        if (payload.category && payload.itemId) {
+            insertItem?.({
+                category: payload.category,
+                itemId: payload.itemId,
+                targetNodeId: `section:${targetNode.pageId}:${targetSectionId}`,
+            });
+        }
+    };
 
     return (
         <aside className="flex h-full w-72 shrink-0 flex-col border-r border-slate-200 bg-white">
@@ -79,6 +107,7 @@ export default function StudioLeftPanel({ studio }) {
                         }}
                         onDeleteNode={deleteNode}
                         onAddPage={addPage}
+                        onDropOnNode={handleDropOnNavigatorNode}
                     />
                 )}
             </div>

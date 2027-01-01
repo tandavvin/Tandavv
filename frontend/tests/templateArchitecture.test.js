@@ -48,6 +48,9 @@ try {
         studioElemRegMod,
         studioContRegMod,
         studioSecRegMod,
+        studioPropRegMod,
+        studioApiRegMod,
+        studioRespMapMod,
     ] = await Promise.all([
         load("/src/features/editor/config/storeConfig.js"),
         load("/src/features/editor/state/pageState.js"),
@@ -68,6 +71,9 @@ try {
         load("/src/features/admin-template-studio/registry/elementRegistry.js"),
         load("/src/features/admin-template-studio/registry/containerRegistry.js"),
         load("/src/features/admin-template-studio/registry/sectionRegistry.js"),
+        load("/src/features/admin-template-studio/registry/propertyRegistry.js"),
+        load("/src/features/admin-template-studio/api-library/apiRegistryService.js"),
+        load("/src/features/admin-template-studio/api-library/responseMapper.js"),
     ]);
 
     const { configFromDoc, configToPayload, createPage } = storeConfigMod;
@@ -572,6 +578,146 @@ try {
             (c) => c.nodeId === contRes.selectedNodeId
         );
         assert.equal(gridAfter.children.length, 0);
+    });
+
+    await test("Admin Template Studio supports cross-container drag-move, dynamic registry schemas, responsive overrides & API binding", async () => {
+        const {
+            normalizeStudioConfig,
+            buildNavigatorTree,
+            insertStudioItem,
+            moveStudioElement,
+            updateStudioNode,
+            applyViewportProjection,
+            serializeStudioConfig,
+        } = studioTreeMod;
+        const { getPropertySchemaForNode, setByDotPath } = studioPropRegMod;
+        const { getApiSourceById } = studioApiRegMod;
+        const { mapResponseToBindings } = studioRespMapMod;
+
+        let cfg = normalizeStudioConfig({}, "Dynamic Studio Test");
+
+        // 1. Add Container A and Container B
+        const contA = insertStudioItem(cfg, {
+            category: "containers",
+            itemId: "row",
+            pageId: "home",
+        });
+        cfg = contA.nextConfig;
+        const contASecId = contA.selectedNodeId.split(":")[2];
+
+        const contB = insertStudioItem(cfg, {
+            category: "containers",
+            itemId: "grid",
+            pageId: "home",
+        });
+        cfg = contB.nextConfig;
+        const contBSecId = contB.selectedNodeId.split(":")[2];
+
+        // 2. Insert Button + Heading + Product Grid into Container A
+        const btnRes = insertStudioItem(cfg, {
+            category: "elements",
+            itemId: "button",
+            pageId: "home",
+            targetNodeId: contA.selectedNodeId,
+        });
+        cfg = btnRes.nextConfig;
+        const btnElId = btnRes.selectedNodeId.split(":")[3];
+
+        const gridWidgetRes = insertStudioItem(cfg, {
+            category: "elements",
+            itemId: "product-grid",
+            pageId: "home",
+            targetNodeId: contA.selectedNodeId,
+        });
+        cfg = gridWidgetRes.nextConfig;
+        const gridElId = gridWidgetRes.selectedNodeId.split(":")[3];
+
+        // 3. Dynamic Properties Engine generates distinct registry schemas
+        const btnNode = cfg.pages[0].custom[contASecId].elements.find((e) => e.id === btnElId);
+        const gridWidgetNode = cfg.pages[0].custom[contASecId].elements.find((e) => e.id === gridElId);
+
+        const btnSchema = getPropertySchemaForNode({ nodeType: "element", data: btnNode });
+        const gridSchema = getPropertySchemaForNode({ nodeType: "element", data: gridWidgetNode });
+        assert.ok(btnSchema.some((f) => f.path === "data.text"));
+        assert.ok(gridSchema.some((f) => f.path === "data.pagination.pageSize"));
+        assert.ok(gridSchema.some((f) => f.path === "data.sorting.defaultSort"));
+        assert.ok(gridSchema.some((f) => f.path === "data.cardMapping.ctaText"));
+
+        // 4. Update Heading & Product Grid via dot-path and test API binding
+        const productsApi = getApiSourceById("store-products");
+        const mappedProducts = mapResponseToBindings(productsApi.samplePayload, {
+            items: "items",
+            price: "items[0].price",
+        });
+        cfg = updateStudioNode(cfg, gridWidgetRes.selectedNodeId, (node) => {
+            setByDotPath(node, "data.title", "API Bound Catalog");
+            setByDotPath(node, "data.items", mappedProducts.items);
+            setByDotPath(node, "responsive.mobile.fontSize", "14px");
+        });
+
+        // 5. Move Button from Container A -> Container B
+        const moveRes = moveStudioElement(cfg, {
+            pageId: "home",
+            fromSectionId: contASecId,
+            elementId: btnElId,
+            toSectionId: contBSecId,
+        });
+        cfg = moveRes.nextConfig;
+        assert.equal(moveRes.selectedNodeId, `element:home:${contBSecId}:${btnElId}`);
+        assert.equal(
+            cfg.pages[0].custom[contASecId].elements.some((e) => e.id === btnElId),
+            false
+        );
+        assert.equal(
+            cfg.pages[0].custom[contBSecId].elements.some((e) => e.id === btnElId),
+            true
+        );
+
+        // 6. Responsive viewport projection applies mobile overrides cleanly
+        const home = cfg.pages[0];
+        const mobileProjected = applyViewportProjection(
+            {
+                sections: home.sections,
+                custom: home.custom,
+            },
+            "mobile"
+        );
+        const mobileGridEl = mobileProjected.custom[contASecId].elements.find(
+            (e) => e.id === gridElId
+        );
+        assert.equal(mobileGridEl.styles.fontSize, "14px");
+
+        // 7. Canvas renders the updated live API items & moved Button cleanly
+        const renderedHtml = renderToStaticMarkup(
+            React.createElement(
+                MemoryRouter,
+                null,
+                React.createElement(WebsiteRenderer, {
+                    templateSlug: "business-pro",
+                    config: {
+                        storeName: "Studio Preview",
+                        templateId: "business-pro",
+                        templateVersion: "2.0.0",
+                        pages: cfg.pages,
+                        sections: home.sections,
+                        custom: home.custom,
+                        navbar: cfg.navbar,
+                        footer: cfg.footer,
+                        theme: cfg.theme,
+                    },
+                })
+            )
+        );
+        assert.ok(renderedHtml.includes("API Bound Catalog"));
+        assert.ok(renderedHtml.includes("Enterprise Strategy Audit"));
+        assert.ok(renderedHtml.includes("Get Started"));
+
+        // 8. Navigator & persistence serialization stay synced with one canonical document
+        const navTree = buildNavigatorTree(cfg, "Dynamic Studio Test");
+        const navContB = navTree.children[0].children.find((n) => n.sectionId === contBSecId);
+        assert.equal(navContB.children.length, 1);
+        const serialized = serializeStudioConfig(cfg);
+        assert.equal(serialized.customSections[contBSecId].elements[0].id, btnElId);
     });
 
     console.log(results.join("\n"));

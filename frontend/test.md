@@ -111,6 +111,7 @@ frontend/
 │   │   │   │   ├── AdvancedProperties.jsx
 │   │   │   │   ├── ContentProperties.jsx
 │   │   │   │   ├── DataProperties.jsx
+│   │   │   │   ├── DynamicFieldRenderer.jsx
 │   │   │   │   ├── LayoutProperties.jsx
 │   │   │   │   ├── PropertiesPanel.jsx
 │   │   │   │   ├── ResponsiveProperties.jsx

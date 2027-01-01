@@ -1,9 +1,51 @@
 // src/features/admin-template-studio/registry/containerRegistry.js
 //
-// Admin Studio Containers Registry.
-// Containers group child elements inside layout modes supported by ContainerBlock.jsx.
+// Admin Studio Containers Registry with declarative `propertySchema`.
 
 import { isRenderableCustomSection } from "../../templates/runtime/registries/sectionRegistry";
+
+const CONTAINER_SCHEMA = [
+    { tab: "content", path: "heading", label: "Container Heading", type: "text", placeholder: "Optional heading" },
+    { tab: "content", path: "subtitle", label: "Container Subtitle", type: "textarea", rows: 2 },
+    {
+        tab: "content",
+        path: "layoutMode",
+        label: "Layout Mode",
+        type: "select",
+        options: [
+            { value: "stack", label: "Vertical Stack" },
+            { value: "grid-2", label: "Row (2 Columns)" },
+            { value: "grid-3", label: "3 Columns" },
+            { value: "grid-4", label: "4-Column Grid" },
+            { value: "flex-wrap", label: "Flexbox Wrap" },
+        ],
+    },
+    {
+        tab: "style",
+        path: "background",
+        label: "Surface Background",
+        type: "select",
+        options: [
+            { value: "white", label: "White" },
+            { value: "gray", label: "Soft Gray" },
+            { value: "brand", label: "Brand Tint" },
+            { value: "dark", label: "Dark" },
+        ],
+    },
+    {
+        tab: "layout",
+        path: "spacing",
+        label: "Vertical Spacing",
+        type: "select",
+        options: [
+            { value: "compact", label: "Compact" },
+            { value: "normal", label: "Normal" },
+            { value: "spacious", label: "Spacious" },
+        ],
+    },
+    { tab: "layout", path: "gap", label: "Child Gap", type: "text", placeholder: "16px" },
+    { tab: "layout", path: "maxWidth", label: "Max Width Class", type: "text", placeholder: "max-w-6xl" },
+];
 
 const RAW_STUDIO_CONTAINERS = [
     {
@@ -18,10 +60,11 @@ const RAW_STUDIO_CONTAINERS = [
             subtitle: "",
             layoutMode: "stack",
             gap: "16px",
-            maxWidth: "1120px",
+            maxWidth: "max-w-6xl",
             background: "white",
             spacing: "normal",
         },
+        propertySchema: CONTAINER_SCHEMA,
     },
     {
         id: "row",
@@ -35,10 +78,11 @@ const RAW_STUDIO_CONTAINERS = [
             subtitle: "",
             layoutMode: "grid-2",
             gap: "24px",
-            maxWidth: "1120px",
+            maxWidth: "max-w-6xl",
             background: "white",
             spacing: "normal",
         },
+        propertySchema: CONTAINER_SCHEMA,
     },
     {
         id: "column",
@@ -52,10 +96,11 @@ const RAW_STUDIO_CONTAINERS = [
             subtitle: "",
             layoutMode: "grid-3",
             gap: "24px",
-            maxWidth: "1120px",
+            maxWidth: "max-w-6xl",
             background: "white",
             spacing: "normal",
         },
+        propertySchema: CONTAINER_SCHEMA,
     },
     {
         id: "grid",
@@ -69,10 +114,11 @@ const RAW_STUDIO_CONTAINERS = [
             subtitle: "",
             layoutMode: "grid-4",
             gap: "20px",
-            maxWidth: "1200px",
+            maxWidth: "max-w-6xl",
             background: "white",
             spacing: "normal",
         },
+        propertySchema: CONTAINER_SCHEMA,
     },
     {
         id: "flexbox",
@@ -86,10 +132,11 @@ const RAW_STUDIO_CONTAINERS = [
             subtitle: "",
             layoutMode: "flex-wrap",
             gap: "16px",
-            maxWidth: "1120px",
+            maxWidth: "max-w-6xl",
             background: "white",
             spacing: "normal",
         },
+        propertySchema: CONTAINER_SCHEMA,
     },
 ];
 
@@ -100,3 +147,7 @@ export const STUDIO_CONTAINERS = RAW_STUDIO_CONTAINERS.filter((item) =>
 export const STUDIO_CONTAINER_BY_ID = new Map(
     STUDIO_CONTAINERS.map((item) => [item.id, item])
 );
+
+export function getContainerPropertySchema() {
+    return CONTAINER_SCHEMA;
+}

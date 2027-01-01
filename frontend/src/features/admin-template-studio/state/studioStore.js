@@ -11,7 +11,9 @@ import {
     deleteStudioNode,
     getPageById,
     insertStudioItem,
+    moveStudioElement,
     moveStudioSection,
+    mutateContainerChild,
     normalizeStudioConfig,
     serializeStudioConfig,
     updateStudioNode,
@@ -116,7 +118,7 @@ export function useAdminStudioStore(initialTemplate = null) {
     );
 
     const insertItem = useCallback(
-        ({ category, itemId, targetNodeId = null }) => {
+        ({ category, itemId, targetNodeId = null, anchorSectionId = null, position = "after" }) => {
             let nextSelected = null;
             mutateConfig((prev) => {
                 const { nextConfig, selectedNodeId: nextNodeId } = insertStudioItem(prev, {
@@ -124,6 +126,8 @@ export function useAdminStudioStore(initialTemplate = null) {
                     itemId,
                     pageId: selectedPageId,
                     targetNodeId: targetNodeId || selectedNodeId,
+                    anchorSectionId,
+                    position,
                 });
                 nextSelected = nextNodeId;
                 return nextConfig;
@@ -133,6 +137,47 @@ export function useAdminStudioStore(initialTemplate = null) {
             }
         },
         [mutateConfig, selectNode, selectedNodeId, selectedPageId]
+    );
+
+    const moveElement = useCallback(
+        ({ fromSectionId, elementId = null, toSectionId, beforeElementId = null }) => {
+            let nextSelected = null;
+            mutateConfig((prev) => {
+                const { nextConfig, selectedNodeId: nextNodeId } = moveStudioElement(prev, {
+                    pageId: selectedPageId,
+                    fromSectionId,
+                    elementId,
+                    toSectionId,
+                    beforeElementId,
+                });
+                nextSelected = nextNodeId;
+                return nextConfig;
+            });
+            if (nextSelected) {
+                selectNode(nextSelected);
+            }
+        },
+        [mutateConfig, selectNode, selectedPageId]
+    );
+
+    const mutateChildElement = useCallback(
+        (sectionId, elementId, action) => {
+            let nextSelected = null;
+            mutateConfig((prev) => {
+                const { nextConfig, selectedNodeId: nextNodeId } = mutateContainerChild(prev, {
+                    pageId: selectedPageId,
+                    sectionId,
+                    elementId,
+                    action,
+                });
+                nextSelected = nextNodeId;
+                return nextConfig;
+            });
+            if (nextSelected) {
+                selectNode(nextSelected);
+            }
+        },
+        [mutateConfig, selectNode, selectedPageId]
     );
 
     const updateSelectedNode = useCallback(
@@ -278,6 +323,8 @@ export function useAdminStudioStore(initialTemplate = null) {
         loadTemplate,
         mutateConfig,
         insertItem,
+        moveElement,
+        mutateChildElement,
         updateSelectedNode,
         deleteNode,
         moveSection,

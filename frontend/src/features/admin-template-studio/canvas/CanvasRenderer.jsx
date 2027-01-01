@@ -1,12 +1,10 @@
 // src/features/admin-template-studio/canvas/CanvasRenderer.jsx
-//
-// Renders the active template page through the storefront WebsiteRenderer runtime,
-// supporting Studio drag-and-drop insertion, click-to-select hierarchy nodes, and viewport framing.
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import WebsiteRenderer from "../../templates/runtime/WebsiteRenderer";
 import { hasStudioDrag, readStudioDrag } from "./DragDropManager";
 import SelectionOverlay from "./SelectionOverlay";
+import { applyViewportProjection } from "../utils/treeUtils";
 
 const VIEWPORT_WIDTHS = {
     desktop: "w-full min-h-full",
@@ -22,10 +20,13 @@ export default function CanvasRenderer({
     selectedNodeId,
     onSelectNode,
     onDropInsert,
+    onMoveElement,
+    onMutateChildElement,
     onMoveSection,
     onDeleteNode,
 }) {
     const [dragOver, setDragOver] = useState(false);
+    const canvasRootRef = useRef(null);
 
     const activeSectionId = useMemo(() => {
         if (!selectedNodeId) return null;
@@ -35,6 +36,15 @@ export default function CanvasRenderer({
         }
         return null;
     }, [selectedNodeId]);
+
+    // Sync Navigator selection -> Canvas scroll position
+    useEffect(() => {
+        if (!activeSectionId || !canvasRootRef.current) return;
+        const targetEl = canvasRootRef.current.querySelector(`#sec-${activeSectionId}`);
+        if (targetEl && typeof targetEl.scrollIntoView === "function") {
+            targetEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+    }, [activeSectionId]);
 
     const runtimeSelectedElement = useMemo(() => {
         if (!selectedNodeId) return null;
@@ -57,7 +67,7 @@ export default function CanvasRenderer({
 
     const projectedConfig = useMemo(() => {
         if (!activePage) return studioConfig;
-        return {
+        const baseProjection = {
             storeName: templateMeta?.name || studioConfig?.navbar?.logoName || "Template",
             templateId: templateMeta?.slug || "business-pro",
             templateVersion: templateMeta?.version || "2.0.0",
@@ -73,7 +83,8 @@ export default function CanvasRenderer({
             custom: activePage?.custom || {},
             seo: activePage?.seo || {},
         };
-    }, [activePage, studioConfig, templateMeta]);
+        return applyViewportProjection(baseProjection, viewport);
+    }, [activePage, studioConfig, templateMeta, viewport]);
 
     const canDeleteSelected = Boolean(
         selectedNodeId &&
@@ -98,6 +109,40 @@ export default function CanvasRenderer({
         return selectedNodeId;
     }, [selectedNodeId, activePage]);
 
+    const handleDropOnSectionEdge = (payload, anchorSectionId, position) => {
+        if (!payload) return;
+        if (payload.category && payload.itemId) {
+            onDropInsert?.({
+                category: payload.category,
+                itemId: payload.itemId,
+                anchorSectionId,
+                position,
+            });
+        }
+    };
+
+    const handleDropIntoContainer = (targetSectionId, payload, beforeElementId = null) => {
+        if (!payload || !targetSectionId || !activePage?.id) return;
+
+        if (payload.moveExistingChild || payload.moveExistingSectionElement) {
+            onMoveElement?.({
+                fromSectionId: payload.fromSectionId,
+                elementId: payload.elementId || null,
+                toSectionId: targetSectionId,
+                beforeElementId,
+            });
+            return;
+        }
+
+        if (payload.category && payload.itemId) {
+            onDropInsert?.({
+                category: payload.category,
+                itemId: payload.itemId,
+                targetNodeId: `section:${activePage.id}:${targetSectionId}`,
+            });
+        }
+    };
+
     return (
         <div
             onDragOver={(e) => {
@@ -110,7 +155,9 @@ export default function CanvasRenderer({
             onDrop={(e) => {
                 setDragOver(false);
                 const payload = readStudioDrag(e);
-                if (!payload) return;
+                if (!payload || payload.moveExistingChild || payload.moveExistingSectionElement) {
+                    return;
+                }
                 e.preventDefault();
                 onDropInsert?.(payload);
             }}
@@ -126,6 +173,7 @@ export default function CanvasRenderer({
             />
 
             <div
+                ref={canvasRootRef}
                 className={`relative overflow-hidden rounded-xl bg-white shadow-2xl transition-all duration-300 ${
                     VIEWPORT_WIDTHS[viewport] || VIEWPORT_WIDTHS.desktop
                 } ${dragOver ? "ring-4 ring-[#EA580C]/40" : ""}`}
@@ -159,6 +207,11 @@ export default function CanvasRenderer({
                             onDeleteNode?.(`section:${activePage.id}:${secId}`);
                         }
                     }}
+                    onMutateContainerChild={(secId, childId, action) => {
+                        onMutateChildElement?.(secId, childId, action);
+                    }}
+                    onDropComponent={handleDropOnSectionEdge}
+                    onDropComponentInContainer={handleDropIntoContainer}
                 />
             </div>
         </div>

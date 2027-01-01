@@ -1,8 +1,9 @@
-// src/Templates/Common_Templates/Custom/ElementBlock.jsx
+// src/features/templates/shared/sections/Custom/ElementBlock.jsx
 import { sectionTheme, spacingClass } from "../../utils/sectionStyles";
 import ElementRenderer from "./ElementRenderer";
 
 export default function ElementBlock({
+    sectionId,
     kind = "heading",
     data = {},
     styles = {},
@@ -15,7 +16,25 @@ export default function ElementBlock({
     const theme = sectionTheme(background);
 
     return (
-        <section className={`@container ${theme.wrap}`}>
+        <section
+            draggable={editor && Boolean(sectionId)}
+            onDragStart={
+                editor && sectionId
+                    ? (e) => {
+                          e.stopPropagation();
+                          e.dataTransfer.setData(
+                              "application/tandav-component",
+                              JSON.stringify({
+                                  moveExistingSectionElement: true,
+                                  fromSectionId: sectionId,
+                              })
+                          );
+                          e.dataTransfer.effectAllowed = "move";
+                      }
+                    : undefined
+            }
+            className={`@container ${theme.wrap}`}
+        >
             <div className={`mx-auto max-w-6xl px-6 ${spacingClass(spacing)}`}>
                 <ElementRenderer
                     kind={kind}

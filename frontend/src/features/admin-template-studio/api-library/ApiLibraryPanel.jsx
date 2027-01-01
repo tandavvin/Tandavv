@@ -1,12 +1,13 @@
 // src/features/admin-template-studio/api-library/ApiLibraryPanel.jsx
 
-import { Database, Link2, CheckCircle2, X } from "lucide-react";
+import { Database, Link2, CheckCircle2, X, Play } from "lucide-react";
 import { STUDIO_API_SOURCES, getApiSourceById } from "./apiRegistryService";
 import { mapResponseToBindings } from "./responseMapper";
 
 export default function ApiLibraryPanel({
     dataSource,
     onChangeDataSource,
+    onApplyMappedPreview,
 }) {
     const activeSource = dataSource?.sourceId
         ? getApiSourceById(dataSource.sourceId)
@@ -16,6 +17,11 @@ export default function ApiLibraryPanel({
     const previewResolved = activeSource
         ? mapResponseToBindings(activeSource.samplePayload, bindings)
         : {};
+
+    const targetKeys =
+        activeSource?.id === "store-products"
+            ? ["items", "title", "subtitle", "price"]
+            : ["text", "title", "subtitle", "buttonText"];
 
     return (
         <div className="space-y-4">
@@ -45,9 +51,15 @@ export default function ApiLibraryPanel({
                             onChangeDataSource?.(null);
                             return;
                         }
+                        const defaultBindings =
+                            nextId === "store-products"
+                                ? { items: "items", price: "items[0].price" }
+                                : nextId === "store-cart" || nextId === "store-auth"
+                                ? { title: "title", subtitle: "subtitle", buttonText: "buttonText" }
+                                : dataSource?.bindings || {};
                         onChangeDataSource?.({
                             sourceId: nextId,
-                            bindings: dataSource?.bindings || {},
+                            bindings: defaultBindings,
                         });
                     }}
                     className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-800 outline-none focus:border-[#EA580C]"
@@ -79,7 +91,7 @@ export default function ApiLibraryPanel({
                         <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                             Field Mapping
                         </p>
-                        {["text", "title", "subtitle", "price"].map((propKey) => (
+                        {targetKeys.map((propKey) => (
                             <div key={propKey} className="grid grid-cols-5 items-center gap-2">
                                 <span className="col-span-2 truncate text-[11px] font-medium text-slate-600">
                                     {propKey}
@@ -109,14 +121,24 @@ export default function ApiLibraryPanel({
                     </div>
 
                     {Object.keys(previewResolved).length > 0 && (
-                        <div className="rounded-lg bg-emerald-50 p-2.5 text-[11px] text-emerald-800">
+                        <div className="space-y-2 rounded-lg bg-emerald-50 p-2.5 text-[11px] text-emerald-800">
                             <p className="flex items-center gap-1 font-semibold">
                                 <CheckCircle2 size={12} />
-                                Sample Preview
+                                Mapped Output Ready
                             </p>
-                            <pre className="mt-1 overflow-x-auto text-[10px]">
+                            <pre className="max-h-28 overflow-auto text-[10px]">
                                 {JSON.stringify(previewResolved, null, 2)}
                             </pre>
+                            {onApplyMappedPreview && (
+                                <button
+                                    type="button"
+                                    onClick={() => onApplyMappedPreview(previewResolved)}
+                                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700"
+                                >
+                                    <Play size={11} />
+                                    Apply API Data to Canvas
+                                </button>
+                            )}
                         </div>
                     )}
                 </div>

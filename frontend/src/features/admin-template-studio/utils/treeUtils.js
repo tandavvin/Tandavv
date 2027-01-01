@@ -1,7 +1,9 @@
 // src/features/admin-template-studio/utils/treeUtils.js
 //
-// Builds and mutates the Website -> Pages -> Sections -> Containers -> Elements
-// hierarchy directly over a StoreConfig-compatible templateConfig object.
+// Canonical template document tree utilities:
+// Website -> Pages -> Sections / Containers -> Child Elements.
+// All Studio views (Navigator, Canvas, Properties, Undo/Redo, Save/Publish)
+// operate directly on this single canonical structure.
 
 import {
     createContainerNode,
@@ -17,6 +19,22 @@ const CORE_SECTION_IDS = new Set([
     "testimonials",
     "footer",
 ]);
+
+function makeElementSectionId(itemId, existingIds) {
+    const clean = String(itemId || "el").toLowerCase().replace(/[^a-z0-9_-]/g, "");
+    let idx = 1;
+    let candidate = `el-${clean}-${idx}`;
+    while (existingIds.has(candidate)) {
+        idx += 1;
+        candidate = `el-${clean}-${idx}`;
+    }
+    return candidate.slice(0, 40);
+}
+
+export function getPageById(studioCfg, pageId) {
+    const pages = studioCfg?.pages || [];
+    return pages.find((p) => p.id === pageId) || pages[0] || null;
+}
 
 /**
  * Normalize raw templateConfig (multi-page or legacy single-page) into a canonical multi-page object.
@@ -45,26 +63,29 @@ export function normalizeStudioConfig(rawConfig = {}, fallbackName = "Untitled T
                   name: "Home",
                   slug: "/",
                   isHomePage: true,
-                  sections: Array.isArray(cfg.sectionsOrder) && cfg.sectionsOrder.length > 0
-                      ? cfg.sectionsOrder
-                      : [
-                            { id: "navbar", label: "Navbar" },
-                            { id: "hero", label: "Hero Section" },
-                            { id: "products", label: "Products Section" },
-                            { id: "footer", label: "Footer Section" },
-                        ],
+                  sections:
+                      Array.isArray(cfg.sectionsOrder) && cfg.sectionsOrder.length > 0
+                          ? cfg.sectionsOrder
+                          : [
+                                { id: "navbar", label: "Navbar" },
+                                { id: "hero", label: "Hero Section" },
+                                { id: "products", label: "Products Section" },
+                                { id: "footer", label: "Footer Section" },
+                            ],
                   content: {
                       hero: cfg.hero || { variant: "split", visible: true, title: fallbackName },
                       products: cfg.products || { visible: true },
                       about: cfg.about || { visible: false },
                       testimonials: cfg.testimonials || { visible: false },
                   },
-                  custom: cfg.customSections && typeof cfg.customSections === "object" ? cfg.customSections : {},
+                  custom:
+                      cfg.customSections && typeof cfg.customSections === "object"
+                          ? cfg.customSections
+                          : {},
                   seo: cfg.seo && typeof cfg.seo === "object" ? cfg.seo : {},
               },
           ];
 
-    // Ensure every page has navbar/footer entries when missing
     pages = pages.map((page) => {
         const list = [...page.sections];
         if (!list.some((s) => s.id === "navbar")) {
@@ -77,15 +98,18 @@ export function normalizeStudioConfig(rawConfig = {}, fallbackName = "Untitled T
     });
 
     return {
-        theme: cfg.theme && typeof cfg.theme === "object"
-            ? cfg.theme
-            : { brand: "blue", font: "inter", pageBackground: "white" },
-        navbar: cfg.navbar && typeof cfg.navbar === "object"
-            ? cfg.navbar
-            : { logoName: fallbackName, backgroundColor: "white" },
-        footer: cfg.footer && typeof cfg.footer === "object"
-            ? cfg.footer
-            : { logoName: fallbackName, backgroundColor: "slate" },
+        theme:
+            cfg.theme && typeof cfg.theme === "object"
+                ? cfg.theme
+                : { brand: "blue", font: "inter", pageBackground: "white" },
+        navbar:
+            cfg.navbar && typeof cfg.navbar === "object"
+                ? cfg.navbar
+                : { logoName: fallbackName, backgroundColor: "white" },
+        footer:
+            cfg.footer && typeof cfg.footer === "object"
+                ? cfg.footer
+                : { logoName: fallbackName, backgroundColor: "slate" },
         pages,
     };
 }
@@ -112,9 +136,6 @@ export function serializeStudioConfig(studioCfg) {
     };
 }
 
-/**
- * Build Navigator UI hierarchy tree from studioConfig.
- */
 export function buildNavigatorTree(studioCfg, templateName = "My Website") {
     const pages = Array.isArray(studioCfg?.pages) ? studioCfg.pages : [];
 
@@ -141,7 +162,6 @@ export function buildNavigatorTree(studioCfg, templateName = "My Website") {
                         : page.content?.[sec.id]
                     : customCfg;
 
-                // Show editable children inside hero or containers for intuitive hierarchy
                 let children = [];
                 if (isContainer) {
                     children = (customCfg?.elements || []).map((el) => ({
@@ -188,14 +208,6 @@ export function buildNavigatorTree(studioCfg, templateName = "My Website") {
     };
 }
 
-export function getPageById(studioCfg, pageId) {
-    const pages = studioCfg?.pages || [];
-    return pages.find((p) => p.id === pageId) || pages[0] || null;
-}
-
-/**
- * Resolve section config object for any node on a page.
- */
 export function getSectionData(studioCfg, pageId, sectionId) {
     if (sectionId === "navbar") return studioCfg?.navbar || {};
     if (sectionId === "footer") return studioCfg?.footer || {};
@@ -207,16 +219,42 @@ export function getSectionData(studioCfg, pageId, sectionId) {
     return page.custom?.[sectionId] || {};
 }
 
+function resolveInsertionIndex(page, anchorSectionId, position = "after") {
+    const sections = page.sections || [];
+    if (anchorSectionId) {
+        const anchorIdx = sections.findIndex((s) => s.id === anchorSectionId);
+        if (anchorIdx >= 0) {
+            if (position === "before" && sections[anchorIdx].id !== "navbar") {
+                return anchorIdx;
+            }
+            if (sections[anchorIdx].id !== "footer") {
+                return anchorIdx + 1;
+            }
+        }
+    }
+    const footerIdx = sections.findIndex((s) => s.id === "footer");
+    return footerIdx >= 0 ? footerIdx : sections.length;
+}
+
 /**
  * Insert a new Element, Container, or Section under the appropriate parent.
- * Returns { nextConfig, selectedNodeId }.
  */
-export function insertStudioItem(studioCfg, { category, itemId, pageId, targetNodeId = null }) {
+export function insertStudioItem(
+    studioCfg,
+    { category, itemId, pageId, targetNodeId = null, anchorSectionId = null, position = "after" }
+) {
     const next = structuredClone(studioCfg);
     const page = getPageById(next, pageId);
     if (!page) return { nextConfig: studioCfg, selectedNodeId: null };
 
     const existingSectionIds = new Set((page.sections || []).map((s) => s.id));
+    let selectedSecId = anchorSectionId;
+    if (!selectedSecId && typeof targetNodeId === "string") {
+        const parts = targetNodeId.split(":");
+        if ((parts[0] === "section" || parts[0] === "element") && parts[2]) {
+            selectedSecId = parts[2];
+        }
+    }
 
     if (category === "sections") {
         const created = createSectionNode(itemId, existingSectionIds);
@@ -235,9 +273,8 @@ export function insertStudioItem(studioCfg, { category, itemId, pageId, targetNo
                     },
                 };
                 if (!page.sections.some((s) => s.id === created.id)) {
-                    const footerIdx = page.sections.findIndex((s) => s.id === "footer");
-                    const idx = footerIdx >= 0 ? footerIdx : page.sections.length;
-                    page.sections.splice(idx, 0, { id: created.id, label: created.label });
+                    const insertIdx = resolveInsertionIndex(page, selectedSecId, position);
+                    page.sections.splice(insertIdx, 0, { id: created.id, label: created.label });
                 }
             }
             return {
@@ -246,8 +283,7 @@ export function insertStudioItem(studioCfg, { category, itemId, pageId, targetNo
             };
         }
 
-        const footerIdx = page.sections.findIndex((s) => s.id === "footer");
-        const insertIdx = footerIdx >= 0 ? footerIdx : page.sections.length;
+        const insertIdx = resolveInsertionIndex(page, selectedSecId, position);
         page.sections.splice(insertIdx, 0, {
             id: created.id,
             label: created.label,
@@ -262,8 +298,7 @@ export function insertStudioItem(studioCfg, { category, itemId, pageId, targetNo
 
     if (category === "containers") {
         const containerNode = createContainerNode(itemId, existingSectionIds);
-        const footerIdx = page.sections.findIndex((s) => s.id === "footer");
-        const insertIdx = footerIdx >= 0 ? footerIdx : page.sections.length;
+        const insertIdx = resolveInsertionIndex(page, selectedSecId, position);
         page.sections.splice(insertIdx, 0, {
             id: containerNode.id,
             label: containerNode.label,
@@ -277,19 +312,11 @@ export function insertStudioItem(studioCfg, { category, itemId, pageId, targetNo
     }
 
     if (category === "elements") {
-        // Resolve if targetNodeId points to an existing container (section or child element inside one)
-        let targetContainerId = null;
-        if (typeof targetNodeId === "string" && targetNodeId.startsWith("section:")) {
-            const [, , secId] = targetNodeId.split(":");
-            if (page.custom?.[secId]?.type === "container") {
-                targetContainerId = secId;
-            }
-        } else if (typeof targetNodeId === "string" && targetNodeId.startsWith("element:")) {
-            const [, , secId] = targetNodeId.split(":");
-            if (page.custom?.[secId]?.type === "container") {
-                targetContainerId = secId;
-            }
-        }
+        // Insert into Container if selectedNodeId or anchor points to a Container
+        const targetContainerId =
+            selectedSecId && page.custom?.[selectedSecId]?.type === "container"
+                ? selectedSecId
+                : null;
 
         if (targetContainerId) {
             const containerCfg = page.custom[targetContainerId];
@@ -302,11 +329,10 @@ export function insertStudioItem(studioCfg, { category, itemId, pageId, targetNo
             };
         }
 
-        // Otherwise create a dedicated Container wrapper or standalone element section so it fits cleanly on the canvas
+        // Otherwise insert directly after the currently focused section (e.g. Hero)
         const newSecId = makeElementSectionId(itemId, existingSectionIds);
         const elNode = createElementNode(itemId, new Set());
-        const footerIdx = page.sections.findIndex((s) => s.id === "footer");
-        const insertIdx = footerIdx >= 0 ? footerIdx : page.sections.length;
+        const insertIdx = resolveInsertionIndex(page, selectedSecId, position);
         page.sections.splice(insertIdx, 0, {
             id: newSecId,
             label: elNode.label,
@@ -339,20 +365,125 @@ export function insertStudioItem(studioCfg, { category, itemId, pageId, targetNo
     return { nextConfig: studioCfg, selectedNodeId: null };
 }
 
-function makeElementSectionId(itemId, existingIds) {
-    const clean = String(itemId || "el").toLowerCase().replace(/[^a-z0-9_-]/g, "");
-    let idx = 1;
-    let candidate = `el-${clean}-${idx}`;
-    while (existingIds.has(candidate)) {
-        idx += 1;
-        candidate = `el-${clean}-${idx}`;
+/**
+ * Move an element between containers (or from a standalone element section into a container)
+ * and reorder within the same container cleanly.
+ */
+export function moveStudioElement(
+    studioCfg,
+    { pageId, fromSectionId, elementId = null, toSectionId, beforeElementId = null }
+) {
+    const next = structuredClone(studioCfg);
+    const page = getPageById(next, pageId);
+    if (!page || !fromSectionId || !toSectionId) {
+        return { nextConfig: studioCfg, selectedNodeId: null };
     }
-    return candidate.slice(0, 40);
+
+    const fromSec = page.custom?.[fromSectionId];
+    const toSec = page.custom?.[toSectionId];
+    if (!fromSec || !toSec || toSec.type !== "container") {
+        return { nextConfig: studioCfg, selectedNodeId: null };
+    }
+
+    let movedEl = null;
+    if (fromSec.type === "container" && elementId) {
+        const list = [...(fromSec.elements || [])];
+        const idx = list.findIndex((el) => el.id === elementId);
+        if (idx < 0) return { nextConfig: studioCfg, selectedNodeId: null };
+        [movedEl] = list.splice(idx, 1);
+        fromSec.elements = list;
+    } else if (fromSec.type === "element") {
+        movedEl = structuredClone(
+            fromSec.element || {
+                id: elementId || fromSectionId,
+                kind: fromSec.kind,
+                label: fromSec.kind,
+                visible: fromSec.visible !== false,
+                data: fromSec.data || {},
+                styles: fromSec.styles || {},
+                layout: fromSec.layout || {},
+                responsive: fromSec.responsive || {},
+                dataSource: fromSec.dataSource || null,
+                action: fromSec.action || { type: "none", target: "" },
+                customCss: fromSec.customCss || "",
+            }
+        );
+        // Remove standalone wrapper section
+        page.sections = (page.sections || []).filter((s) => s.id !== fromSectionId);
+        delete page.custom[fromSectionId];
+    }
+
+    if (!movedEl) {
+        return { nextConfig: studioCfg, selectedNodeId: null };
+    }
+
+    const destList = [...(toSec.elements || [])];
+    // Prevent ID collision when transferring across sections
+    if (fromSectionId !== toSectionId && destList.some((e) => e.id === movedEl.id)) {
+        movedEl.id = `${movedEl.id}-${Date.now().toString(36).slice(-4)}`.slice(0, 40);
+    }
+
+    const insertIdx = beforeElementId
+        ? destList.findIndex((e) => e.id === beforeElementId)
+        : -1;
+    if (insertIdx >= 0) {
+        destList.splice(insertIdx, 0, movedEl);
+    } else {
+        destList.push(movedEl);
+    }
+    toSec.elements = destList;
+
+    return {
+        nextConfig: next,
+        selectedNodeId: `element:${page.id}:${toSectionId}:${movedEl.id}`,
+    };
 }
 
 /**
- * Update properties on a Website, Page, Section/Container, or Element node.
+ * Reorder or duplicate a child element inside a container section.
  */
+export function mutateContainerChild(studioCfg, { pageId, sectionId, elementId, action }) {
+    const next = structuredClone(studioCfg);
+    const page = getPageById(next, pageId);
+    const container = page?.custom?.[sectionId];
+    if (!container || container.type !== "container") {
+        return { nextConfig: studioCfg, selectedNodeId: null };
+    }
+
+    const list = [...(container.elements || [])];
+    const idx = list.findIndex((el) => el.id === elementId);
+    if (idx < 0) return { nextConfig: studioCfg, selectedNodeId: null };
+
+    if (action === "up" && idx > 0) {
+        const [item] = list.splice(idx, 1);
+        list.splice(idx - 1, 0, item);
+        container.elements = list;
+        return { nextConfig: next, selectedNodeId: `element:${page.id}:${sectionId}:${item.id}` };
+    }
+    if (action === "down" && idx < list.length - 1) {
+        const [item] = list.splice(idx, 1);
+        list.splice(idx + 1, 0, item);
+        container.elements = list;
+        return { nextConfig: next, selectedNodeId: `element:${page.id}:${sectionId}:${item.id}` };
+    }
+    if (action === "duplicate") {
+        const orig = list[idx];
+        const copy = structuredClone(orig);
+        copy.id = `${orig.id}-copy-${Date.now().toString(36).slice(-3)}`.slice(0, 40);
+        copy.label = `${orig.label || orig.kind} Copy`;
+        list.splice(idx + 1, 0, copy);
+        container.elements = list;
+        return { nextConfig: next, selectedNodeId: `element:${page.id}:${sectionId}:${copy.id}` };
+    }
+    if (action === "delete") {
+        list.splice(idx, 1);
+        container.elements = list;
+        return { nextConfig: next, selectedNodeId: `section:${page.id}:${sectionId}` };
+    }
+
+    return { nextConfig: studioCfg, selectedNodeId: null };
+}
+
 export function updateStudioNode(studioCfg, nodeId, patchFn) {
     const next = structuredClone(studioCfg);
 
@@ -430,7 +561,9 @@ export function updateStudioNode(studioCfg, nodeId, patchFn) {
 }
 
 export function deleteStudioNode(studioCfg, nodeId) {
-    if (!nodeId || nodeId === "website") return { nextConfig: studioCfg, fallbackNodeId: "website" };
+    if (!nodeId || nodeId === "website") {
+        return { nextConfig: studioCfg, fallbackNodeId: "website" };
+    }
     const next = structuredClone(studioCfg);
     const parts = nodeId.split(":");
     const kind = parts[0];
@@ -501,4 +634,71 @@ export function moveStudioSection(studioCfg, pageId, sectionId, direction) {
     list.splice(targetIdx, 0, item);
     page.sections = list;
     return next;
+}
+
+/**
+ * Apply active breakpoint (`desktop` | `tablet` | `mobile`) visibility and responsive
+ * typography/layout overrides onto the rendered page projection.
+ */
+export function applyViewportProjection(projectedConfig, viewport = "desktop") {
+    if (!projectedConfig?.custom) return projectedConfig;
+    const hideKey =
+        viewport === "mobile"
+            ? "hideOnMobile"
+            : viewport === "tablet"
+            ? "hideOnTablet"
+            : "hideOnDesktop";
+
+    const nextCustom = {};
+    for (const [secId, secCfg] of Object.entries(projectedConfig.custom)) {
+        if (!secCfg || typeof secCfg !== "object") {
+            nextCustom[secId] = secCfg;
+            continue;
+        }
+        const secHidden = Boolean(secCfg?.responsive?.[hideKey]);
+        const nextSec = {
+            ...secCfg,
+            ...(secHidden ? { visible: false } : {}),
+        };
+
+        if (secCfg.type === "container" && Array.isArray(secCfg.elements)) {
+            nextSec.elements = secCfg.elements.map((el) => {
+                const bpPatch = el?.responsive?.[viewport] || {};
+                const elHidden = Boolean(el?.responsive?.[hideKey]);
+                return {
+                    ...el,
+                    visible: elHidden ? false : el.visible,
+                    styles: {
+                        ...(el.styles || {}),
+                        ...(bpPatch.fontSize ? { fontSize: bpPatch.fontSize } : {}),
+                    },
+                    layout: {
+                        ...(el.layout || {}),
+                        ...(bpPatch.textAlign ? { textAlign: bpPatch.textAlign } : {}),
+                        ...(bpPatch.paddingTop ? { paddingTop: bpPatch.paddingTop } : {}),
+                        ...(bpPatch.paddingBottom ? { paddingBottom: bpPatch.paddingBottom } : {}),
+                    },
+                };
+            });
+        } else if (secCfg.type === "element") {
+            const bpPatch = secCfg?.responsive?.[viewport] || {};
+            nextSec.styles = {
+                ...(secCfg.styles || {}),
+                ...(bpPatch.fontSize ? { fontSize: bpPatch.fontSize } : {}),
+            };
+            nextSec.layout = {
+                ...(secCfg.layout || {}),
+                ...(bpPatch.textAlign ? { textAlign: bpPatch.textAlign } : {}),
+                ...(bpPatch.paddingTop ? { paddingTop: bpPatch.paddingTop } : {}),
+                ...(bpPatch.paddingBottom ? { paddingBottom: bpPatch.paddingBottom } : {}),
+            };
+        }
+
+        nextCustom[secId] = nextSec;
+    }
+
+    return {
+        ...projectedConfig,
+        custom: nextCustom,
+    };
 }

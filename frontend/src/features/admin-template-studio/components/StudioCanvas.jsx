@@ -11,6 +11,8 @@ export default function StudioCanvas({ studio }) {
         selectedNodeId,
         selectNode,
         insertItem,
+        moveElement,
+        mutateChildElement,
         moveSection,
         deleteNode,
     } = studio;
@@ -25,6 +27,8 @@ export default function StudioCanvas({ studio }) {
                 selectedNodeId={selectedNodeId}
                 onSelectNode={selectNode}
                 onDropInsert={(payload) => insertItem(payload)}
+                onMoveElement={moveElement}
+                onMutateChildElement={mutateChildElement}
                 onMoveSection={moveSection}
                 onDeleteNode={deleteNode}
             />

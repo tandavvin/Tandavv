@@ -1,6 +1,6 @@
 // src/features/admin-template-studio/navigator/NavigatorTree.jsx
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import NavigatorNode from "./NavigatorNode";
 import { collectExpandableIds } from "./navigatorUtils";
@@ -12,14 +12,32 @@ export default function NavigatorTree({
     onToggleVisible,
     onDeleteNode,
     onAddPage,
+    onDropOnNode,
 }) {
-    const [expandedIds, setExpandedIds] = useState(() => collectExpandableIds(tree));
+    const [collapsedIds, setCollapsedIds] = useState(() => new Set());
     const [addingPage, setAddingPage] = useState(false);
     const [pageName, setPageName] = useState("");
     const [pageSlug, setPageSlug] = useState("");
 
+    const expandedIds = useMemo(() => {
+        const all = collectExpandableIds(tree);
+        for (const id of collapsedIds) {
+            all.delete(id);
+        }
+        // Always keep ancestors of selectedNodeId expanded so Canvas -> Navigator stays synced
+        if (selectedNodeId) {
+            all.add("website");
+            const parts = selectedNodeId.split(":");
+            if (parts[1]) all.add(`page:${parts[1]}`);
+            if (parts[0] === "element" && parts[1] && parts[2]) {
+                all.add(`section:${parts[1]}:${parts[2]}`);
+            }
+        }
+        return all;
+    }, [tree, collapsedIds, selectedNodeId]);
+
     const toggleExpand = (nodeId) => {
-        setExpandedIds((prev) => {
+        setCollapsedIds((prev) => {
             const next = new Set(prev);
             if (next.has(nodeId)) next.delete(nodeId);
             else next.add(nodeId);
@@ -53,6 +71,7 @@ export default function NavigatorTree({
                     onSelectNode={onSelectNode}
                     onToggleVisible={onToggleVisible}
                     onDeleteNode={onDeleteNode}
+                    onDropOnNode={onDropOnNode}
                 />
             </div>
 

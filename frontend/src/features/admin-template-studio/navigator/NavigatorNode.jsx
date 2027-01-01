@@ -1,5 +1,6 @@
 // src/features/admin-template-studio/navigator/NavigatorNode.jsx
 
+import { useState } from "react";
 import {
     ChevronDown,
     ChevronRight,
@@ -13,6 +14,7 @@ import {
     Trash2,
 } from "lucide-react";
 import { getNodeBadge } from "./navigatorUtils";
+import { hasStudioDrag, readStudioDrag, startStudioDrag } from "../canvas/DragDropManager";
 
 function NodeIcon({ nodeType, isSelected }) {
     const cls = isSelected ? "text-[#EA580C]" : "text-slate-400";
@@ -39,7 +41,10 @@ export default function NavigatorNode({
     onSelectNode,
     onToggleVisible,
     onDeleteNode,
+    onDropOnNode,
 }) {
+    const [dragOver, setDragOver] = useState(false);
+
     const hasChildren = Array.isArray(node.children) && node.children.length > 0;
     const isExpanded = expandedIds.has(node.nodeId);
     const isSelected = selectedNodeId === node.nodeId;
@@ -54,12 +59,63 @@ export default function NavigatorNode({
         node.nodeType === "container" ||
         (node.nodeType === "section" && node.sectionId !== "navbar");
 
+    const isDraggable = node.nodeType === "element";
+    const isContainerDropTarget = node.nodeType === "container" || node.nodeType === "element";
+
     return (
         <div>
             <div
                 style={{ paddingLeft: `${depth * 14 + 8}px` }}
+                draggable={isDraggable}
+                onDragStart={
+                    isDraggable
+                        ? (e) => {
+                              e.stopPropagation();
+                              const isStandalone = node.sectionId?.startsWith("el-");
+                              startStudioDrag(
+                                  e,
+                                  isStandalone
+                                      ? {
+                                            moveExistingSectionElement: true,
+                                            fromSectionId: node.sectionId,
+                                        }
+                                      : {
+                                            moveExistingChild: true,
+                                            fromSectionId: node.sectionId,
+                                            elementId: node.elementId,
+                                        }
+                              );
+                          }
+                        : undefined
+                }
+                onDragOver={
+                    isContainerDropTarget
+                        ? (e) => {
+                              if (hasStudioDrag(e)) {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  setDragOver(true);
+                              }
+                          }
+                        : undefined
+                }
+                onDragLeave={() => setDragOver(false)}
+                onDrop={
+                    isContainerDropTarget
+                        ? (e) => {
+                              setDragOver(false);
+                              const payload = readStudioDrag(e);
+                              if (!payload) return;
+                              e.preventDefault();
+                              e.stopPropagation();
+                              onDropOnNode?.(node, payload);
+                          }
+                        : undefined
+                }
                 className={`group flex items-center gap-1.5 rounded-lg py-1.5 pr-2 text-xs transition cursor-pointer ${
-                    isSelected
+                    dragOver
+                        ? "bg-orange-100 ring-1 ring-[#EA580C]"
+                        : isSelected
                         ? "bg-orange-50 font-semibold text-[#EA580C]"
                         : "text-slate-700 hover:bg-slate-100"
                 }`}
@@ -140,6 +196,7 @@ export default function NavigatorNode({
                             onSelectNode={onSelectNode}
                             onToggleVisible={onToggleVisible}
                             onDeleteNode={onDeleteNode}
+                            onDropOnNode={onDropOnNode}
                         />
                     ))}
                 </div>
