@@ -458,7 +458,7 @@ export default function TemplatePreview({ mode = "dashboard" } = {}) {
 
             {/* Responsive Storefront Frame */}
             <main
-                className={`flex min-h-0 flex-1 items-start justify-center overflow-auto bg-slate-950 transition-all duration-300 ${
+                className={`studio-canvas-scroll min-h-0 flex-1 overflow-auto bg-slate-950 transition-all duration-300 ${
                     isFullscreen ? "p-0" : "p-3 sm:p-6"
                 }`}
             >
@@ -468,7 +468,7 @@ export default function TemplatePreview({ mode = "dashboard" } = {}) {
                         maxWidth: currentViewport.maxWidth,
                         height: "100%",
                     }}
-                    className={`relative shrink-0 overflow-hidden bg-white transition-all duration-300 ${
+                    className={`relative mx-auto min-h-0 shrink-0 overflow-hidden bg-white transition-all duration-300 ${
                         isFullscreen
                             ? "rounded-none"
                             : "rounded-2xl border border-slate-800 shadow-2xl"
@@ -477,7 +477,7 @@ export default function TemplatePreview({ mode = "dashboard" } = {}) {
                     <div
                         ref={previewContainerRef}
                         onClickCapture={handlePreviewClickCapture}
-                        className="h-full w-full overflow-y-auto overflow-x-hidden bg-white"
+                        className="studio-canvas-scroll h-full w-full overflow-y-scroll overflow-x-auto bg-white"
                     >
                         <WebsiteRenderer
                             templateSlug={template?.slug || templateId}

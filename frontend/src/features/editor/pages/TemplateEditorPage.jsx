@@ -995,7 +995,7 @@ export default function TemplateEditor() {
                 navigate={navigate}
             />
 
-            <div className="flex flex-1 overflow-hidden relative">
+            <div className="relative flex min-h-0 flex-1 overflow-hidden">
                 <EditorSidebar
                     leftWidth={leftWidth}
                     config={config}
@@ -1038,13 +1038,15 @@ export default function TemplateEditor() {
                     className="w-1 cursor-col-resize bg-gray-200 hover:bg-orange-500 transition-colors z-10"
                 />
 
-                <main className="flex flex-1 flex-col overflow-hidden bg-gray-200 relative">
-                    <div className="flex-1 overflow-auto p-8 flex items-start justify-center [scrollbar-width:thin]">
-                        <div
-                            className={`bg-white shadow-2xl transition-all duration-300 rounded-lg overflow-hidden my-auto ${PREVIEW_MODES.find((m) => m.id === viewport)?.width ||
-                                "w-full h-full min-h-full"
+                <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-gray-200">
+                    <div className="studio-canvas-scroll min-h-0 flex-1 overflow-y-scroll overflow-x-auto">
+                        <div className="min-h-full min-w-full p-4 pb-16 sm:p-8 sm:pb-20">
+                            <div
+                                className={`relative mx-auto min-h-[680px] shrink-0 overflow-x-clip rounded-lg bg-white shadow-2xl transition-[width] duration-300 ${
+                                    PREVIEW_MODES.find((m) => m.id === viewport)?.width ||
+                                    "w-full"
                                 }`}
-                        >
+                            >
                             <WebsiteRenderer
                                 templateSlug={config?.templateId}
                                 config={config}
@@ -1091,6 +1093,7 @@ export default function TemplateEditor() {
                                 isLoggedIn={false}
                                 user={user}
                             />
+                            </div>
                         </div>
                     </div>
                 </main>
