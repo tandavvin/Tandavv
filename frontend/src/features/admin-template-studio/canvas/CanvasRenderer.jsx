@@ -74,7 +74,6 @@ export default function CanvasRenderer({
     studioConfig,
     activePage,
     viewport = "desktop",
-    onChangeViewport,
     zoom = 100,
     onChangeZoom,
     panX = 24,
@@ -83,7 +82,7 @@ export default function CanvasRenderer({
     onChangePanY,
     panMode = false,
     onTogglePanMode,
-    artboardView = "single",
+    artboardView = "all",
     onToggleArtboardView,
     showRulers = false,
     onToggleRulers,
@@ -439,10 +438,6 @@ export default function CanvasRenderer({
                 activePage={activePage}
                 viewport={viewport}
                 customWidth={customWidth}
-                onChangeViewport={(nextVp) => {
-                    setCustomWidth(null);
-                    onChangeViewport?.(nextVp);
-                }}
                 artboardView={artboardView}
                 onToggleArtboardView={() =>
                     onToggleArtboardView?.((v) => (v === "all" ? "single" : "all"))

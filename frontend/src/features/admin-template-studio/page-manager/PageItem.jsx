@@ -12,6 +12,7 @@ import {
     EyeOff,
     Settings2,
     ExternalLink,
+    Layers3,
     Check,
     X,
 } from "lucide-react";
@@ -30,6 +31,7 @@ export default function PageItem({
     onMove,
     onToggleNav,
     onOpenSettings,
+    onOpenNavigator,
     onPreview,
 }) {
     const [editing, setEditing] = useState(false);
@@ -149,14 +151,24 @@ export default function PageItem({
                             </div>
                         </button>
 
-                        <button
-                            type="button"
-                            title="Page settings & SEO"
-                            onClick={() => onOpenSettings?.(page.id)}
-                            className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-800"
-                        >
-                            <Settings2 size={13} />
-                        </button>
+                        <div className="flex items-center gap-0.5">
+                            <button
+                                type="button"
+                                title="Inspect page layers in Navigator"
+                                onClick={() => onOpenNavigator?.(page.id)}
+                                className="rounded p-1 text-slate-400 hover:bg-orange-50 hover:text-[#EA580C]"
+                            >
+                                <Layers3 size={13} />
+                            </button>
+                            <button
+                                type="button"
+                                title="Page settings & SEO"
+                                onClick={() => onOpenSettings?.(page.id)}
+                                className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-800"
+                            >
+                                <Settings2 size={13} />
+                            </button>
+                        </div>
                     </div>
 
                     <div className="mt-2 flex flex-wrap items-center justify-between gap-1 border-t border-slate-100 pt-1.5 text-[10px]">

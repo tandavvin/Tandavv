@@ -19,6 +19,7 @@ export default function PagesPanel({
     onTogglePageNav,
     onUpdatePageSeo,
     onPreviewPage,
+    onOpenNavigator,
     onOpenMultiPageOverview,
 }) {
     const [settingsPageId, setSettingsPageId] = useState(null);
@@ -71,6 +72,7 @@ export default function PagesPanel({
                         onReorderPage={onReorderPage}
                         onTogglePageNav={onTogglePageNav}
                         onOpenSettings={(pid) => setSettingsPageId(pid)}
+                        onOpenNavigator={onOpenNavigator}
                         onPreviewPage={onPreviewPage}
                     />
                 )}

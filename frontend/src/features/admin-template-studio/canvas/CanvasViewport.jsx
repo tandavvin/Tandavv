@@ -93,6 +93,60 @@ export default function CanvasViewport({
         [onChangeTransform]
     );
 
+    // Non-passive wheel listener so mouse/trackpad zoom & pan stay strictly isolated to the Canvas
+    useEffect(() => {
+        const vpEl = internalViewportRef.current;
+        if (!vpEl) return undefined;
+
+        const handleNativeWheel = (e) => {
+            const cur = latestTransformRef.current;
+            const currentScale = clampZoom(cur.zoom / 100);
+
+            if (e.ctrlKey || e.metaKey) {
+                e.preventDefault();
+                e.stopPropagation();
+                const factor = e.deltaY < 0 ? 1.08 : 0.92;
+                const nextScale = clampZoom(currentScale * factor);
+                const result = zoomToCursor({
+                    clientX: e.clientX,
+                    clientY: e.clientY,
+                    viewportRect: vpEl.getBoundingClientRect(),
+                    panX: cur.panX,
+                    panY: cur.panY,
+                    zoom: currentScale,
+                    nextZoom: nextScale,
+                });
+                const nextTransform = {
+                    panX: result.panX,
+                    panY: result.panY,
+                    zoom: Math.round(result.zoom * 100),
+                };
+                latestTransformRef.current = nextTransform;
+                onChangeTransform?.(nextTransform);
+                return;
+            }
+
+            // Standard mouse wheel / trackpad 2-axis pan inside Canvas only
+            e.preventDefault();
+            e.stopPropagation();
+            const deltaX = e.shiftKey && e.deltaX === 0 ? e.deltaY : e.deltaX;
+            const deltaY = e.shiftKey && e.deltaX === 0 ? 0 : e.deltaY;
+
+            const nextTransform = {
+                panX: Math.round(cur.panX - deltaX),
+                panY: Math.round(cur.panY - deltaY),
+                zoom: cur.zoom,
+            };
+            latestTransformRef.current = nextTransform;
+            scheduleTransform(nextTransform);
+        };
+
+        vpEl.addEventListener("wheel", handleNativeWheel, { passive: false });
+        return () => {
+            vpEl.removeEventListener("wheel", handleNativeWheel);
+        };
+    }, [onChangeTransform, scheduleTransform]);
+
     const isPanInteractionActive = panMode || spacePressed;
 
     const handlePointerDown = (e) => {
@@ -139,46 +193,6 @@ export default function CanvasViewport({
         }
     };
 
-    const handleWheel = (e) => {
-        const vpEl = internalViewportRef.current;
-        if (!vpEl) return;
-
-        const cur = latestTransformRef.current;
-        const currentScale = clampZoom(cur.zoom / 100);
-
-        if (e.ctrlKey || e.metaKey) {
-            e.preventDefault();
-            const factor = e.deltaY < 0 ? 1.08 : 0.92;
-            const nextScale = clampZoom(currentScale * factor);
-            const result = zoomToCursor({
-                clientX: e.clientX,
-                clientY: e.clientY,
-                viewportRect: vpEl.getBoundingClientRect(),
-                panX: cur.panX,
-                panY: cur.panY,
-                zoom: currentScale,
-                nextZoom: nextScale,
-            });
-            onChangeTransform?.({
-                panX: result.panX,
-                panY: result.panY,
-                zoom: Math.round(result.zoom * 100),
-            });
-            return;
-        }
-
-        // Standard mouse wheel / trackpad 2-finger pan
-        e.preventDefault();
-        const deltaX = e.shiftKey && e.deltaX === 0 ? e.deltaY : e.deltaX;
-        const deltaY = e.shiftKey && e.deltaX === 0 ? 0 : e.deltaY;
-
-        scheduleTransform({
-            panX: Math.round(cur.panX - deltaX),
-            panY: Math.round(cur.panY - deltaY),
-            zoom: cur.zoom,
-        });
-    };
-
     const scale = clampZoom(zoom / 100);
 
     return (
@@ -188,7 +202,6 @@ export default function CanvasViewport({
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
-            onWheel={handleWheel}
             onDragOver={onDragOver}
             onDragLeave={onDragLeave}
             onDrop={onDrop}

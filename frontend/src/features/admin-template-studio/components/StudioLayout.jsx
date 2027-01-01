@@ -26,6 +26,8 @@ export default function StudioLayout({ studio, onBack }) {
         selectAllOnPage,
         deleteSelectedNodes,
         saveDraft,
+        zoom,
+        setZoom,
         studioConfig,
         selectedPageId,
         selectNode,
@@ -33,6 +35,17 @@ export default function StudioLayout({ studio, onBack }) {
         isMultiPageOverviewOpen,
         setIsMultiPageOverviewOpen,
     } = studio;
+
+    useEffect(() => {
+        // Prevent Ctrl+Wheel / trackpad pinch browser zoom across Studio sidebars/header
+        const blockBrowserPinchZoom = (e) => {
+            if (e.ctrlKey || e.metaKey) {
+                e.preventDefault();
+            }
+        };
+        window.addEventListener("wheel", blockBrowserPinchZoom, { passive: false });
+        return () => window.removeEventListener("wheel", blockBrowserPinchZoom);
+    }, []);
 
     useEffect(() => {
         const handleKeyDown = (e) => {
@@ -82,6 +95,21 @@ export default function StudioLayout({ studio, onBack }) {
                 selectAllOnPage?.();
                 return;
             }
+            if (mod && (key === "=" || key === "+")) {
+                e.preventDefault();
+                setZoom?.(Math.min(200, Math.round((zoom || 100) + 10)));
+                return;
+            }
+            if (mod && key === "-") {
+                e.preventDefault();
+                setZoom?.(Math.max(25, Math.round((zoom || 100) - 10)));
+                return;
+            }
+            if (mod && key === "0") {
+                e.preventDefault();
+                setZoom?.(100);
+                return;
+            }
             if (e.key === "Delete" || e.key === "Backspace") {
                 e.preventDefault();
                 deleteSelectedNodes?.();
@@ -99,7 +127,9 @@ export default function StudioLayout({ studio, onBack }) {
         redo,
         saveDraft,
         selectAllOnPage,
+        setZoom,
         undo,
+        zoom,
     ]);
 
     return (

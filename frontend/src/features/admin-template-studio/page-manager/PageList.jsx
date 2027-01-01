@@ -17,6 +17,7 @@ export default function PageList({
     onReorderPage,
     onTogglePageNav,
     onOpenSettings,
+    onOpenNavigator,
     onPreviewPage,
 }) {
     const [creating, setCreating] = useState(false);
@@ -55,6 +56,7 @@ export default function PageList({
                     onMove={onReorderPage}
                     onToggleNav={onTogglePageNav}
                     onOpenSettings={onOpenSettings}
+                    onOpenNavigator={onOpenNavigator}
                     onPreview={onPreviewPage}
                 />
             ))}

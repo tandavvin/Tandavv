@@ -4,9 +4,6 @@ import {
     ZoomIn,
     ZoomOut,
     Maximize2,
-    Monitor,
-    Tablet,
-    Smartphone,
     Ruler,
     Grid3X3,
     Magnet,
@@ -29,8 +26,7 @@ export default function CanvasToolbar({
     activePage,
     viewport = "desktop",
     customWidth = null,
-    onChangeViewport,
-    artboardView = "single",
+    artboardView = "all",
     onToggleArtboardView,
     panMode = false,
     onTogglePanMode,
@@ -94,31 +90,6 @@ export default function CanvasToolbar({
                         {artboardView === "all" ? "All Artboards" : "Single Page"}
                     </span>
                 </button>
-
-                <div className="hidden items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 sm:inline-flex">
-                    {[
-                        { id: "desktop", label: "Desktop (1440px)", Icon: Monitor },
-                        { id: "tablet", label: "Tablet (768px)", Icon: Tablet },
-                        { id: "mobile", label: "Mobile (390px)", Icon: Smartphone },
-                    ].map(({ id, label, Icon }) => {
-                        const active = viewport === id;
-                        return (
-                            <button
-                                key={id}
-                                type="button"
-                                title={label}
-                                onClick={() => onChangeViewport?.(id)}
-                                className={`rounded p-1 transition ${
-                                    active
-                                        ? "bg-white text-[#EA580C] shadow-2xs"
-                                        : "text-slate-500 hover:text-slate-900"
-                                }`}
-                            >
-                                <Icon size={13} />
-                            </button>
-                        );
-                    })}
-                </div>
 
                 <span className="hidden text-[11px] font-medium text-slate-400 lg:inline">
                     {widthDisplay}

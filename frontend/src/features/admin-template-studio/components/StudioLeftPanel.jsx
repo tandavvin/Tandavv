@@ -178,6 +178,10 @@ export default function StudioLeftPanel({ studio }) {
                         onReorderPage={reorderPage}
                         onTogglePageNav={togglePageNav}
                         onUpdatePageSeo={updatePageSeo}
+                        onOpenNavigator={(pid) => {
+                            selectNode(`page:${pid}`);
+                            setLeftMode("navigator");
+                        }}
                         onPreviewPage={(pid) => {
                             selectNode(`page:${pid}`);
                             setIsFullscreenPreview(true);
@@ -207,7 +211,6 @@ export default function StudioLeftPanel({ studio }) {
                             });
                         }}
                         onDeleteNode={deleteNode}
-                        onAddPage={addPage}
                         onDropOnNode={handleDropOnNavigatorNode}
                     />
                 )}
