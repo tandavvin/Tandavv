@@ -6,7 +6,6 @@ import {
   Check,
   ChevronDown,
   ShieldCheck,
-  Sparkles,
   Zap,
   Store,
   Headphones,
@@ -63,7 +62,7 @@ const plans = [
     description: "Advanced tools for businesses ready to scale.",
     monthlyPrice: 1499,
     annualPrice: 1199,
-    icon: Sparkles,
+    icon: ShieldCheck,
     popular: false,
     features: [
       "Everything in Pro",

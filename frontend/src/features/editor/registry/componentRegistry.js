@@ -254,11 +254,11 @@ const RAW_ELEMENTS_CATALOG = [
         group: "basic",
         uiCategory: "Media",
         requiredPlan: "starter",
-        iconName: "Sparkles",
+        iconName: "Star",
         previewType: "icon",
         actionType: "element",
         elementKind: "icon",
-        elementOverrides: { icon: "sparkles", size: "lg", shape: "soft", align: "center" },
+        elementOverrides: { icon: "star", size: "lg", shape: "soft", align: "center" },
     },
 
     // =========================================================================

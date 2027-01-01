@@ -1,6 +1,6 @@
 //Common_Templates/Hero/Banner.jsx
 
-import { HiArrowRight, HiSparkles } from "react-icons/hi";
+import { HiArrowRight } from "react-icons/hi";
 import SmartLink from "../../components/SmartLink";
 import { ITEMS_ALIGN, JUSTIFY_ALIGN, TEXT_ALIGN } from "../../utils/sectionStyles";
 import HeroShell from "./HeroShell";
@@ -26,7 +26,7 @@ function Banner({
             <div className={`relative mx-auto flex max-w-5xl flex-col px-6 py-16 @xl:py-24 ${ITEMS_ALIGN[align] || ""} ${TEXT_ALIGN[align] || ""}`}>
                 {eyebrow && (
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-white/80 px-3 py-1 text-xs font-semibold text-brand-600 shadow-xs">
-                        <HiSparkles className="h-3.5 w-3.5" /> {eyebrow}
+                        {eyebrow}
                     </span>
                 )}
 

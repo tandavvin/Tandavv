@@ -6,7 +6,7 @@ import {
     PanelsTopLeft,
     Plus,
     Search,
-    Sparkles,
+    LayoutTemplate,
     ArrowRight,
     Loader2,
     AlertCircle,
@@ -57,7 +57,7 @@ export default function StudioDashboard() {
             <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                 <div>
                     <div className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#EA580C]">
-                        <Sparkles size={12} />
+                        <LayoutTemplate size={12} />
                         Admin Template Studio
                     </div>
                     <h1 className="mt-2 text-2xl font-bold text-slate-900">

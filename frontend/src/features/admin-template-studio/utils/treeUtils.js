@@ -51,6 +51,7 @@ export function normalizeStudioConfig(rawConfig = {}, fallbackName = "Untitled T
                   name: p.name || (isHome ? "Home" : `Page ${idx + 1}`),
                   slug: isHome ? "/" : p.slug || `/page-${idx + 1}`,
                   isHomePage: isHome,
+                  showInNav: p.showInNav !== false,
                   sections: Array.isArray(p.sections) ? p.sections : [],
                   content: p.content && typeof p.content === "object" ? p.content : {},
                   custom: p.custom && typeof p.custom === "object" ? p.custom : {},

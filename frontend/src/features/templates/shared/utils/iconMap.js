@@ -4,7 +4,7 @@
 
 import {
     HiBadgeCheck, HiCash, HiChatAlt2, HiCheckCircle, HiClock, HiCube, HiFire, HiGift, HiGlobe,
-    HiHeart, HiLightningBolt, HiLockClosed, HiPuzzle, HiShieldCheck, HiSparkles, HiStar, HiSupport,
+    HiHeart, HiLightningBolt, HiLockClosed, HiPuzzle, HiShieldCheck, HiStar, HiSupport,
     HiThumbUp, HiTruck,
 } from "react-icons/hi";
 
@@ -19,7 +19,6 @@ export const ICONS = {
     clock: HiClock,
     globe: HiGlobe,
     check: HiCheckCircle,
-    sparkles: HiSparkles,
     cube: HiCube,
     chat: HiChatAlt2,
     cash: HiCash,

@@ -12,7 +12,6 @@ import {
     Loader2,
     RefreshCw,
     Store,
-    Sparkles,
     XCircle,
 } from "lucide-react";
 
@@ -559,7 +558,7 @@ export default function TemplateCheckout() {
                 </Link>
 
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 px-3 py-1 text-xs font-semibold text-[#FF7200]">
-                    <Sparkles size={13} />
+                    <CreditCard size={13} />
                     Template Checkout
                 </span>
             </div>

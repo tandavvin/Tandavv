@@ -416,7 +416,7 @@ function SectionFrame({
             onClickCapture={(e) => {
                 if (e.target.closest?.("a[href]")) e.preventDefault();
             }}
-            onClick={(e) => onSelect?.(id, e.target, e.currentTarget)}
+            onClick={(e) => onSelect?.(id, e.target, e.currentTarget, e)}
             className={`group/section relative scroll-mt-24 ${className} ${
                 active
                     ? "outline-2 -outline-offset-2 outline-orange-500"
@@ -635,9 +635,12 @@ export default function SectionRenderer({
                     ? selectedElement?.elementLabel || ""
                     : ""
             }
-            onSelect={(id, target, currentTarget) => {
+            onSelect={(id, target, currentTarget, event) => {
                 const resolved = resolveClickedElement(id, target, currentTarget, config);
-                onSelectSection?.(id, resolved);
+                onSelectSection?.(id, {
+                    ...(resolved || {}),
+                    shiftKey: Boolean(event?.shiftKey),
+                });
             }}
             onMutateSection={onMutateSection}
             onDropComponent={onDropComponent}

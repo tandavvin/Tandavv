@@ -11,7 +11,6 @@ import {
     CreditCard,
     LayoutTemplate,
     Calendar,
-    Sparkles,
 } from "lucide-react";
 
 import PaymentStatus from "../../marketplace/components/PaymentStatus";
@@ -426,7 +425,7 @@ export default function PurchaseDetails() {
                     {subscription && (
                         <section className="space-y-3 rounded-2xl border border-gray-200 bg-white p-5 sm:p-6">
                             <div className="flex items-center gap-2">
-                                <Sparkles size={18} className="text-[#FF7200]" />
+                                <CreditCard size={18} className="text-[#FF7200]" />
                                 <h2 className="text-base font-bold text-gray-900">
                                     Subscription Details
                                 </h2>

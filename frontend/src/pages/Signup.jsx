@@ -245,7 +245,7 @@ function Signup() {
                 <div className="relative">
 
                     <span className="inline-flex items-center gap-2 rounded-full bg-orange-100 text-orange-700 px-4 py-1.5 text-xs font-semibold">
-                        ⚡ Start Building Your Online Presence
+                        Start Building Your Online Presence
                     </span>
 
                     <h1 className="mt-6 text-4xl xl:text-5xl font-extrabold leading-[1.1] tracking-tight">

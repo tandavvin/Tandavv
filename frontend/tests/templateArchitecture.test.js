@@ -51,6 +51,11 @@ try {
         studioPropRegMod,
         studioApiRegMod,
         studioRespMapMod,
+        studioPageMgrMod,
+        studioCopyMod,
+        studioDupMod,
+        studioPasteMod,
+        studioSecLibMod,
     ] = await Promise.all([
         load("/src/features/editor/config/storeConfig.js"),
         load("/src/features/editor/state/pageState.js"),
@@ -74,6 +79,11 @@ try {
         load("/src/features/admin-template-studio/registry/propertyRegistry.js"),
         load("/src/features/admin-template-studio/api-library/apiRegistryService.js"),
         load("/src/features/admin-template-studio/api-library/responseMapper.js"),
+        load("/src/features/admin-template-studio/page-manager/pageManagerService.js"),
+        load("/src/features/admin-template-studio/clipboard/copyNode.js"),
+        load("/src/features/admin-template-studio/clipboard/duplicateNode.js"),
+        load("/src/features/admin-template-studio/clipboard/pasteNode.js"),
+        load("/src/features/admin-template-studio/section-library/sectionLibraryService.js"),
     ]);
 
     const { configFromDoc, configToPayload, createPage } = storeConfigMod;
@@ -718,6 +728,126 @@ try {
         assert.equal(navContB.children.length, 1);
         const serialized = serializeStudioConfig(cfg);
         assert.equal(serialized.customSections[contBSecId].elements[0].id, btnElId);
+    });
+
+    await test("Admin Template Studio Page Manager, Clipboard (cross-page copy/paste/duplicate with ID regeneration) & Section Library work cleanly", async () => {
+        const { normalizeStudioConfig, insertStudioItem } = studioTreeMod;
+        const { validateStudioTemplate } = studioValidatorMod;
+        const {
+            createPageInStudio,
+            renamePageInStudio,
+            updatePageSlugInStudio,
+            duplicatePageInStudio,
+            setHomepageInStudio,
+            reorderPageInStudio,
+            togglePageNavVisibilityInStudio,
+            updatePageSeoInStudio,
+            deletePageInStudio,
+        } = studioPageMgrMod;
+        const { extractCopyPayload } = studioCopyMod;
+        const { duplicateStudioNode } = studioDupMod;
+        const { pasteStudioPayload } = studioPasteMod;
+        const { saveSectionToLibrary, listSavedSections, deleteLibrarySection } = studioSecLibMod;
+
+        let cfg = normalizeStudioConfig({}, "Multi Page Visual Studio");
+
+        // 1. Page Manager lifecycle: Create -> Rename -> Update Slug -> Nav Visibility -> SEO
+        const createdAbout = createPageInStudio(cfg, { name: "About Us", slug: "/about" });
+        cfg = createdAbout.nextConfig;
+        const aboutId = createdAbout.createdPage.id;
+        assert.equal(cfg.pages.length, 2);
+
+        cfg = renamePageInStudio(cfg, aboutId, "About Company");
+        const slugRes = updatePageSlugInStudio(cfg, aboutId, "/company");
+        assert.equal(slugRes.error, "");
+        cfg = slugRes.nextConfig;
+        cfg = togglePageNavVisibilityInStudio(cfg, aboutId);
+        cfg = updatePageSeoInStudio(cfg, aboutId, { title: "About Company SEO" });
+
+        const aboutPage = cfg.pages.find((p) => p.id === aboutId);
+        assert.equal(aboutPage.name, "About Company");
+        assert.equal(aboutPage.slug, "/company");
+        assert.equal(aboutPage.showInNav, false);
+        assert.equal(aboutPage.seo.title, "About Company SEO");
+
+        // 2. Duplicate page & verify fresh non-colliding IDs
+        const contOnHome = insertStudioItem(cfg, {
+            category: "containers",
+            itemId: "grid",
+            pageId: "home",
+        });
+        cfg = contOnHome.nextConfig;
+        const homeSecId = contOnHome.selectedNodeId.split(":")[2];
+        const btnOnHome = insertStudioItem(cfg, {
+            category: "elements",
+            itemId: "button",
+            pageId: "home",
+            targetNodeId: contOnHome.selectedNodeId,
+        });
+        cfg = btnOnHome.nextConfig;
+
+        const dupHomeRes = duplicatePageInStudio(cfg, "home");
+        cfg = dupHomeRes.nextConfig;
+        assert.equal(cfg.pages.length, 3);
+        assert.equal(dupHomeRes.duplicatedPage.isHomePage, false);
+        assert.notEqual(dupHomeRes.duplicatedPage.slug, "/");
+
+        // 3. Copy section from Home & paste onto About Company (cross-page with ID regeneration)
+        const secClipboard = extractCopyPayload(cfg, `section:home:${homeSecId}`);
+        assert.equal(secClipboard.kind, "section");
+        const pastedCrossPage = pasteStudioPayload(cfg, secClipboard, {
+            targetPageId: aboutId,
+            targetNodeId: `page:${aboutId}`,
+        });
+        cfg = pastedCrossPage.nextConfig;
+        assert.ok(pastedCrossPage.selectedNodeId.startsWith(`section:${aboutId}:`));
+        const pastedSecId = pastedCrossPage.selectedNodeId.split(":")[2];
+        const aboutUpdated = cfg.pages.find((p) => p.id === aboutId);
+        assert.equal(aboutUpdated.custom[pastedSecId].elements.length, 1);
+
+        // 4. Duplicate element inside container & verify fresh ID
+        const origElId = aboutUpdated.custom[pastedSecId].elements[0].id;
+        const dupElRes = duplicateStudioNode(
+            cfg,
+            `element:${aboutId}:${pastedSecId}:${origElId}`
+        );
+        cfg = dupElRes.nextConfig;
+        const elems = cfg.pages.find((p) => p.id === aboutId).custom[pastedSecId].elements;
+        assert.equal(elems.length, 2);
+        assert.notEqual(elems[0].id, elems[1].id);
+
+        // 5. Save section to Library & insert cleanly onto page
+        const savedEntry = saveSectionToLibrary({
+            studioConfig: cfg,
+            pageId: "home",
+            sectionId: homeSecId,
+            name: "Home Grid Pattern",
+        });
+        assert.ok(savedEntry?.id);
+        assert.ok(listSavedSections().some((s) => s.id === savedEntry.id));
+        const pastedLib = pasteStudioPayload(cfg, savedEntry.payload, {
+            targetPageId: aboutId,
+            targetNodeId: `page:${aboutId}`,
+        });
+        cfg = pastedLib.nextConfig;
+        deleteLibrarySection(savedEntry.id);
+
+        // 6. Set another page as Homepage, reorder, delete non-home, and validate
+        cfg = setHomepageInStudio(cfg, aboutId);
+        assert.equal(cfg.pages[0].id, aboutId);
+        assert.equal(cfg.pages[0].isHomePage, true);
+        assert.equal(cfg.pages[0].slug, "/");
+
+        cfg = reorderPageInStudio(cfg, dupHomeRes.duplicatedPage.id, "up");
+        const delRes = deletePageInStudio(cfg, dupHomeRes.duplicatedPage.id);
+        cfg = delRes.nextConfig;
+
+        const validation = validateStudioTemplate({
+            name: "Multi Page Visual Studio",
+            category: "Corporate",
+            studioConfig: cfg,
+        });
+        assert.equal(validation.valid, true, validation.errors?.join("; "));
     });
 
     console.log(results.join("\n"));

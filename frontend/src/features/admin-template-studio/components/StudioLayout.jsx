@@ -1,12 +1,107 @@
 // src/features/admin-template-studio/components/StudioLayout.jsx
 
+import { useEffect } from "react";
 import { AlertCircle, X } from "lucide-react";
 import StudioHeader from "./StudioHeader";
 import StudioLeftPanel from "./StudioLeftPanel";
 import StudioCanvas from "./StudioCanvas";
 import StudioRightPanel from "./StudioRightPanel";
+import MultiPageOverviewModal from "../page-manager/MultiPageOverviewModal";
+
+function isEditableElement(target) {
+    if (!target || !(target instanceof HTMLElement)) return false;
+    const tag = target.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+    return target.isContentEditable;
+}
 
 export default function StudioLayout({ studio, onBack }) {
+    const {
+        undo,
+        redo,
+        copySelected,
+        cutSelected,
+        pasteClipboard,
+        duplicateSelected,
+        selectAllOnPage,
+        deleteSelectedNodes,
+        saveDraft,
+        studioConfig,
+        selectedPageId,
+        selectNode,
+        duplicatePage,
+        isMultiPageOverviewOpen,
+        setIsMultiPageOverviewOpen,
+    } = studio;
+
+    useEffect(() => {
+        const handleKeyDown = (e) => {
+            if (isEditableElement(e.target)) return;
+
+            const mod = e.ctrlKey || e.metaKey;
+            const key = e.key.toLowerCase();
+
+            if (mod && key === "s") {
+                e.preventDefault();
+                saveDraft?.();
+                return;
+            }
+            if (mod && key === "z") {
+                e.preventDefault();
+                if (e.shiftKey) redo?.();
+                else undo?.();
+                return;
+            }
+            if (mod && key === "y") {
+                e.preventDefault();
+                redo?.();
+                return;
+            }
+            if (mod && key === "c") {
+                e.preventDefault();
+                copySelected?.();
+                return;
+            }
+            if (mod && key === "x") {
+                e.preventDefault();
+                cutSelected?.();
+                return;
+            }
+            if (mod && key === "v") {
+                e.preventDefault();
+                pasteClipboard?.();
+                return;
+            }
+            if (mod && key === "d") {
+                e.preventDefault();
+                duplicateSelected?.();
+                return;
+            }
+            if (mod && key === "a") {
+                e.preventDefault();
+                selectAllOnPage?.();
+                return;
+            }
+            if (e.key === "Delete" || e.key === "Backspace") {
+                e.preventDefault();
+                deleteSelectedNodes?.();
+            }
+        };
+
+        window.addEventListener("keydown", handleKeyDown);
+        return () => window.removeEventListener("keydown", handleKeyDown);
+    }, [
+        copySelected,
+        cutSelected,
+        deleteSelectedNodes,
+        duplicateSelected,
+        pasteClipboard,
+        redo,
+        saveDraft,
+        selectAllOnPage,
+        undo,
+    ]);
+
     return (
         <div className="flex h-screen w-full flex-col overflow-hidden bg-slate-100 select-none">
             <StudioHeader studio={studio} onBack={onBack} />
@@ -32,6 +127,15 @@ export default function StudioLayout({ studio, onBack }) {
                 <StudioCanvas studio={studio} />
                 <StudioRightPanel studio={studio} />
             </div>
+
+            <MultiPageOverviewModal
+                open={isMultiPageOverviewOpen}
+                pages={studioConfig.pages}
+                selectedPageId={selectedPageId}
+                onClose={() => setIsMultiPageOverviewOpen(false)}
+                onSelectPage={(pid) => selectNode(`page:${pid}`)}
+                onDuplicatePage={duplicatePage}
+            />
         </div>
     );
 }

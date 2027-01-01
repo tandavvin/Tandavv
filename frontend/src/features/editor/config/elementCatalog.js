@@ -60,7 +60,7 @@ export const DEFAULT_ELEMENT_DATA = {
         align: "left",
     },
     icon: {
-        icon: "sparkles",
+        icon: "star",
         label: "",
         size: "lg",
         shape: "soft",
@@ -122,7 +122,7 @@ export const DEFAULT_ELEMENT_DATA = {
         align: "left",
     },
     icon_box: {
-        icon: "sparkles",
+        icon: "star",
         title: "Built for Conversion",
         text: "Modular layouts, clean typography, and mobile-ready spacing out of the box.",
         align: "left",

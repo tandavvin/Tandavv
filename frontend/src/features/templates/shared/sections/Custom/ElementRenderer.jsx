@@ -738,7 +738,7 @@ export default function ElementRenderer({
                     <span
                         className={`inline-flex h-11 w-11 items-center justify-center rounded-xl bg-brand-100 text-brand-600`}
                     >
-                        <Icon name={data.icon || "sparkles"} className="h-5 w-5" />
+                        <Icon name={data.icon || "star"} className="h-5 w-5" />
                     </span>
                     <h3 data-el="heading" className={`mt-4 text-base font-bold ${textHeading}`}>
                         {data.title || "Icon Feature"}
@@ -962,7 +962,7 @@ export default function ElementRenderer({
             return (
                 <div style={inlineStyle} className={`flex flex-col ${itemsAlignCls}`}>
                     <span className={`inline-flex items-center justify-center ${sizeCls} ${shapeCls}`}>
-                        <Icon name={data.icon || "sparkles"} className="h-6 w-6" />
+                        <Icon name={data.icon || "star"} className="h-6 w-6" />
                     </span>
                     {data.label && <span className={`mt-2 text-xs font-semibold ${textMuted}`}>{data.label}</span>}
                 </div>

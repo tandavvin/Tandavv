@@ -18,7 +18,6 @@ import {
     RefreshCw,
     RotateCcw,
     ShieldCheck,
-    Sparkles,
     Store,
 } from "lucide-react";
 
@@ -1006,7 +1005,7 @@ export default function Billing() {
                                     )}&mode=upgrade`}
                                     className="inline-flex items-center gap-2 rounded-xl bg-[#FF7200] px-4 py-2.5 text-sm font-semibold text-white hover:bg-orange-600"
                                 >
-                                    <Sparkles size={15} />
+                                    <ArrowRight size={15} />
                                     <span>
                                         {selectedEffectiveStatus === "cancelled"
                                             ? "Start New Plan"

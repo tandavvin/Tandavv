@@ -13,7 +13,7 @@ import {
     RotateCcw,
     AlertCircle,
     RefreshCw,
-    Sparkles,
+    Eye,
     Check,
 } from "lucide-react";
 
@@ -492,7 +492,7 @@ export default function TemplatePreview({ mode = "dashboard" } = {}) {
             {!isFullscreen && (
                 <footer className="flex h-10 shrink-0 items-center justify-between border-t border-slate-800 bg-slate-900 px-4 sm:px-6">
                     <div className="flex items-center gap-2 text-[11px] font-medium text-slate-400">
-                        <Sparkles size={13} className="text-orange-500" />
+                        <Eye size={13} className="text-orange-500" />
                         <span>Read-only Preview Mode</span>
                         <span className="hidden text-slate-600 sm:inline">•</span>
                         <span className="hidden sm:inline">

@@ -11,7 +11,6 @@ import {
     Smartphone,
     AlertCircle,
     RefreshCw,
-    Sparkles,
     Palette,
     ShieldCheck,
 } from "lucide-react";
@@ -288,7 +287,7 @@ export default function TemplateDetails({ mode = "dashboard" } = {}) {
                     {/* Features */}
                     <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
                         <div className="flex items-center gap-2">
-                            <Sparkles size={18} className="text-[#FF7200]" />
+                            <Layers size={18} className="text-[#FF7200]" />
                             <h2 className="text-lg font-bold text-gray-900">
                                 Key Template Features
                             </h2>

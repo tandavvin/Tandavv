@@ -5,7 +5,6 @@ import { useNavigate, useOutletContext } from "react-router-dom";
 import {
     PanelsTopLeft,
     CheckCircle2,
-    Sparkles,
     Tag,
     Search,
     RefreshCw,
@@ -617,7 +616,7 @@ export default function AdminTemplates() {
                 <SummaryCard
                     title="Free Templates"
                     value={statistics.free}
-                    icon={Sparkles}
+                    icon={LayoutTemplate}
                     description="Eligible for Starter free allowance"
                 />
                 <SummaryCard

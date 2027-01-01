@@ -5,7 +5,7 @@ import {
     AlignLeft,
     MousePointer2,
     Image,
-    Sparkles,
+    Star,
     Video,
     Tag,
     ListChecks,
@@ -25,7 +25,7 @@ const ICONS = {
     AlignLeft,
     MousePointer2,
     Image,
-    Sparkles,
+    Star,
     Video,
     Tag,
     ListChecks,
@@ -58,7 +58,7 @@ export default function ElementsTab({ query = "", onInsert }) {
     return (
         <div className="grid grid-cols-1 gap-2">
             {filtered.map((item) => {
-                const Icon = ICONS[item.iconName] || Sparkles;
+                const Icon = ICONS[item.iconName] || Star;
                 return (
                     <button
                         key={item.id}

@@ -1,6 +1,6 @@
 // Editor/Sidebar/UpgradeElementModal.jsx
 
-import { Lock, Sparkles, ArrowRight, X, ShieldCheck } from "lucide-react";
+import { Lock, ArrowRight, X, ShieldCheck } from "lucide-react";
 import { PLAN_DISPLAY_NAMES } from "../registry/componentRegistry";
 
 export default function UpgradeElementModal({
@@ -86,7 +86,6 @@ export default function UpgradeElementModal({
                             onClick={() => onUpgrade?.(checkoutUrl)}
                             className="inline-flex items-center gap-1.5 rounded-xl bg-[#EA580C] px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-orange-700 cursor-pointer"
                         >
-                            <Sparkles size={14} />
                             Upgrade to {requiredPlanLabel}
                             <ArrowRight size={14} />
                         </button>

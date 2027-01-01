@@ -1,6 +1,6 @@
 // src/features/admin-template-studio/components/StudioHeader.jsx
 
-import { ArrowLeft, Save, Globe, Loader2, CheckCircle2 } from "lucide-react";
+import { ArrowLeft, Save, Globe, Loader2, CheckCircle2, LayoutGrid } from "lucide-react";
 import StudioToolbar from "./StudioToolbar";
 
 export default function StudioHeader({
@@ -24,6 +24,7 @@ export default function StudioHeader({
         statusMessage,
         saveDraft,
         togglePublish,
+        setIsMultiPageOverviewOpen,
     } = studio;
 
     return (
@@ -81,6 +82,16 @@ export default function StudioHeader({
                         {statusMessage}
                     </span>
                 )}
+
+                <button
+                    type="button"
+                    title="Multi-page website overview"
+                    onClick={() => setIsMultiPageOverviewOpen?.(true)}
+                    className="hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 lg:inline-flex"
+                >
+                    <LayoutGrid size={13} />
+                    {(studioConfig.pages || []).length} Pages
+                </button>
 
                 <button
                     type="button"

@@ -19,7 +19,7 @@ import {
     Database,
     LifeBuoy,
     BarChart3,
-    Sparkles,
+    LayoutTemplate,
     X,
 } from "lucide-react";
 
@@ -139,7 +139,7 @@ const AdminSidebar = ({ onNavigate, onClose, currentUser: propUser }) => {
                 },
                 {
                     name: "Studio",
-                    icon: Sparkles,
+                    icon: LayoutTemplate,
                     path: "/admin/template-studio",
                     visible: hasPermission("View Templates"),
                 },

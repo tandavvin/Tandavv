@@ -1,6 +1,6 @@
 // Editor/Sidebar/ElementCard.jsx
 
-import { Lock, Plus, GripVertical, Sparkles, Blocks } from "lucide-react";
+import { Lock, Plus, GripVertical, Blocks } from "lucide-react";
 
 function MiniPreview({ item, locked }) {
     if (item.actionType === "navbar_preset" || item.previewType === "navbar") {
@@ -153,7 +153,7 @@ export default function ElementCard({
                         : "bg-orange-50 text-orange-500 opacity-0 group-hover:opacity-100"
                 }`}
             >
-                {locked ? <Sparkles size={11} /> : <Plus size={12} />}
+                {locked ? <Lock size={11} /> : <Plus size={12} />}
             </div>
         </button>
     );

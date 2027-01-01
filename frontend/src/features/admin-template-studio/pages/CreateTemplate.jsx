@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, Loader2, Sparkles } from "lucide-react";
+import { ArrowLeft, Loader2, LayoutTemplate } from "lucide-react";
 import { createStudioTemplate } from "../services/studioService";
 import { normalizeStudioConfig, serializeStudioConfig } from "../utils/treeUtils";
 import { getStudioRoute } from "../../../utils/portalHost";
@@ -70,7 +70,7 @@ export default function CreateTemplate() {
 
             <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
                 <div className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 px-3 py-1 text-[11px] font-bold text-[#EA580C]">
-                    <Sparkles size={12} />
+                    <LayoutTemplate size={12} />
                     New Template
                 </div>
                 <h1 className="mt-2 text-xl font-bold text-slate-900">

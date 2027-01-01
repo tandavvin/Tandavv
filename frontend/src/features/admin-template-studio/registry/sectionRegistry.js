@@ -137,7 +137,7 @@ const RAW_STUDIO_SECTIONS = [
         label: "Features Section",
         description: "Multi-column highlight grid with icons",
         category: "Content",
-        iconName: "Sparkles",
+        iconName: "Layers",
         kind: "custom",
         sectionType: "features",
         defaults: {

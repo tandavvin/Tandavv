@@ -6,7 +6,7 @@
 
 import { useState } from "react";
 import {
-    HiHome, HiSparkles, HiTag, HiInformationCircle, HiMail, HiCube, HiBell, HiSun, HiMoon,
+    HiHome, HiStar, HiTag, HiInformationCircle, HiMail, HiCube, HiBell, HiSun, HiMoon,
     HiChevronDown, HiSearch, HiShoppingBag, HiPhone, HiExternalLink,
 } from "react-icons/hi";
 import SmartLink from "../components/SmartLink";
@@ -150,7 +150,7 @@ function getNavLinkIcon(name = "") {
     if (n.includes("about") || n.includes("team") || n.includes("story")) return <HiInformationCircle className={iconCls} />;
     if (n.includes("contact") || n.includes("mail")) return <HiMail className={iconCls} />;
     if (n.includes("phone") || n.includes("call") || n.includes("support")) return <HiPhone className={iconCls} />;
-    if (n.includes("feature") || n.includes("service")) return <HiSparkles className={iconCls} />;
+    if (n.includes("feature") || n.includes("service")) return <HiStar className={iconCls} />;
     return <HiCube className={iconCls} />;
 }
 
@@ -253,7 +253,7 @@ function Navbar({
         <div className={`@container w-full overflow-visible ${isFloatingCapsule ? "pb-2" : "pb-0"} ${capsuleAreaBgClass} ${darkMode ? "bg-neutral-900 text-white" : ""}`}>
             {announcementText && (
                 <div className={`${announcementBgClass} ${announcementTextClass} px-4 py-2 text-center text-xs font-semibold flex items-center justify-center gap-2 shadow-inner`}>
-                    <HiSparkles className="w-4 h-4 shrink-0" />
+                    <HiStar className="w-4 h-4 shrink-0" />
                     <span>{announcementText}</span>
                     {announcementLink && announcementLinkText && (
                         <SmartLink href={announcementLink} className="underline inline-flex items-center gap-1 hover:opacity-80">

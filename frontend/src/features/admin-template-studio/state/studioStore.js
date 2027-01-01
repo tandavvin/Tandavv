@@ -18,10 +18,29 @@ import {
     serializeStudioConfig,
     updateStudioNode,
 } from "../utils/treeUtils";
-import { createPageNode } from "../utils/elementUtils";
 import { validateStudioTemplate } from "../utils/schemaValidator";
 import { saveStudioTemplateDraft } from "../services/studioService";
 import { publishStudioTemplate } from "../services/templatePublishService";
+import { extractCopyPayload } from "../clipboard/copyNode";
+import { duplicateStudioNode } from "../clipboard/duplicateNode";
+import { pasteStudioPayload } from "../clipboard/pasteNode";
+import { readClipboard, writeClipboard } from "../clipboard/clipboardService";
+import {
+    deleteLibrarySection,
+    listSavedSections,
+    saveSectionToLibrary,
+} from "../section-library/sectionLibraryService";
+import {
+    createPageInStudio,
+    deletePageInStudio,
+    duplicatePageInStudio,
+    renamePageInStudio,
+    reorderPageInStudio,
+    setHomepageInStudio,
+    togglePageNavVisibilityInStudio,
+    updatePageSeoInStudio,
+    updatePageSlugInStudio,
+} from "../page-manager/pageManagerService";
 
 export function useAdminStudioStore(initialTemplate = null) {
     const [templateMeta, setTemplateMeta] = useState(() => ({
@@ -57,11 +76,22 @@ export function useAdminStudioStore(initialTemplate = null) {
     const {
         selectedPageId,
         selectedNodeId,
+        selectedNodeIds,
         setSelectedPageId,
         setSelectedNodeId,
+        setSelectedNodeIds,
         selectNode,
+        selectManyNodes,
     } = selection;
     const [viewport, setViewport] = useState("desktop"); // desktop | tablet | mobile
+    const [zoom, setZoom] = useState(100);
+    const [showRulers, setShowRulers] = useState(false);
+    const [showGrid, setShowGrid] = useState(false);
+    const [snapToGrid, setSnapToGrid] = useState(true);
+    const [isFullscreenPreview, setIsFullscreenPreview] = useState(false);
+    const [isMultiPageOverviewOpen, setIsMultiPageOverviewOpen] = useState(false);
+    const [clipboard, setClipboard] = useState(() => readClipboard());
+    const [savedSections, setSavedSections] = useState(() => listSavedSections());
     const [saving, setSaving] = useState(false);
     const [publishing, setPublishing] = useState(false);
     const [dirty, setDirty] = useState(false);
@@ -89,10 +119,11 @@ export function useAdminStudioStore(initialTemplate = null) {
             const homeId = norm.pages[0]?.id || "home";
             setSelectedPageId(homeId);
             setSelectedNodeId(`page:${homeId}`);
+            setSelectedNodeIds([`page:${homeId}`]);
             setDirty(false);
             setErrorMessage("");
         },
-        [resetHistory, setSelectedPageId, setSelectedNodeId]
+        [resetHistory, setSelectedNodeId, setSelectedNodeIds, setSelectedPageId]
     );
 
     const navigatorTree = useMemo(
@@ -211,26 +242,246 @@ export function useAdminStudioStore(initialTemplate = null) {
 
     const addPage = useCallback(
         ({ name, slug }) => {
-            let createdPage = null;
+            let result = { nextConfig: studioConfig, createdPage: null, error: "" };
             mutateConfig((prev) => {
-                const existingPages = prev.pages || [];
-                const pageNode = createPageNode({ name, slug, existingPages });
-                if (existingPages.some((p) => p.slug === pageNode.slug)) {
-                    return prev;
-                }
-                createdPage = pageNode;
-                return {
-                    ...prev,
-                    pages: [...existingPages, pageNode],
-                };
+                result = createPageInStudio(prev, { name, slug });
+                if (result.error) setErrorMessage(result.error);
+                return result.nextConfig;
             });
-            if (createdPage) {
-                selectNode(`page:${createdPage.id}`);
+            if (result.createdPage) {
+                setErrorMessage("");
+                selectNode(`page:${result.createdPage.id}`);
             }
-            return Boolean(createdPage);
+            return Boolean(result.createdPage);
+        },
+        [mutateConfig, selectNode, studioConfig]
+    );
+
+    const renamePage = useCallback(
+        (pageId, newName) => {
+            mutateConfig((prev) => renamePageInStudio(prev, pageId, newName));
+        },
+        [mutateConfig]
+    );
+
+    const updatePageSlug = useCallback(
+        (pageId, rawSlug) => {
+            let errMsg = "";
+            mutateConfig((prev) => {
+                const res = updatePageSlugInStudio(prev, pageId, rawSlug);
+                errMsg = res.error || "";
+                return res.nextConfig;
+            });
+            if (errMsg) setErrorMessage(errMsg);
+            return !errMsg;
+        },
+        [mutateConfig]
+    );
+
+    const duplicatePage = useCallback(
+        (pageId) => {
+            let duplicated = null;
+            mutateConfig((prev) => {
+                const res = duplicatePageInStudio(prev, pageId);
+                duplicated = res.duplicatedPage;
+                return res.nextConfig;
+            });
+            if (duplicated) {
+                selectNode(`page:${duplicated.id}`);
+                setStatusMessage(`Duplicated "${duplicated.name}"`);
+            }
+            return duplicated;
         },
         [mutateConfig, selectNode]
     );
+
+    const deletePage = useCallback(
+        (pageId) => {
+            let fallbackId = "home";
+            mutateConfig((prev) => {
+                const res = deletePageInStudio(prev, pageId);
+                fallbackId = res.fallbackPageId;
+                return res.nextConfig;
+            });
+            selectNode(`page:${fallbackId}`);
+        },
+        [mutateConfig, selectNode]
+    );
+
+    const setHomepage = useCallback(
+        (pageId) => {
+            mutateConfig((prev) => setHomepageInStudio(prev, pageId));
+            selectNode(`page:${pageId}`);
+            setStatusMessage("Homepage updated");
+        },
+        [mutateConfig, selectNode]
+    );
+
+    const reorderPage = useCallback(
+        (pageId, direction) => {
+            mutateConfig((prev) => reorderPageInStudio(prev, pageId, direction));
+        },
+        [mutateConfig]
+    );
+
+    const togglePageNav = useCallback(
+        (pageId) => {
+            mutateConfig((prev) => togglePageNavVisibilityInStudio(prev, pageId));
+        },
+        [mutateConfig]
+    );
+
+    const updatePageSeo = useCallback(
+        (pageId, seoPatch) => {
+            mutateConfig((prev) => updatePageSeoInStudio(prev, pageId, seoPatch));
+        },
+        [mutateConfig]
+    );
+
+    const copySelected = useCallback(
+        (overrideNodeId = null) => {
+            const targetId = overrideNodeId || selectedNodeId;
+            const payload = extractCopyPayload(
+                studioConfig,
+                targetId,
+                overrideNodeId ? [overrideNodeId] : selectedNodeIds
+            );
+            if (!payload) return null;
+            writeClipboard(payload);
+            setClipboard(payload);
+            setStatusMessage(
+                payload.kind === "sections"
+                    ? `Copied ${payload.sections.length} sections`
+                    : `Copied ${payload.kind}`
+            );
+            return payload;
+        },
+        [selectedNodeId, selectedNodeIds, studioConfig]
+    );
+
+    const pasteClipboard = useCallback(
+        (customPayload = null) => {
+            const payload = customPayload || clipboard || readClipboard();
+            if (!payload) return false;
+            let nextSelected = null;
+            mutateConfig((prev) => {
+                const res = pasteStudioPayload(prev, payload, {
+                    targetPageId: selectedPageId,
+                    targetNodeId: selectedNodeId,
+                });
+                nextSelected = res.selectedNodeId;
+                return res.nextConfig;
+            });
+            if (nextSelected) selectNode(nextSelected);
+            setStatusMessage("Pasted with fresh IDs");
+            return true;
+        },
+        [clipboard, mutateConfig, selectNode, selectedNodeId, selectedPageId]
+    );
+
+    const duplicateSelected = useCallback(
+        (overrideNodeId = null) => {
+            const targetId = overrideNodeId || selectedNodeId;
+            if (!overrideNodeId && selectedNodeIds.length > 1) {
+                const snap = extractCopyPayload(studioConfig, targetId, selectedNodeIds);
+                if (snap) return pasteClipboard(snap);
+            }
+            let nextSelected = null;
+            mutateConfig((prev) => {
+                const res = duplicateStudioNode(prev, targetId);
+                nextSelected = res.selectedNodeId;
+                return res.nextConfig;
+            });
+            if (nextSelected && nextSelected !== targetId) {
+                selectNode(nextSelected);
+                setStatusMessage("Duplicated");
+                return true;
+            }
+            return false;
+        },
+        [mutateConfig, pasteClipboard, selectNode, selectedNodeId, selectedNodeIds, studioConfig]
+    );
+
+    const cutSelected = useCallback(
+        (overrideNodeId = null) => {
+            const targetId = overrideNodeId || selectedNodeId;
+            const copied = copySelected(targetId);
+            if (!copied) return false;
+            if (!overrideNodeId && selectedNodeIds.length > 1) {
+                mutateConfig((prev) => {
+                    let next = prev;
+                    for (const nid of selectedNodeIds) {
+                        next = deleteStudioNode(next, nid).nextConfig;
+                    }
+                    return next;
+                });
+                selectNode(`page:${selectedPageId}`);
+            } else {
+                deleteNode(targetId);
+            }
+            setStatusMessage("Cut to clipboard");
+            return true;
+        },
+        [copySelected, deleteNode, mutateConfig, selectNode, selectedNodeId, selectedNodeIds, selectedPageId]
+    );
+
+    const deleteSelectedNodes = useCallback(() => {
+        if (selectedNodeIds.length > 1) {
+            mutateConfig((prev) => {
+                let next = prev;
+                for (const nid of selectedNodeIds) {
+                    next = deleteStudioNode(next, nid).nextConfig;
+                }
+                return next;
+            });
+            selectNode(`page:${selectedPageId}`);
+            return;
+        }
+        deleteNode(selectedNodeId);
+    }, [deleteNode, mutateConfig, selectNode, selectedNodeId, selectedNodeIds, selectedPageId]);
+
+    const selectAllOnPage = useCallback(() => {
+        const page = getPageById(studioConfig, selectedPageId);
+        if (!page) return;
+        const ids = (page.sections || [])
+            .filter((s) => s.id !== "navbar" && s.id !== "footer")
+            .map((s) => `section:${page.id}:${s.id}`);
+        if (ids.length > 0) {
+            selectManyNodes(ids);
+            setStatusMessage(`Selected ${ids.length} sections`);
+        }
+    }, [selectManyNodes, selectedPageId, studioConfig]);
+
+    const saveSelectedToLibrary = useCallback(
+        (sectionId, customName = "", category = "Reusable") => {
+            const entry = saveSectionToLibrary({
+                studioConfig,
+                pageId: selectedPageId,
+                sectionId,
+                name: customName,
+                category,
+            });
+            if (entry) {
+                setSavedSections(listSavedSections());
+                setStatusMessage(`Saved "${entry.name}" to Section Library`);
+            }
+            return entry;
+        },
+        [selectedPageId, studioConfig]
+    );
+
+    const insertSavedSection = useCallback(
+        (entry) => {
+            if (!entry?.payload) return false;
+            return pasteClipboard(entry.payload);
+        },
+        [pasteClipboard]
+    );
+
+    const removeSavedSection = useCallback((entryId) => {
+        const nextList = deleteLibrarySection(entryId);
+        setSavedSections([...nextList]);
+    }, []);
 
     const saveDraft = useCallback(async () => {
         if (!templateMeta._id) return false;
@@ -310,6 +561,20 @@ export function useAdminStudioStore(initialTemplate = null) {
         activePage,
         viewport,
         setViewport,
+        zoom,
+        setZoom,
+        showRulers,
+        setShowRulers,
+        showGrid,
+        setShowGrid,
+        snapToGrid,
+        setSnapToGrid,
+        isFullscreenPreview,
+        setIsFullscreenPreview,
+        isMultiPageOverviewOpen,
+        setIsMultiPageOverviewOpen,
+        clipboard,
+        savedSections,
         saving,
         publishing,
         dirty,
@@ -327,8 +592,25 @@ export function useAdminStudioStore(initialTemplate = null) {
         mutateChildElement,
         updateSelectedNode,
         deleteNode,
+        deleteSelectedNodes,
         moveSection,
         addPage,
+        renamePage,
+        updatePageSlug,
+        duplicatePage,
+        deletePage,
+        setHomepage,
+        reorderPage,
+        togglePageNav,
+        updatePageSeo,
+        copySelected,
+        cutSelected,
+        pasteClipboard,
+        duplicateSelected,
+        selectAllOnPage,
+        saveSelectedToLibrary,
+        insertSavedSection,
+        removeSavedSection,
         saveDraft,
         togglePublish,
         ...selection,

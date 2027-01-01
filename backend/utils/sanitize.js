@@ -254,6 +254,7 @@ function sanitizePages(pages) {
       name,
       slug,
       isHomePage: isRequestedHomePage,
+      showInNav: page.showInNav !== false,
       sections: sections || [],
       content: content || {},
       custom: custom || {},

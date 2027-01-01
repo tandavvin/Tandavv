@@ -266,7 +266,7 @@ function EditorPreview() {
 
             <div className="bg-gradient-to-br from-orange-50/80 via-amber-50/85 to-orange-100/70 p-4 space-y-2.5">
               <span className="inline-block rounded-full bg-white/90 border border-orange-200/80 px-2.5 py-0.5 text-[9.5px] font-semibold text-orange-700">
-                ✨ New · Multi-tenant storefronts
+                New · Multi-tenant storefronts
               </span>
 
               <h4 className="text-sm font-extrabold leading-snug text-slate-900">

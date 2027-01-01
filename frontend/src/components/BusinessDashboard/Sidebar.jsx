@@ -20,7 +20,7 @@ import {
   LayoutTemplate,
   Receipt,
   Inbox,
-  Sparkles,
+  ArrowUpRight,
   AlertTriangle,
 } from "lucide-react";
 
@@ -542,7 +542,7 @@ export default function Sidebar({
                       onClick={onClose}
                       className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-[#EA580C] shadow-xs ring-1 ring-orange-200 transition hover:bg-orange-100"
                     >
-                      <Sparkles size={11} />
+                      <ArrowUpRight size={11} />
                       Upgrade Plan
                     </Link>
                   </div>

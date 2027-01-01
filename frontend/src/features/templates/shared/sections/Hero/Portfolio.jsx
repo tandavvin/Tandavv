@@ -1,6 +1,6 @@
 //Common_Templates/Hero/Portfolio.jsx
 
-import { HiCode, HiDownload, HiMail, HiSparkles } from "react-icons/hi";
+import { HiCode, HiDownload, HiMail } from "react-icons/hi";
 import SmartLink from "../../components/SmartLink";
 import HeroShell from "./HeroShell";
 
@@ -15,7 +15,7 @@ function Portfolio({
                     <div className="relative">
                         <div className="absolute -inset-2 rounded-full bg-gradient-to-tr from-brand-400 via-amber-300 to-rose-400 opacity-80 blur-md" />
                         <div className="relative flex h-40 w-40 items-center justify-center overflow-hidden rounded-full border-4 border-white bg-gradient-to-br from-brand-100 to-amber-50 shadow-xl @xl:h-52 @xl:w-52">
-                            {avatarSrc ? <img src={avatarSrc} alt="Profile" className="h-full w-full object-cover" /> : <HiSparkles className="h-16 w-16 text-brand-500" />}
+                            {avatarSrc ? <img src={avatarSrc} alt="Profile" className="h-full w-full object-cover" /> : <HiCode className="h-16 w-16 text-brand-500" />}
                         </div>
                         {availableText && (
                             <span className="absolute bottom-3 right-3 flex items-center gap-1 rounded-full bg-emerald-500 px-2.5 py-1 text-[10px] font-bold text-white shadow">

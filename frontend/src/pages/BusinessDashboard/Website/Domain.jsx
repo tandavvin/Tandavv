@@ -14,7 +14,6 @@ import {
   LayoutTemplate,
   Download,
   Star,
-  Sparkles,
   ArrowRight,
   ShieldCheck,
 } from "lucide-react";
@@ -487,7 +486,7 @@ export default function Domain() {
                         )}/checkout?storeId=${encodeURIComponent(st.id)}&mode=upgrade`}
                         className="inline-flex items-center gap-1.5 rounded-xl border border-orange-200 bg-orange-50 px-3.5 py-2 text-xs font-semibold text-[#EA580C] hover:bg-orange-100"
                       >
-                        <Sparkles size={13} />
+                        <ArrowRight size={13} />
                         Upgrade Plan
                       </Link>
                     )}

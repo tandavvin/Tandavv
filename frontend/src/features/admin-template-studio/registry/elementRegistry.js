@@ -231,10 +231,10 @@ const RAW_STUDIO_ELEMENTS = [
         label: "Icon",
         description: "Scalable vector icon badge",
         category: "Media",
-        iconName: "Sparkles",
+        iconName: "Star",
         elementKind: "icon",
         defaultData: {
-            icon: "sparkles",
+            icon: "star",
             label: "",
             size: "lg",
             shape: "soft",
@@ -244,7 +244,7 @@ const RAW_STUDIO_ELEMENTS = [
         defaultLayout: {},
         propertySchema: [
             { tab: "content", path: "label", label: "Navigator Label", type: "text" },
-            { tab: "content", path: "data.icon", label: "Icon Key", type: "select", options: [{ value: "sparkles", label: "Sparkles" }, { value: "bolt", label: "Bolt" }, { value: "shield", label: "Shield" }, { value: "chart", label: "Chart" }, { value: "globe", label: "Globe" }, { value: "star", label: "Star" }] },
+            { tab: "content", path: "data.icon", label: "Icon Key", type: "select", options: [{ value: "star", label: "Star" }, { value: "bolt", label: "Bolt" }, { value: "shield", label: "Shield" }, { value: "chart", label: "Chart" }, { value: "globe", label: "Globe" }] },
             { tab: "content", path: "data.label", label: "Caption", type: "text" },
             { tab: "content", path: "data.size", label: "Size", type: "select", options: [{ value: "sm", label: "Small" }, { value: "md", label: "Medium" }, { value: "lg", label: "Large" }, { value: "xl", label: "XL" }] },
             ...COMMON_TYPOGRAPHY_STYLE,

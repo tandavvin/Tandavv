@@ -1,7 +1,7 @@
 // src/components/BusinessDashboard/Templates/TemplatePricing.jsx
 
 import { useState } from "react";
-import { Check, Sparkles } from "lucide-react";
+import { Check, Layers } from "lucide-react";
 import { formatPaiseToINR } from "../../services/templateService";
 
 export default function TemplatePricing({ template, plans = [] }) {
@@ -47,7 +47,7 @@ export default function TemplatePricing({ template, plans = [] }) {
                 <div className="space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-gray-500">
-                            <Sparkles size={13} className="text-[#FF7200]" />
+                            <Layers size={13} className="text-[#FF7200]" />
                             Compatible Store Plans
                         </div>
 

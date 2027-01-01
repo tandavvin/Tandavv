@@ -5,7 +5,6 @@ import {
     Heading1,
     AlignLeft,
     Tag,
-    Sparkles,
     ListChecks,
     BellRing,
     Minus,
@@ -78,7 +77,6 @@ const ICON_MAP = {
     Heading1,
     AlignLeft,
     Tag,
-    Sparkles,
     ListChecks,
     BellRing,
     Minus,
@@ -507,7 +505,7 @@ export default function AddComponentTab({
             {accessSummary.lockedCount > 0 && (
                 <div className="rounded-xl border border-amber-200 bg-gradient-to-br from-amber-50 to-orange-50 p-3.5">
                     <div className="flex items-start gap-2">
-                        <Sparkles size={15} className="mt-0.5 shrink-0 text-orange-600" />
+                        <Lock size={15} className="mt-0.5 shrink-0 text-orange-600" />
                         <div>
                             <p className="text-[11px] font-bold text-gray-900">
                                 Unlock {accessSummary.lockedCount} more elements
