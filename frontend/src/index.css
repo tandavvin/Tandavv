@@ -47,3 +47,32 @@
 html {
   scroll-behavior: smooth;
 }
+
+.studio-canvas-scroll {
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: #94a3b8 #e2e8f0;
+}
+
+.studio-canvas-scroll::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.studio-canvas-scroll::-webkit-scrollbar-track {
+  background: #e2e8f0;
+}
+
+.studio-canvas-scroll::-webkit-scrollbar-thumb {
+  background: #94a3b8;
+  border-radius: 9999px;
+  border: 2px solid #e2e8f0;
+}
+
+.studio-canvas-scroll::-webkit-scrollbar-thumb:hover {
+  background: #64748b;
+}
+
+.studio-canvas-scroll::-webkit-scrollbar-corner {
+  background: #e2e8f0;
+}

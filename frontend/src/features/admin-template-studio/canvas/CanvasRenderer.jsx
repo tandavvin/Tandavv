@@ -1,15 +1,16 @@
 // src/features/admin-template-studio/canvas/CanvasRenderer.jsx
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowUp } from "lucide-react";
 import WebsiteRenderer from "../../templates/runtime/WebsiteRenderer";
 import { hasStudioDrag, readStudioDrag } from "./DragDropManager";
 import SelectionOverlay from "./SelectionOverlay";
 import { applyViewportProjection } from "../utils/treeUtils";
 
 const VIEWPORT_WIDTHS = {
-    desktop: "w-full min-h-full",
-    tablet: "w-[768px] max-w-full min-h-full",
-    mobile: "w-[390px] max-w-full min-h-full",
+    desktop: "w-full min-w-[320px] min-h-[680px]",
+    tablet: "w-[768px] min-h-[680px]",
+    mobile: "w-[390px] min-h-[680px]",
 };
 
 export default function CanvasRenderer({
@@ -26,6 +27,8 @@ export default function CanvasRenderer({
     onDeleteNode,
 }) {
     const [dragOver, setDragOver] = useState(false);
+    const [showScrollTop, setShowScrollTop] = useState(false);
+    const scrollContainerRef = useRef(null);
     const canvasRootRef = useRef(null);
 
     const activeSectionId = useMemo(() => {
@@ -143,14 +146,33 @@ export default function CanvasRenderer({
         }
     };
 
+    const handleCanvasScroll = () => {
+        const el = scrollContainerRef.current;
+        if (!el) return;
+        setShowScrollTop(el.scrollTop > 240);
+    };
+
+    const handleDragOverAutoScroll = (e) => {
+        if (!hasStudioDrag(e)) return;
+        e.preventDefault();
+        setDragOver(true);
+
+        const scroller = scrollContainerRef.current;
+        if (!scroller) return;
+        const rect = scroller.getBoundingClientRect();
+        const edge = 64;
+        if (e.clientY - rect.top < edge) {
+            scroller.scrollTop -= 14;
+        } else if (rect.bottom - e.clientY < edge) {
+            scroller.scrollTop += 14;
+        }
+    };
+
     return (
         <div
-            onDragOver={(e) => {
-                if (hasStudioDrag(e)) {
-                    e.preventDefault();
-                    setDragOver(true);
-                }
-            }}
+            ref={scrollContainerRef}
+            onScroll={handleCanvasScroll}
+            onDragOver={handleDragOverAutoScroll}
             onDragLeave={() => setDragOver(false)}
             onDrop={(e) => {
                 setDragOver(false);
@@ -161,23 +183,24 @@ export default function CanvasRenderer({
                 e.preventDefault();
                 onDropInsert?.(payload);
             }}
-            className="flex flex-1 flex-col items-center overflow-auto bg-slate-200/80 p-4 sm:p-8"
+            className="studio-canvas-scroll relative min-h-0 flex-1 overflow-y-scroll overflow-x-auto bg-slate-200/80"
         >
-            <SelectionOverlay
-                selectedLabel={selectedOverlayLabel}
-                canMove={canMoveSelected}
-                canDelete={canDeleteSelected}
-                onMoveUp={() => onMoveSection?.(activePage?.id, activeSectionId, "up")}
-                onMoveDown={() => onMoveSection?.(activePage?.id, activeSectionId, "down")}
-                onDelete={() => onDeleteNode?.(selectedNodeId)}
-            />
+            <div className="min-h-full min-w-full p-4 pb-16 sm:p-8 sm:pb-20">
+                <SelectionOverlay
+                    selectedLabel={selectedOverlayLabel}
+                    canMove={canMoveSelected}
+                    canDelete={canDeleteSelected}
+                    onMoveUp={() => onMoveSection?.(activePage?.id, activeSectionId, "up")}
+                    onMoveDown={() => onMoveSection?.(activePage?.id, activeSectionId, "down")}
+                    onDelete={() => onDeleteNode?.(selectedNodeId)}
+                />
 
-            <div
-                ref={canvasRootRef}
-                className={`relative overflow-hidden rounded-xl bg-white shadow-2xl transition-all duration-300 ${
-                    VIEWPORT_WIDTHS[viewport] || VIEWPORT_WIDTHS.desktop
-                } ${dragOver ? "ring-4 ring-[#EA580C]/40" : ""}`}
-            >
+                <div
+                    ref={canvasRootRef}
+                    className={`relative mx-auto shrink-0 overflow-x-clip rounded-xl bg-white shadow-2xl transition-[width] duration-300 ${
+                        VIEWPORT_WIDTHS[viewport] || VIEWPORT_WIDTHS.desktop
+                    } ${dragOver ? "ring-4 ring-[#EA580C]/40" : ""}`}
+                >
                 <WebsiteRenderer
                     templateSlug={templateMeta?.slug || ""}
                     config={projectedConfig}
@@ -213,6 +236,26 @@ export default function CanvasRenderer({
                     onDropComponent={handleDropOnSectionEdge}
                     onDropComponentInContainer={handleDropIntoContainer}
                 />
+                </div>
+
+                {showScrollTop && (
+                    <div className="pointer-events-none sticky bottom-4 z-30 mt-4 flex justify-end">
+                        <button
+                            type="button"
+                            aria-label="Scroll canvas to top"
+                            onClick={() =>
+                                scrollContainerRef.current?.scrollTo({
+                                    top: 0,
+                                    behavior: "smooth",
+                                })
+                            }
+                            className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white/95 px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-lg backdrop-blur transition hover:border-orange-300 hover:text-[#EA580C]"
+                        >
+                            <ArrowUp size={13} />
+                            Top
+                        </button>
+                    </div>
+                )}
             </div>
         </div>
     );

@@ -18,7 +18,7 @@ export default function StudioCanvas({ studio }) {
     } = studio;
 
     return (
-        <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-slate-200/80">
             <CanvasRenderer
                 templateMeta={templateMeta}
                 studioConfig={studioConfig}
