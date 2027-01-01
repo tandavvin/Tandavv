@@ -43,6 +43,11 @@ try {
         resolveRouteMod,
         businessProMod,
         websiteRendererMod,
+        studioTreeMod,
+        studioValidatorMod,
+        studioElemRegMod,
+        studioContRegMod,
+        studioSecRegMod,
     ] = await Promise.all([
         load("/src/features/editor/config/storeConfig.js"),
         load("/src/features/editor/state/pageState.js"),
@@ -58,6 +63,11 @@ try {
         load("/src/features/templates/runtime/routing/resolveWebsiteRoute.js"),
         load("/src/features/templates/definitions/business-pro/index.js"),
         load("/src/features/templates/runtime/WebsiteRenderer.jsx"),
+        load("/src/features/admin-template-studio/utils/treeUtils.js"),
+        load("/src/features/admin-template-studio/utils/schemaValidator.js"),
+        load("/src/features/admin-template-studio/registry/elementRegistry.js"),
+        load("/src/features/admin-template-studio/registry/containerRegistry.js"),
+        load("/src/features/admin-template-studio/registry/sectionRegistry.js"),
     ]);
 
     const { configFromDoc, configToPayload, createPage } = storeConfigMod;
@@ -490,6 +500,78 @@ try {
             resolvedExistingCustomerB.pages[0].content.hero.title,
             "Customer B Exclusive Headline"
         );
+    });
+
+    // -------------------------------------------------------------------------
+    // 6. Admin Template Studio hierarchy, registries & validator
+    // -------------------------------------------------------------------------
+    await test("Admin Template Studio inserts sections, containers & child elements cleanly under Navigator hierarchy", async () => {
+        const {
+            normalizeStudioConfig,
+            buildNavigatorTree,
+            insertStudioItem,
+            updateStudioNode,
+            deleteStudioNode,
+            serializeStudioConfig,
+        } = studioTreeMod;
+        const { validateStudioTemplate } = studioValidatorMod;
+        const { STUDIO_ELEMENTS } = studioElemRegMod;
+        const { STUDIO_CONTAINERS } = studioContRegMod;
+        const { STUDIO_SECTIONS } = studioSecRegMod;
+
+        assert.ok(STUDIO_ELEMENTS.length >= 7);
+        assert.ok(STUDIO_CONTAINERS.length >= 5);
+        assert.ok(STUDIO_SECTIONS.length >= 7);
+
+        let cfg = normalizeStudioConfig({}, "Studio Site");
+        // Insert a Grid Container
+        const contRes = insertStudioItem(cfg, {
+            category: "containers",
+            itemId: "grid",
+            pageId: "home",
+        });
+        cfg = contRes.nextConfig;
+        assert.ok(contRes.selectedNodeId.startsWith("section:home:grid-"));
+
+        // Insert a Heading element inside that selected Container
+        const elRes = insertStudioItem(cfg, {
+            category: "elements",
+            itemId: "heading",
+            pageId: "home",
+            targetNodeId: contRes.selectedNodeId,
+        });
+        cfg = elRes.nextConfig;
+        assert.ok(elRes.selectedNodeId.startsWith("element:home:grid-"));
+
+        // Update element text via updateStudioNode
+        cfg = updateStudioNode(cfg, elRes.selectedNodeId, (node) => {
+            node.data.text = "Admin Studio Heading";
+        });
+
+        const tree = buildNavigatorTree(cfg, "Studio Site");
+        const homeNode = tree.children[0];
+        const gridNode = homeNode.children.find((c) => c.nodeId === contRes.selectedNodeId);
+        assert.equal(gridNode.nodeType, "container");
+        assert.equal(gridNode.children.length, 1);
+        assert.equal(gridNode.children[0].nodeId, elRes.selectedNodeId);
+
+        const validation = validateStudioTemplate({
+            name: "Studio Site",
+            category: "Corporate",
+            studioConfig: cfg,
+        });
+        assert.equal(validation.valid, true);
+
+        const serialized = serializeStudioConfig(cfg);
+        assert.equal(serialized.pages.length, 1);
+
+        // Delete element safely
+        const delRes = deleteStudioNode(cfg, elRes.selectedNodeId);
+        const treeAfterDelete = buildNavigatorTree(delRes.nextConfig, "Studio Site");
+        const gridAfter = treeAfterDelete.children[0].children.find(
+            (c) => c.nodeId === contRes.selectedNodeId
+        );
+        assert.equal(gridAfter.children.length, 0);
     });
 
     console.log(results.join("\n"));

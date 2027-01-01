@@ -16,6 +16,7 @@ const RESERVED_SUBDOMAINS = new Set([
     "admin",
     "dashboard",
     "inbox",
+    "studio",
 ]);
 
 export function getHostType(
@@ -23,14 +24,17 @@ export function getHostType(
 ) {
     const cleanHost = String(hostname || "").trim().toLowerCase();
 
-    if (cleanHost === "dashboard.tandavv.in") {
+    if (cleanHost === "dashboard.tandavv.in" || cleanHost === "dashboard.localhost") {
         return "dashboard";
     }
-    if (cleanHost === "admin.tandavv.in") {
+    if (cleanHost === "admin.tandavv.in" || cleanHost === "admin.localhost") {
         return "admin";
     }
-    if (cleanHost === "inbox.tandavv.in") {
+    if (cleanHost === "inbox.tandavv.in" || cleanHost === "inbox.localhost") {
         return "inbox";
+    }
+    if (cleanHost === "studio.tandavv.in" || cleanHost === "studio.localhost") {
+        return "studio";
     }
 
     if (PLATFORM_MAIN_HOSTS.has(cleanHost)) {
@@ -75,6 +79,7 @@ export function buildPortalUrl(portal = "main", path = "/") {
             dashboard: "dashboard.tandavv.in",
             admin: "admin.tandavv.in",
             inbox: "inbox.tandavv.in",
+            studio: "studio.tandavv.in",
         };
         const targetHost = hostMap[portal] || "tandavv.in";
         return `https://${targetHost}${normalizedPath}`;
@@ -86,6 +91,7 @@ export function buildPortalUrl(portal = "main", path = "/") {
             dashboard: "dashboard.localhost",
             admin: "admin.localhost",
             inbox: "inbox.localhost",
+            studio: "studio.localhost",
         };
         const targetHost = hostMap[portal] || "localhost";
         return `${protocol}//${targetHost}${port}${normalizedPath}`;
@@ -101,8 +107,24 @@ export function buildPortalUrl(portal = "main", path = "/") {
     if (portal === "inbox") {
         return "/dashboard/notifications";
     }
+    if (portal === "studio") {
+        if (normalizedPath === "/") return "/admin/template-studio";
+        return normalizedPath.startsWith("/admin/template-studio")
+            ? normalizedPath
+            : `/admin/template-studio${normalizedPath}`;
+    }
 
     return normalizedPath;
+}
+
+export function getStudioRoute(subPath = "/") {
+    const cleanSub = subPath.startsWith("/") ? subPath : `/${subPath}`;
+    if (getHostType() === "studio") {
+        return cleanSub;
+    }
+    return cleanSub === "/"
+        ? "/admin/template-studio"
+        : `/admin/template-studio${cleanSub}`;
 }
 
 export function navigateToDestination(navigate, destination, options = { replace: true }) {
@@ -120,7 +142,12 @@ export function navigateToDestination(navigate, destination, options = { replace
 
 export function redirectAfterLogout(navigate, fallbackPath = "/login") {
     const hostType = getHostType();
-    if (hostType === "dashboard" || hostType === "admin" || hostType === "inbox") {
+    if (
+        hostType === "dashboard" ||
+        hostType === "admin" ||
+        hostType === "inbox" ||
+        hostType === "studio"
+    ) {
         const mainUrl = buildPortalUrl("main", "/");
         if (typeof mainUrl === "string" && /^https?:\/\//i.test(mainUrl)) {
             window.location.replace(mainUrl);

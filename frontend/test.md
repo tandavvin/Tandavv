@@ -2,6 +2,8 @@
 
 ```text
 frontend/
+├── .vscode/
+│   └── settings.json
 ├── public/
 │   ├── android-chrome-192x192.png
 │   ├── android-chrome-512x512.png
@@ -74,6 +76,62 @@ frontend/
 │   │   ├── RequireAuth.jsx
 │   │   └── SEO.jsx
 │   ├── features/
+│   │   ├── admin-template-studio/
+│   │   │   ├── add-panel/
+│   │   │   │   ├── AddPanel.jsx
+│   │   │   │   ├── ContainersTab.jsx
+│   │   │   │   ├── ElementsTab.jsx
+│   │   │   │   └── SectionsTab.jsx
+│   │   │   ├── api-library/
+│   │   │   │   ├── ApiLibraryPanel.jsx
+│   │   │   │   ├── apiRegistryService.js
+│   │   │   │   └── responseMapper.js
+│   │   │   ├── canvas/
+│   │   │   │   ├── CanvasElement.jsx
+│   │   │   │   ├── CanvasRenderer.jsx
+│   │   │   │   ├── DragDropManager.js
+│   │   │   │   └── SelectionOverlay.jsx
+│   │   │   ├── components/
+│   │   │   │   ├── StudioCanvas.jsx
+│   │   │   │   ├── StudioHeader.jsx
+│   │   │   │   ├── StudioLayout.jsx
+│   │   │   │   ├── StudioLeftPanel.jsx
+│   │   │   │   ├── StudioRightPanel.jsx
+│   │   │   │   └── StudioToolbar.jsx
+│   │   │   ├── navigator/
+│   │   │   │   ├── NavigatorNode.jsx
+│   │   │   │   ├── NavigatorTree.jsx
+│   │   │   │   └── navigatorUtils.js
+│   │   │   ├── pages/
+│   │   │   │   ├── CreateTemplate.jsx
+│   │   │   │   ├── StudioDashboard.jsx
+│   │   │   │   └── TemplateStudioPage.jsx
+│   │   │   ├── properties/
+│   │   │   │   ├── ActionProperties.jsx
+│   │   │   │   ├── AdvancedProperties.jsx
+│   │   │   │   ├── ContentProperties.jsx
+│   │   │   │   ├── DataProperties.jsx
+│   │   │   │   ├── LayoutProperties.jsx
+│   │   │   │   ├── PropertiesPanel.jsx
+│   │   │   │   ├── ResponsiveProperties.jsx
+│   │   │   │   └── StyleProperties.jsx
+│   │   │   ├── registry/
+│   │   │   │   ├── actionRegistry.js
+│   │   │   │   ├── containerRegistry.js
+│   │   │   │   ├── elementRegistry.js
+│   │   │   │   ├── propertyRegistry.js
+│   │   │   │   └── sectionRegistry.js
+│   │   │   ├── services/
+│   │   │   │   ├── studioService.js
+│   │   │   │   └── templatePublishService.js
+│   │   │   ├── state/
+│   │   │   │   ├── historyStore.js
+│   │   │   │   ├── selectionStore.js
+│   │   │   │   └── studioStore.js
+│   │   │   └── utils/
+│   │   │       ├── elementUtils.js
+│   │   │       ├── schemaValidator.js
+│   │   │       └── treeUtils.js
 │   │   ├── editor/
 │   │   │   ├── components/
 │   │   │   │   ├── modals.jsx

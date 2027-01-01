@@ -93,6 +93,9 @@ import AdminTemplates from "./admin/pages/Templates";
 import AdminSubscriptions from "./admin/pages/Subscriptions";
 import AdminPayments from "./admin/pages/Payments";
 import AdminNotifications from "./admin/pages/Notifications";
+import StudioDashboard from "./features/admin-template-studio/pages/StudioDashboard";
+import CreateStudioTemplate from "./features/admin-template-studio/pages/CreateTemplate";
+import TemplateStudioPage from "./features/admin-template-studio/pages/TemplateStudioPage";
 
 function PortalPathRedirect({ portal }) {
     const location = useLocation();
@@ -186,6 +189,32 @@ const renderAdminRoutes = ({ portalsEnabled }) => (
                 <RequireAdminPermission permission="View Templates">
                     <AdminTemplates />
                 </RequireAdminPermission>
+            }
+        />
+
+        <Route
+            path="template-studio"
+            element={
+                portalsEnabled ? (
+                    <ExternalRedirect to={buildPortalUrl("studio", "/")} />
+                ) : (
+                    <RequireAdminPermission permission="View Templates">
+                        <StudioDashboard />
+                    </RequireAdminPermission>
+                )
+            }
+        />
+
+        <Route
+            path="template-studio/create"
+            element={
+                portalsEnabled ? (
+                    <ExternalRedirect to={buildPortalUrl("studio", "/create")} />
+                ) : (
+                    <RequireAdminPermission permission="Create Templates">
+                        <CreateStudioTemplate />
+                    </RequireAdminPermission>
+                )
             }
         />
 
@@ -352,6 +381,58 @@ export default function App() {
         );
     }
 
+    // 2.5 Admin Template Studio Portal (studio.tandavv.in)
+    if (hostType === "studio") {
+        return (
+            <Routes>
+                <Route path="/login" element={<PortalPathRedirect portal="main" />} />
+                <Route path="/signup" element={<PortalPathRedirect portal="main" />} />
+                <Route path="/forgot-password" element={<PortalPathRedirect portal="main" />} />
+                <Route path="/auth/google/callback" element={<PortalPathRedirect portal="main" />} />
+
+                <Route
+                    path="/admin/template-studio"
+                    element={<Navigate to="/" replace />}
+                />
+                <Route
+                    path="/admin/template-studio/create"
+                    element={<Navigate to="/create" replace />}
+                />
+                <Route
+                    path="/"
+                    element={
+                        <RequireAuth allowedRoles={["superadmin", "subadmin"]}>
+                            <RequireAdminPermission permission="View Templates">
+                                <StudioDashboard />
+                            </RequireAdminPermission>
+                        </RequireAuth>
+                    }
+                />
+                <Route
+                    path="/create"
+                    element={
+                        <RequireAuth allowedRoles={["superadmin", "subadmin"]}>
+                            <RequireAdminPermission permission="Create Templates">
+                                <CreateStudioTemplate />
+                            </RequireAdminPermission>
+                        </RequireAuth>
+                    }
+                />
+                <Route
+                    path="/:templateId"
+                    element={
+                        <RequireAuth allowedRoles={["superadmin", "subadmin"]}>
+                            <RequireAdminPermission permission="Edit Templates">
+                                <TemplateStudioPage />
+                            </RequireAdminPermission>
+                        </RequireAuth>
+                    }
+                />
+                <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+        );
+    }
+
     // 3. Super Admin & Sub-Admin Portal (admin.tandavv.in)
     if (hostType === "admin") {
         return (
@@ -372,6 +453,19 @@ export default function App() {
                 <Route
                     path="/dashboard/*"
                     element={<PortalPathRedirect portal="dashboard" />}
+                />
+
+                <Route
+                    path="/admin/template-studio"
+                    element={<ExternalRedirect to={buildPortalUrl("studio", "/")} />}
+                />
+                <Route
+                    path="/admin/template-studio/*"
+                    element={<ExternalRedirect to={buildPortalUrl("studio", "/")} />}
+                />
+                <Route
+                    path="/template-studio/*"
+                    element={<ExternalRedirect to={buildPortalUrl("studio", "/")} />}
                 />
 
                 <Route
@@ -526,6 +620,18 @@ export default function App() {
                         }
                     />
                     <Route
+                        path="/admin/template-studio"
+                        element={
+                            <ExternalRedirect to={buildPortalUrl("studio", "/")} />
+                        }
+                    />
+                    <Route
+                        path="/admin/template-studio/*"
+                        element={
+                            <ExternalRedirect to={buildPortalUrl("studio", "/")} />
+                        }
+                    />
+                    <Route
                         path="/dashboard/*"
                         element={<PortalPathRedirect portal="dashboard" />}
                     />
@@ -537,6 +643,16 @@ export default function App() {
             ) : (
                 <>
                     {/* Localhost Unified Admin & Dashboard Routes */}
+                    <Route
+                        path="/admin/template-studio/:templateId"
+                        element={
+                            <RequireAuth allowedRoles={["superadmin", "subadmin"]}>
+                                <RequireAdminPermission permission="Edit Templates">
+                                    <TemplateStudioPage />
+                                </RequireAdminPermission>
+                            </RequireAuth>
+                        }
+                    />
                     <Route
                         path="/admin"
                         element={

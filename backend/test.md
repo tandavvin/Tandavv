@@ -2,6 +2,8 @@
 
 ```text
 backend/
+├── .vscode/
+│   └── settings.json
 ├── config/
 │   ├── db.js
 │   ├── invoice.js

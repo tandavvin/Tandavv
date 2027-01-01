@@ -97,6 +97,7 @@ const allowedOrigins = new Set([
     "https://dashboard.tandavv.in",
     "https://admin.tandavv.in",
     "https://inbox.tandavv.in",
+    "https://studio.tandavv.in",
     ...configuredOrigins,
 ]);
 

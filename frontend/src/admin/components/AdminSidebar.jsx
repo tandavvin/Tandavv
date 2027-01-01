@@ -19,6 +19,7 @@ import {
     Database,
     LifeBuoy,
     BarChart3,
+    Sparkles,
     X,
 } from "lucide-react";
 
@@ -134,6 +135,12 @@ const AdminSidebar = ({ onNavigate, onClose, currentUser: propUser }) => {
                     name: "Templates",
                     icon: PanelsTopLeft,
                     path: "/admin/templates",
+                    visible: hasPermission("View Templates"),
+                },
+                {
+                    name: "Studio",
+                    icon: Sparkles,
+                    path: "/admin/template-studio",
                     visible: hasPermission("View Templates"),
                 },
                 {
@@ -264,12 +271,16 @@ const AdminSidebar = ({ onNavigate, onClose, currentUser: propUser }) => {
                                 const openExternalInbox =
                                     item.path === "/admin/notifications" &&
                                     isSubdomainPortalsEnabled();
+                                const openExternalStudio =
+                                    item.path === "/admin/template-studio" &&
+                                    isSubdomainPortalsEnabled();
 
-                                if (openExternalInbox) {
+                                if (openExternalInbox || openExternalStudio) {
+                                    const portalName = openExternalStudio ? "studio" : "inbox";
                                     return (
                                         <a
                                             key={item.name}
-                                            href={buildPortalUrl("inbox", "/")}
+                                            href={buildPortalUrl(portalName, "/")}
                                             target="_blank"
                                             rel="noopener noreferrer"
                                             onClick={onNavigate}

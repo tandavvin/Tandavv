@@ -1,7 +1,7 @@
 // src/admin/pages/Templates.jsx
 
 import { useEffect, useState } from "react";
-import { useOutletContext } from "react-router-dom";
+import { useNavigate, useOutletContext } from "react-router-dom";
 import {
     PanelsTopLeft,
     CheckCircle2,
@@ -21,10 +21,15 @@ import {
     ChevronRight,
     Clock,
     CreditCard,
+    LayoutTemplate,
 } from "lucide-react";
 
 import { apiFetch, getStoredUser } from "../../utils/api";
 import { formatPaiseToINR } from "../../features/templates/utils/templateHelpers";
+import {
+    buildPortalUrl,
+    isSubdomainPortalsEnabled,
+} from "../../utils/portalHost";
 
 const TEMPLATES_PER_PAGE = 8;
 
@@ -223,6 +228,7 @@ function SummaryCard({ title, value, icon: Icon, description }) {
 }
 
 export default function AdminTemplates() {
+    const navigate = useNavigate();
     const outletContext = useOutletContext() || {};
     const currentUser = outletContext.currentUser || getStoredUser();
 
@@ -231,6 +237,8 @@ export default function AdminTemplates() {
         ? currentUser.permissions
         : [];
 
+    const canViewTemplates =
+        isSuperAdmin || permissions.includes("View Templates");
     const canCreateTemplates =
         isSuperAdmin || permissions.includes("Create Templates");
     const canEditTemplates =
@@ -501,6 +509,16 @@ export default function AdminTemplates() {
         }
     };
 
+    const openStudioPortal = (subPath = "/") => {
+        if (isSubdomainPortalsEnabled()) {
+            window.open(buildPortalUrl("studio", subPath), "_blank", "noopener,noreferrer");
+            return;
+        }
+        const target =
+            subPath === "/" ? "/admin/template-studio" : `/admin/template-studio${subPath}`;
+        navigate(target);
+    };
+
     const handleInspectDetails = async (tpl) => {
         try {
             const res = await apiFetch(`/admin/templates/${tpl._id}`);
@@ -535,6 +553,17 @@ export default function AdminTemplates() {
                         <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
                         Refresh
                     </button>
+
+                    {canViewTemplates && (
+                        <button
+                            type="button"
+                            onClick={() => openStudioPortal("/")}
+                            className="inline-flex items-center gap-2 rounded-xl border border-orange-200 bg-orange-50 px-4 py-2.5 text-sm font-semibold text-orange-700 hover:bg-orange-100"
+                        >
+                            <LayoutTemplate size={15} />
+                            Studio
+                        </button>
+                    )}
 
                     {canCreateTemplates && (
                         <button
@@ -739,6 +768,19 @@ export default function AdminTemplates() {
                                                     >
                                                         <Eye size={16} />
                                                     </button>
+
+                                                    {canEditTemplates && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                openStudioPortal(`/${tpl._id}`)
+                                                            }
+                                                            title="Open in Admin Template Studio"
+                                                            className="rounded-lg p-2 text-gray-500 hover:bg-orange-50 hover:text-orange-600"
+                                                        >
+                                                            <LayoutTemplate size={16} />
+                                                        </button>
+                                                    )}
 
                                                     {(canEditTemplates || canManagePlans) && (
                                                         <button
