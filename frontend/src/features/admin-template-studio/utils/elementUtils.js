@@ -76,13 +76,61 @@ export function createContainerNode(containerTypeId, existingIds = new Set()) {
         config: {
             type: "container",
             ...structuredClone(spec.defaults || {}),
+            layout: {
+                mode: spec.defaults?.layoutMode || spec.layoutMode || "stack",
+                gap: spec.defaults?.gap || "16px",
+            },
             elements: [],
             responsive: { hideOnMobile: false, hideOnTablet: false, hideOnDesktop: false },
             dataSource: null,
             styles: {},
-            layout: {},
             customCss: "",
         },
+    };
+}
+
+export function createNestedContainerNode(containerTypeId, existingIds = new Set()) {
+    const spec = STUDIO_CONTAINER_BY_ID.get(containerTypeId) || {
+        id: "container",
+        label: "Container",
+        layoutMode: "flex",
+        defaults: {
+            heading: "",
+            subtitle: "",
+            layoutMode: "flex",
+            gap: "12px",
+            maxWidth: "100%",
+            background: "transparent",
+            spacing: "compact",
+        },
+    };
+
+    const id = makeSafeStudioId(spec.id, existingIds);
+    const mode = spec.defaults?.layoutMode || spec.layoutMode || "flex";
+
+    return {
+        id,
+        kind: "container",
+        type: "container",
+        label: spec.label,
+        visible: true,
+        locked: false,
+        layoutMode: mode,
+        gap: spec.defaults?.gap || "12px",
+        maxWidth: spec.defaults?.maxWidth || "100%",
+        background: spec.defaults?.background || "white",
+        spacing: spec.defaults?.spacing || "compact",
+        elements: [],
+        styles: {},
+        layout: {
+            mode,
+            gap: spec.defaults?.gap || "12px",
+            flexDirection: mode === "stack" ? "column" : "row",
+            flexWrap: mode === "flex" || mode === "flex-wrap" ? "wrap" : "nowrap",
+        },
+        responsive: { hideOnMobile: false, hideOnTablet: false, hideOnDesktop: false },
+        dataSource: null,
+        customCss: "",
     };
 }
 

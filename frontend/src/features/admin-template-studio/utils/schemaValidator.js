@@ -7,6 +7,71 @@ import {
     isRenderableCustomSection,
 } from "../../templates/runtime/registries/sectionRegistry";
 import { isRenderableElementKind } from "../../templates/runtime/registries/componentRegistry";
+import {
+    getNodeChildrenList,
+    isContainerNode,
+    isSafeGridTrackValue,
+} from "./layoutEngine";
+
+function validateGridLayoutFields(layout, contextLabel, errors) {
+    if (!layout || typeof layout !== "object") return;
+    const trackFields = [
+        ["gridTemplateColumns", "Grid Columns"],
+        ["gridTemplateRows", "Grid Rows"],
+        ["gridAutoColumns", "Auto Columns"],
+        ["gridAutoRows", "Auto Rows"],
+    ];
+    for (const [key, label] of trackFields) {
+        if (layout[key] && !isSafeGridTrackValue(layout[key])) {
+            errors.push(`Invalid CSS ${label} track value in ${contextLabel}.`);
+        }
+    }
+}
+
+function validateContainerSubtree(containerNode, label, pageName, errors, visitedRefs = new Set()) {
+    if (!containerNode || typeof containerNode !== "object") return;
+    if (visitedRefs.has(containerNode)) {
+        errors.push(`Circular container hierarchy detected inside "${label}" on page "${pageName}".`);
+        return;
+    }
+    visitedRefs.add(containerNode);
+
+    validateGridLayoutFields(containerNode.layout, `"${label}" (${pageName})`, errors);
+    for (const bp of ["desktop", "tablet", "mobile"]) {
+        validateGridLayoutFields(
+            containerNode?.responsive?.[bp]?.layout,
+            `"${label}" [${bp}] (${pageName})`,
+            errors
+        );
+    }
+
+    const seenChildIds = new Set();
+    for (const child of getNodeChildrenList(containerNode)) {
+        if (!child || typeof child !== "object") continue;
+        if (child.id) {
+            if (seenChildIds.has(child.id)) {
+                errors.push(`Duplicate child node ID "${child.id}" inside "${label}".`);
+            }
+            seenChildIds.add(child.id);
+        }
+
+        if (isContainerNode(child)) {
+            validateContainerSubtree(
+                child,
+                child.label || child.id || "Nested Container",
+                pageName,
+                errors,
+                visitedRefs
+            );
+        } else if (!isRenderableElementKind(child.kind)) {
+            errors.push(`Unsupported element kind "${child.kind}" inside container "${label}".`);
+        } else {
+            validateGridLayoutFields(child.layout, `"${child.label || child.kind}"`, errors);
+        }
+    }
+
+    visitedRefs.delete(containerNode);
+}
 
 export function validateStudioTemplate({ name, category, studioConfig }) {
     const errors = [];
@@ -27,6 +92,10 @@ export function validateStudioTemplate({ name, category, studioConfig }) {
     const homePages = pages.filter((p) => p.isHomePage || p.slug === "/");
     if (homePages.length === 0) {
         errors.push("One Home page with slug '/' is required.");
+    }
+
+    if (studioConfig?.navbar) {
+        validateContainerSubtree(studioConfig.navbar, "Navbar", "Global", errors);
     }
 
     const seenSlugs = new Set();
@@ -51,11 +120,12 @@ export function validateStudioTemplate({ name, category, studioConfig }) {
                 continue;
             }
             if (custom.type === "container") {
-                for (const el of custom.elements || []) {
-                    if (!isRenderableElementKind(el.kind)) {
-                        errors.push(`Unsupported element kind "${el.kind}" inside container "${sec.label}".`);
-                    }
-                }
+                validateContainerSubtree(
+                    custom,
+                    sec.label || sec.id,
+                    page.name || page.id,
+                    errors
+                );
             }
         }
     }

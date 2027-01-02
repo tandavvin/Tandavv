@@ -22,6 +22,7 @@ export const RUNTIME_ELEMENT_KINDS = new Set([
     "socials",
     "text_link",
     "icon",
+    "container",
     "commerce_widget",
     "interactive_widget",
     "custom_html",

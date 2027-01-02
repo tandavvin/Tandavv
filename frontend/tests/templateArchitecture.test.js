@@ -1385,6 +1385,442 @@ try {
         assert.ok(html.includes("width:56px") || html.includes("width: 56px"));
     });
 
+    // -------------------------------------------------------------------------
+    // 15. Phase 2: Flexbox, Reverse/Wrap, CSS Grid, Spans & Safe Mode Conversions
+    // -------------------------------------------------------------------------
+    await test("Admin Studio Phase 2: Flexbox, reverse directions, wrap, CSS Grid tracks/spans, safe Flex<->Grid<->Absolute conversions & responsive breakpoints", async () => {
+        const {
+            normalizeStudioConfig,
+            insertStudioItem,
+            updateStudioNode,
+            applyViewportProjection,
+        } = studioTreeMod;
+        const {
+            convertContainerLayoutMode,
+            patchNodeLayoutForViewport,
+            resolveNodeLayoutForViewport,
+            isSafeGridTrackValue,
+        } = studioLayoutMod;
+        const { validateStudioTemplate } = studioValidatorMod;
+
+        // 1. Validate safe vs unsafe CSS Grid tracks
+        assert.equal(isSafeGridTrackValue("repeat(3, 1fr)"), true);
+        assert.equal(isSafeGridTrackValue("repeat(auto-fit, minmax(200px, 1fr))"), true);
+        assert.equal(isSafeGridTrackValue("200px 1fr 1fr"), true);
+        assert.equal(isSafeGridTrackValue("expression(alert(1))"), false);
+        assert.equal(isSafeGridTrackValue("1fr; background:url(javascript:alert(1))"), false);
+
+        let cfg = normalizeStudioConfig({}, "Container Layout Demo");
+        const contRes = insertStudioItem(cfg, {
+            category: "containers",
+            itemId: "flexbox",
+            pageId: "home",
+        });
+        cfg = contRes.nextConfig;
+        const contNodeId = contRes.selectedNodeId;
+        const contSecId = contNodeId.split(":")[2];
+
+        // Add 3 elements inside container
+        const hRes = insertStudioItem(cfg, {
+            category: "elements",
+            itemId: "heading",
+            pageId: "home",
+            targetNodeId: contNodeId,
+        });
+        cfg = hRes.nextConfig;
+        const bRes = insertStudioItem(cfg, {
+            category: "elements",
+            itemId: "button",
+            pageId: "home",
+            targetNodeId: contNodeId,
+        });
+        cfg = bRes.nextConfig;
+        const pRes = insertStudioItem(cfg, {
+            category: "elements",
+            itemId: "paragraph",
+            pageId: "home",
+            targetNodeId: contNodeId,
+        });
+        cfg = pRes.nextConfig;
+
+        // 2. Flexbox row-reverse + column + wrap + child flexGrow/flexShrink/flexBasis/order/alignSelf
+        cfg = updateStudioNode(cfg, contNodeId, (c) => {
+            patchNodeLayoutForViewport(c, "desktop", {
+                mode: "flex",
+                flexDirection: "row-reverse",
+                flexWrap: "wrap-reverse",
+                justifyContent: "space-evenly",
+                alignItems: "baseline",
+                alignContent: "space-between",
+                rowGap: "18px",
+                columnGap: "28px",
+            });
+            patchNodeLayoutForViewport(c, "mobile", {
+                mode: "flex",
+                flexDirection: "column-reverse",
+            });
+        });
+        cfg = updateStudioNode(cfg, bRes.selectedNodeId, (el) => {
+            patchNodeLayoutForViewport(el, "desktop", {
+                flexGrow: 2,
+                flexShrink: 0,
+                flexBasis: "220px",
+                order: 3,
+                alignSelf: "flex-end",
+            });
+        });
+
+        const flexCont = cfg.pages[0].custom[contSecId];
+        assert.equal(resolveNodeLayoutForViewport(flexCont, "desktop").flexDirection, "row-reverse");
+        assert.equal(resolveNodeLayoutForViewport(flexCont, "mobile").flexDirection, "column-reverse");
+
+        // 3. Flexbox -> CSS Grid conversion preserves all 3 children & child order
+        cfg = updateStudioNode(cfg, contNodeId, (c) => {
+            convertContainerLayoutMode(c, "grid", { viewport: "desktop" });
+            patchNodeLayoutForViewport(c, "desktop", {
+                gridTemplateColumns: "200px minmax(200px, 1fr) 1fr",
+                gridTemplateRows: "auto auto",
+                gridAutoFlow: "dense",
+            });
+            patchNodeLayoutForViewport(c, "tablet", {
+                mode: "grid",
+                gridColumns: 2,
+                gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+            });
+            patchNodeLayoutForViewport(c, "mobile", {
+                mode: "grid",
+                gridColumns: 1,
+                gridTemplateColumns: "repeat(1, minmax(0, 1fr))",
+            });
+        });
+        cfg = updateStudioNode(cfg, hRes.selectedNodeId, (el) => {
+            patchNodeLayoutForViewport(el, "desktop", {
+                gridColumnSpan: 2,
+                gridRowSpan: 2,
+                justifySelf: "center",
+            });
+        });
+
+        const gridCont = cfg.pages[0].custom[contSecId];
+        assert.equal(gridCont.elements.length, 3);
+        assert.equal(gridCont.elements[0].id, hRes.selectedNodeId.split(":")[3]);
+        assert.equal(
+            resolveNodeLayoutForViewport(gridCont, "tablet").gridTemplateColumns,
+            "repeat(2, minmax(0, 1fr))"
+        );
+        assert.equal(
+            resolveNodeLayoutForViewport(gridCont, "desktop").gridTemplateColumns,
+            "200px minmax(200px, 1fr) 1fr"
+        );
+
+        // 4. CSS Grid -> Absolute conversion keeps children & assigns coordinates
+        cfg = updateStudioNode(cfg, contNodeId, (c) => {
+            convertContainerLayoutMode(c, "absolute", { viewport: "desktop" });
+        });
+        const absCont = cfg.pages[0].custom[contSecId];
+        assert.equal(absCont.layoutMode, "absolute");
+        assert.equal(absCont.elements.length, 3);
+        for (const ch of absCont.elements) {
+            const cl = resolveNodeLayoutForViewport(ch, "desktop");
+            assert.equal(cl.mode, "absolute");
+            assert.ok(Number.isFinite(Number(cl.x)));
+            assert.ok(Number.isFinite(Number(cl.y)));
+        }
+
+        // 5. Absolute -> Flexbox conversion restores flow ordering and keeps child identity
+        cfg = updateStudioNode(cfg, contNodeId, (c) => {
+            convertContainerLayoutMode(c, "flex", { viewport: "desktop" });
+        });
+        const backToFlex = cfg.pages[0].custom[contSecId];
+        assert.equal(backToFlex.elements.length, 3);
+        assert.equal(resolveNodeLayoutForViewport(backToFlex.elements[0], "desktop").position, "static");
+
+        // Switch back to Grid briefly to assert SSR published runtime output (zero editor UI!)
+        cfg = updateStudioNode(cfg, contNodeId, (c) => {
+            convertContainerLayoutMode(c, "grid", { viewport: "desktop" });
+            patchNodeLayoutForViewport(c, "desktop", {
+                gridTemplateColumns: "200px minmax(200px, 1fr) 1fr",
+                gridAutoFlow: "dense",
+            });
+        });
+
+        const validation = validateStudioTemplate({
+            name: "Container Layout Demo",
+            category: "Corporate",
+            studioConfig: cfg,
+        });
+        assert.equal(validation.valid, true, validation.errors.join("; "));
+
+        const pubHtml = renderToStaticMarkup(
+            React.createElement(
+                MemoryRouter,
+                null,
+                React.createElement(WebsiteRenderer, {
+                    templateSlug: "business-pro",
+                    config: {
+                        storeName: "Container Layout Demo",
+                        templateId: "business-pro",
+                        navbar: cfg.navbar,
+                        footer: cfg.footer,
+                        theme: cfg.theme,
+                        sections: cfg.pages[0].sections,
+                        custom: cfg.pages[0].custom,
+                    },
+                    editor: false, // published storefront!
+                })
+            )
+        );
+        assert.ok(pubHtml.includes("display:grid") || pubHtml.includes("display: grid"));
+        assert.ok(pubHtml.includes("200px minmax(200px, 1fr) 1fr"));
+        assert.ok(pubHtml.includes("grid-column:span 2 / span 2") || pubHtml.includes("grid-column: span 2 / span 2"));
+        assert.ok(pubHtml.includes("@media (max-width: 1023px)"));
+        assert.ok(pubHtml.includes("@media (max-width: 639px)"));
+        assert.ok(!pubHtml.includes("Empty Container"));
+        assert.ok(!pubHtml.includes("data-studio-overlay"));
+
+        // Verify projected editor canvas at tablet renders 2-col override cleanly
+        const projectedTablet = applyViewportProjection(
+            {
+                storeName: "Container Layout Demo",
+                templateId: "business-pro",
+                navbar: cfg.navbar,
+                footer: cfg.footer,
+                theme: cfg.theme,
+                sections: cfg.pages[0].sections,
+                custom: cfg.pages[0].custom,
+            },
+            "tablet"
+        );
+        assert.equal(projectedTablet.custom[contSecId].layout.gridTemplateColumns, "repeat(2, minmax(0, 1fr))");
+    });
+
+    // -------------------------------------------------------------------------
+    // 16. Phase 2: Nested Containers, Moves, Circular Checks & Multi-Container Navbar
+    // -------------------------------------------------------------------------
+    await test("Admin Studio Phase 2: Nested containers, element moves, circular/invalid drop prevention & Brand/Nav/Auth Navbar", async () => {
+        const {
+            normalizeStudioConfig,
+            insertStudioItem,
+            moveStudioElement,
+            deleteStudioNode,
+            renameStudioNode,
+            updateStudioNode,
+            serializeStudioConfig,
+        } = studioTreeMod;
+        const { buildExplorerTree, isValidTreeDrop } = studioNavUtilsMod;
+        const { validateStudioTemplate } = studioValidatorMod;
+        const { patchNodeLayoutForViewport } = studioLayoutMod;
+        const { regenerateElementTree } = studioDupMod;
+
+        let cfg = normalizeStudioConfig(
+            { navbar: { logoName: "TANDAVV", navLinks: [] } },
+            "Nested Architecture Site"
+        );
+
+        // Build complete Navbar hierarchy with 3 nested containers:
+        // Navbar -> Brand Container (Logo + Company Name), Nav Container (Links), Auth Container (Login + Signup)
+        cfg.navbar.children = []; // compose visually from containers
+
+        const brandBox = insertStudioItem(cfg, {
+            category: "containers",
+            itemId: "flexbox",
+            pageId: "home",
+            targetNodeId: "section:home:navbar",
+        });
+        cfg = brandBox.nextConfig;
+        cfg = renameStudioNode(cfg, brandBox.selectedNodeId, "Brand Container");
+
+        const logoIns = insertStudioItem(cfg, {
+            category: "elements",
+            itemId: "image",
+            pageId: "home",
+            targetNodeId: brandBox.selectedNodeId,
+        });
+        cfg = logoIns.nextConfig;
+        const companyIns = insertStudioItem(cfg, {
+            category: "elements",
+            itemId: "heading",
+            pageId: "home",
+            targetNodeId: brandBox.selectedNodeId,
+        });
+        cfg = companyIns.nextConfig;
+        cfg = updateStudioNode(cfg, companyIns.selectedNodeId, (el) => {
+            el.role = "nav-brand";
+            el.data.text = "ACME CORP";
+        });
+
+        const navBox = insertStudioItem(cfg, {
+            category: "containers",
+            itemId: "flexbox",
+            pageId: "home",
+            targetNodeId: "section:home:navbar",
+        });
+        cfg = navBox.nextConfig;
+        cfg = renameStudioNode(cfg, navBox.selectedNodeId, "Navigation Container");
+        for (const label of ["Home", "About", "Services", "Contact"]) {
+            const lnk = insertStudioItem(cfg, {
+                category: "elements",
+                itemId: "button",
+                pageId: "home",
+                targetNodeId: navBox.selectedNodeId,
+            });
+            cfg = lnk.nextConfig;
+            cfg = updateStudioNode(cfg, lnk.selectedNodeId, (el) => {
+                el.kind = "text_link";
+                el.role = "nav-link";
+                el.label = `${label} Link`;
+                el.data = { text: label, link: `/${label.toLowerCase()}` };
+            });
+        }
+
+        const authBox = insertStudioItem(cfg, {
+            category: "containers",
+            itemId: "flexbox",
+            pageId: "home",
+            targetNodeId: "section:home:navbar",
+        });
+        cfg = authBox.nextConfig;
+        cfg = renameStudioNode(cfg, authBox.selectedNodeId, "Authentication Container");
+        const loginIns = insertStudioItem(cfg, {
+            category: "elements",
+            itemId: "button",
+            pageId: "home",
+            targetNodeId: authBox.selectedNodeId,
+        });
+        cfg = loginIns.nextConfig;
+        cfg = updateStudioNode(cfg, loginIns.selectedNodeId, (el) => {
+            el.data.text = "Login";
+        });
+        const signupIns = insertStudioItem(cfg, {
+            category: "elements",
+            itemId: "button",
+            pageId: "home",
+            targetNodeId: authBox.selectedNodeId,
+        });
+        cfg = signupIns.nextConfig;
+        cfg = updateStudioNode(cfg, signupIns.selectedNodeId, (el) => {
+            el.data.text = "Sign Up";
+        });
+
+        // Build nested containers on Home page (Outer Container -> Inner Container -> Child Button)
+        const outerCont = insertStudioItem(cfg, {
+            category: "containers",
+            itemId: "container",
+            pageId: "home",
+        });
+        cfg = outerCont.nextConfig;
+        const innerContA = insertStudioItem(cfg, {
+            category: "containers",
+            itemId: "flexbox",
+            pageId: "home",
+            targetNodeId: outerCont.selectedNodeId,
+        });
+        cfg = innerContA.nextConfig;
+        const innerContB = insertStudioItem(cfg, {
+            category: "containers",
+            itemId: "grid",
+            pageId: "home",
+            targetNodeId: outerCont.selectedNodeId,
+        });
+        cfg = innerContB.nextConfig;
+        cfg = updateStudioNode(cfg, innerContB.selectedNodeId, (c) => {
+            patchNodeLayoutForViewport(c, "desktop", {
+                mode: "grid",
+                gridTemplateColumns: "repeat(2, 1fr)",
+            });
+        });
+
+        const deepBtn = insertStudioItem(cfg, {
+            category: "elements",
+            itemId: "button",
+            pageId: "home",
+            targetNodeId: innerContA.selectedNodeId,
+        });
+        cfg = deepBtn.nextConfig;
+        const deepBtnId = deepBtn.selectedNodeId.split(":").slice(-1)[0];
+
+        // Move element from innerContA -> innerContB while preserving ID
+        const movedRes = moveStudioElement(cfg, {
+            pageId: "home",
+            fromContainerPath: innerContA.selectedNodeId.split(":").slice(2).join(":"),
+            elementId: deepBtnId,
+            toContainerPath: innerContB.selectedNodeId.split(":").slice(2).join(":"),
+        });
+        cfg = movedRes.nextConfig;
+        assert.ok(movedRes.selectedNodeId.includes(innerContB.selectedNodeId.split(":")[3]));
+        assert.ok(movedRes.selectedNodeId.endsWith(`:${deepBtnId}`));
+
+        // Circular hierarchy prevention: moving outerCont's child container inside itself MUST be rejected
+        const innerAId = innerContA.selectedNodeId.split(":")[3];
+        const innerAPath = innerContA.selectedNodeId.split(":").slice(2).join(":");
+        const circCheck = moveStudioElement(cfg, {
+            pageId: "home",
+            fromContainerPath: outerCont.selectedNodeId.split(":")[2],
+            elementId: innerAId,
+            toContainerPath: innerAPath,
+        });
+        assert.equal(circCheck.selectedNodeId, null);
+
+        // Explorer drag guard must also reject dropping container inside itself or locked node
+        const tree = buildExplorerTree(cfg, "Nested Architecture Site");
+        const navContainerTree = tree.children[0].children[0].children[0];
+        assert.equal(navContainerTree.children.length, 3); // Brand, Nav, Auth containers
+        assert.equal(
+            isValidTreeDrop({
+                dragPayload: {
+                    moveExistingChild: true,
+                    fromSectionId: outerCont.selectedNodeId.split(":")[2],
+                    fromContainerPath: outerCont.selectedNodeId.split(":")[2],
+                    elementId: innerAId,
+                },
+                targetNode: {
+                    nodeId: innerContA.selectedNodeId,
+                    nodeType: "container",
+                    sectionId: outerCont.selectedNodeId.split(":")[2],
+                    locked: false,
+                },
+            }),
+            false
+        );
+
+        // Delete a child container & check fresh ID regeneration on subtree clone
+        const clonedCont = regenerateElementTree(
+            cfg.pages[0].custom[outerCont.selectedNodeId.split(":")[2]].elements[1],
+            new Set(["dup-guard"])
+        );
+        assert.notEqual(clonedCont.id, innerContB.selectedNodeId.split(":")[3]);
+        assert.equal(clonedCont.elements[0].id !== deepBtnId, true);
+
+        const delInnerA = deleteStudioNode(cfg, innerContA.selectedNodeId);
+        cfg = delInnerA.nextConfig;
+        assert.equal(delInnerA.fallbackNodeId, outerCont.selectedNodeId);
+
+        // Save/serialize & reopen + render multi-container Navbar in published runtime
+        const savedPayload = serializeStudioConfig(cfg);
+        const reopened = normalizeStudioConfig(savedPayload, "Nested Architecture Site");
+        assert.equal(validateStudioTemplate({
+            name: "Nested Architecture Site",
+            category: "Corporate",
+            studioConfig: reopened,
+        }).valid, true);
+
+        const navHtml = renderToStaticMarkup(
+            React.createElement(
+                MemoryRouter,
+                null,
+                React.createElement(WebsiteRenderer, {
+                    templateSlug: "business-pro",
+                    config: savedPayload,
+                    editor: false,
+                })
+            )
+        );
+        assert.ok(navHtml.includes("ACME CORP"));
+        assert.ok(navHtml.includes("Services"));
+        assert.ok(navHtml.includes("Login"));
+        assert.ok(navHtml.includes("Sign Up"));
+    });
+
     console.log(results.join("\n"));
     console.log(`\n${passed}/${results.length} frontend architecture checks passed`);
 } finally {

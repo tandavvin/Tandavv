@@ -2,6 +2,7 @@
 
 import SectionRenderer from "./SectionRenderer";
 import { getSectionConfig } from "../utils/templateHelpers";
+import { buildPublishedResponsiveCss } from "../../admin-template-studio/utils/layoutEngine";
 
 const isSectionVisible = (config, id) => {
     if (id === "navbar") return true;
@@ -28,13 +29,21 @@ export default function PageRenderer({
     onOpenAuth,
     storeSlug = null,
 }) {
-    const sections = Array.isArray(config?.sections) ? config.sections : [];
+    const sections = Array.isArray(config?.sections)
+        ? config.sections
+        : Array.isArray(config?.sectionsOrder)
+        ? config.sectionsOrder
+        : Array.isArray(config?.pages?.[0]?.sections)
+        ? config.pages[0].sections
+        : [];
     const visibleSections = sections.filter((section) =>
         isSectionVisible(config, section.id)
     );
+    const responsiveCss = !editor ? buildPublishedResponsiveCss(config) : "";
 
     return (
         <>
+            {responsiveCss && <style>{responsiveCss}</style>}
             {visibleSections.map((section, idx) => (
                 <SectionRenderer
                     key={section.id}

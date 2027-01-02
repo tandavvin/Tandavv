@@ -98,7 +98,9 @@ const NAV_LINK_ITEM_SCHEMA = [
 export function getPropertySchemaForNode(nodeInfo) {
     if (!nodeInfo) return [];
     if (nodeInfo.nodeType === "page") return PAGE_SCHEMA;
-    if (nodeInfo.nodeType === "container") return getContainerPropertySchema();
+    if (nodeInfo.nodeType === "container" || nodeInfo.data?.kind === "container" || nodeInfo.data?.type === "container") {
+        return getContainerPropertySchema();
+    }
     if (nodeInfo.nodeType === "element") {
         if (nodeInfo.data?.kind === "nav_links_group" || nodeInfo.data?.role === "nav-links") {
             return NAV_LINKS_GROUP_SCHEMA;

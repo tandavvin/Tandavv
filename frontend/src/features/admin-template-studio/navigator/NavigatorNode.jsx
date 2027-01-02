@@ -190,7 +190,7 @@ export default function NavigatorNode({
             startStudioDrag(e, { moveTreePage: true, pageId: node.pageId });
             return;
         }
-        if (node.nodeType === "section" || node.nodeType === "container") {
+        if (node.nodeId?.startsWith("section:")) {
             startStudioDrag(e, {
                 moveTreeSection: true,
                 pageId: node.pageId,
@@ -199,6 +199,9 @@ export default function NavigatorNode({
             return;
         }
         const isStandalone = node.sectionId?.startsWith("el-");
+        const parts = node.nodeId?.split(":") || [];
+        const fromContainerPath =
+            parts.length >= 4 ? parts.slice(2, -1).join(":") : node.sectionId;
         startStudioDrag(
             e,
             isStandalone
@@ -206,6 +209,7 @@ export default function NavigatorNode({
                 : {
                       moveExistingChild: true,
                       fromSectionId: node.sectionId,
+                      fromContainerPath,
                       elementId: node.elementId,
                   }
         );

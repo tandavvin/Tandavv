@@ -199,9 +199,10 @@ export default function StudioLeftPanel({ studio, leftWidth = 360 }) {
             return;
         }
 
-        // 2. Section drag reorder inside page
+        // 2. Section drag reorder inside page (only top-level sections, not nested container elements)
         if (
             payload.moveTreeSection &&
+            targetNode.nodeId?.startsWith("section:") &&
             (targetNode.nodeType === "section" || targetNode.nodeType === "container")
         ) {
             moveSectionByDrop?.(
@@ -213,18 +214,28 @@ export default function StudioLeftPanel({ studio, leftWidth = 360 }) {
             return;
         }
 
-        // 3. Element transfer across/within containers
-        const targetSectionId =
-            targetNode.nodeType === "container" || targetNode.nodeType === "element"
-                ? targetNode.sectionId
-                : null;
+        // 3. Element or Nested Container transfer across/within containers
+        const isDestContainer =
+            targetNode.nodeType === "container" ||
+            targetNode.nodeType === "element" ||
+            (targetNode.nodeType === "section" && targetNode.sectionId === "navbar");
 
         if (payload.moveExistingChild || payload.moveExistingSectionElement) {
-            if (!targetSectionId) return;
+            if (!isDestContainer || !targetNode.sectionId) return;
+            const targetParts = targetNode.nodeId?.split(":") || [];
+            const toContainerPath =
+                targetNode.nodeType === "element"
+                    ? targetParts.length >= 4
+                        ? targetParts.slice(2, -1).join(":")
+                        : targetNode.sectionId
+                    : targetParts.slice(2).join(":") || targetNode.sectionId;
+
             moveElement?.({
                 fromSectionId: payload.fromSectionId,
+                fromContainerPath: payload.fromContainerPath || payload.fromSectionId,
                 elementId: payload.elementId || null,
-                toSectionId: targetSectionId,
+                toSectionId: targetNode.sectionId,
+                toContainerPath,
                 beforeElementId:
                     targetNode.nodeType === "element" && position === "before"
                         ? targetNode.elementId
@@ -235,11 +246,17 @@ export default function StudioLeftPanel({ studio, leftWidth = 360 }) {
 
         // 4. AddPanel item drag-drop into tree node
         if (payload.category && payload.itemId) {
+            const targetId = targetNode.targetNodeId || targetNode.nodeId;
+            const isNestDrop =
+                (payload.category === "containers" || payload.category === "elements") &&
+                (position === "inside" ||
+                    targetNode.nodeType === "container" ||
+                    targetNode.sectionId === "navbar");
             insertItem?.({
                 category: payload.category,
                 itemId: payload.itemId,
-                targetNodeId: targetNode.targetNodeId || targetNode.nodeId,
-                anchorSectionId: targetNode.sectionId || null,
+                targetNodeId: targetId,
+                anchorSectionId: isNestDrop ? null : targetNode.sectionId || null,
                 position: position === "inside" ? "after" : position,
             });
         }

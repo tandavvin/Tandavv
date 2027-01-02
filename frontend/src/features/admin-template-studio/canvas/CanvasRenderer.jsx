@@ -528,31 +528,37 @@ export default function CanvasRenderer({
     };
 
     const handleDropIntoContainer = (pageId) => (
-        targetSectionId,
+        targetContainerPath,
         payload,
         beforeElementId = null
     ) => {
-        if (!payload || !targetSectionId) return;
+        if (!payload || !targetContainerPath) return;
         const targetPid = pageId || activePage?.id;
         if (!targetPid) return;
         setDropHit(null);
         setDragOver(false);
 
+        const targetRootSection = String(targetContainerPath).split(":")[0];
         if (payload.moveExistingChild || payload.moveExistingSectionElement) {
             onMoveElement?.({
                 fromSectionId: payload.fromSectionId,
+                fromContainerPath: payload.fromContainerPath || payload.fromSectionId,
                 elementId: payload.elementId || null,
-                toSectionId: targetSectionId,
+                toSectionId: targetRootSection,
+                toContainerPath: targetContainerPath,
                 beforeElementId,
             });
             return;
         }
 
         if (payload.category && payload.itemId) {
+            const targetNodeId = targetContainerPath.includes(":")
+                ? `element:${targetPid}:${targetContainerPath}`
+                : `section:${targetPid}:${targetContainerPath}`;
             onDropInsert?.({
                 category: payload.category,
                 itemId: payload.itemId,
-                targetNodeId: `section:${targetPid}:${targetSectionId}`,
+                targetNodeId,
             });
         }
     };
@@ -887,16 +893,16 @@ export default function CanvasRenderer({
                                                     );
                                                 }
                                             }}
-                                            onSelectChildElement={(secId, child) => {
-                                                if (!secId || !child?.id) return;
-                                                if (secId === "navbar" && child.__parentGroupId) {
+                                            onSelectChildElement={(secOrContPath, child) => {
+                                                if (!secOrContPath || !child?.id) return;
+                                                if (secOrContPath === "navbar" && child.__parentGroupId) {
                                                     onSelectNode?.(
                                                         `element:${page.id}:navbar:${child.__parentGroupId}:${child.id}`
                                                     );
                                                     return;
                                                 }
                                                 onSelectNode?.(
-                                                    `element:${page.id}:${secId}:${child.id}`
+                                                    `element:${page.id}:${secOrContPath}:${child.id}`
                                                 );
                                             }}
                                             onMutateSection={(secId, action) => {

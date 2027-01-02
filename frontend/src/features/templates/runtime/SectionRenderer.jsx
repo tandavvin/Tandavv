@@ -564,7 +564,7 @@ function SectionBody({
                 />
             );
         default: {
-            const custom = config.custom?.[section.id];
+            const custom = getSectionConfig(config, section.id);
             if (!custom) return null;
 
             if (isBusinessPro && custom.type === "features") {

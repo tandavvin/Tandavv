@@ -215,14 +215,23 @@ export function useAdminStudioStore(initialTemplate = null) {
     );
 
     const moveElement = useCallback(
-        ({ fromSectionId, elementId = null, toSectionId, beforeElementId = null }) => {
+        ({
+            fromSectionId,
+            fromContainerPath = null,
+            elementId = null,
+            toSectionId,
+            toContainerPath = null,
+            beforeElementId = null,
+        }) => {
             let nextSelected = null;
             mutateConfig((prev) => {
                 const { nextConfig, selectedNodeId: nextNodeId } = moveStudioElement(prev, {
                     pageId: selectedPageId,
                     fromSectionId,
+                    fromContainerPath,
                     elementId,
                     toSectionId,
+                    toContainerPath,
                     beforeElementId,
                 });
                 nextSelected = nextNodeId;
@@ -236,12 +245,13 @@ export function useAdminStudioStore(initialTemplate = null) {
     );
 
     const mutateChildElement = useCallback(
-        (sectionId, elementId, action) => {
+        (containerPathOrSectionId, elementId, action) => {
             let nextSelected = null;
             mutateConfig((prev) => {
                 const { nextConfig, selectedNodeId: nextNodeId } = mutateContainerChild(prev, {
                     pageId: selectedPageId,
-                    sectionId,
+                    sectionId: String(containerPathOrSectionId || "").split(":")[0],
+                    containerPath: containerPathOrSectionId,
                     elementId,
                     action,
                 });

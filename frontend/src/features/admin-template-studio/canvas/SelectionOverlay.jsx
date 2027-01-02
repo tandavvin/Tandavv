@@ -54,24 +54,35 @@ function findOverlayTargetElement(viewportEl, selectedNodeId) {
     }
     if (kind === "element" && parts[1] && parts[2]) {
         if (parts[2] === "navbar") {
-            const navTarget = parts[4]
-                ? viewportEl.querySelector(
-                      `[data-artboard-id="${parts[1]}"] [data-studio-navbar-link="${parts[4]}"]`
-                  )
-                : parts[3]
-                ? viewportEl.querySelector(
-                      `[data-artboard-id="${parts[1]}"] [data-studio-navbar-child="${parts[3]}"]`
-                  )
-                : null;
+            const parentContPath =
+                parts.length >= 5 ? parts.slice(2, -1).join(":") : "navbar";
+            const leafId = parts[parts.length - 1];
+            const navTarget =
+                (parts[4]
+                    ? viewportEl.querySelector(
+                          `[data-artboard-id="${parts[1]}"] [data-studio-navbar-link="${parts[4]}"]`
+                      )
+                    : null) ||
+                viewportEl.querySelector(
+                    `[data-artboard-id="${parts[1]}"] [data-studio-container="${parentContPath}"] > [data-studio-child="${leafId}"]`
+                ) ||
+                (leafId
+                    ? viewportEl.querySelector(
+                          `[data-artboard-id="${parts[1]}"] [data-studio-navbar-child="${leafId}"]`
+                      )
+                    : null);
             return (
                 navTarget ||
                 viewportEl.querySelector(`[data-artboard-id="${parts[1]}"] #sec-navbar`)
             );
         }
 
-        const containerChild = parts[3]
+        const parentContPath =
+            parts.length >= 4 ? parts.slice(2, -1).join(":") : parts[2];
+        const leafId = parts[parts.length - 1];
+        const containerChild = leafId
             ? viewportEl.querySelector(
-                  `[data-artboard-id="${parts[1]}"] [data-studio-container="${parts[2]}"] [data-studio-child="${parts[3]}"]`
+                  `[data-artboard-id="${parts[1]}"] [data-studio-container="${parentContPath}"] > [data-studio-child="${leafId}"]`
               )
             : null;
         return (

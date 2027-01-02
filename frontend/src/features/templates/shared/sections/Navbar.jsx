@@ -10,6 +10,15 @@ import {
     HiChevronDown, HiSearch, HiShoppingBag, HiPhone, HiExternalLink,
 } from "react-icons/hi";
 import SmartLink from "../components/SmartLink";
+import ElementRenderer from "./Custom/ElementRenderer";
+import {
+    buildChildLayoutStyle,
+    buildContainerLayoutStyle,
+    getNodeChildrenList,
+    isContainerNode,
+    resolveContainerEffectiveMode,
+} from "../../../admin-template-studio/utils/layoutEngine";
+import { sectionTheme } from "../utils/sectionStyles";
 
 const logoColorMap = {
     brand: "bg-gradient-to-r from-brand-500 to-brand-600 bg-clip-text text-transparent",
@@ -237,7 +246,7 @@ function Navbar({
         if (!editor || !childNode || !onSelectChildElement) return;
         e.preventDefault();
         e.stopPropagation();
-        onSelectChildElement("navbar", childNode);
+        onSelectChildElement(childNode.__containerPath || "navbar", childNode);
     };
 
     const navSelectedId =
@@ -298,8 +307,85 @@ function Navbar({
         return style;
     };
 
+    const hasContainerTreeNav =
+        Array.isArray(navbarChildren) &&
+        navbarChildren.some(
+            (c) => c?.kind === "container" || c?.type === "container"
+        );
+
+    const effectiveNavMode = resolveContainerEffectiveMode(
+        { layout: navbarLayout },
+        navbarLayout
+    );
     const isAbsoluteNav =
-        navbarLayout?.mode === "absolute" && Array.isArray(navbarChildren);
+        effectiveNavMode === "absolute" && Array.isArray(navbarChildren);
+    const navBarContainerStyle = buildContainerLayoutStyle(
+        navbarLayout,
+        effectiveNavMode,
+        "12px"
+    );
+    const navTheme = sectionTheme(darkMode ? "dark" : "white");
+
+    const renderNavTreeChild = (node, containerPath, idx) => {
+        if (!node || (!editor && node.visible === false)) return null;
+        const isCont = isContainerNode(node);
+        const childPath = `${containerPath}:${node.id}`;
+        const childBoxStyle = buildChildLayoutStyle(node.layout || {}, effectiveNavMode, idx);
+        const selectedCls = childRing(node.id);
+
+        if (isCont) {
+            const subMode = resolveContainerEffectiveMode(node, node.layout || {});
+            const subStyle = buildContainerLayoutStyle(node.layout || {}, subMode, node.gap || "12px");
+            const subChildren = getNodeChildrenList(node);
+            return (
+                <div
+                    key={node.id}
+                    data-studio-child={node.id}
+                    data-studio-navbar-child={node.id}
+                    data-studio-container={childPath}
+                    data-layout-node={childPath}
+                    data-layout-mode={subMode}
+                    style={{ ...childBoxStyle, ...subStyle }}
+                    onClick={(e) => selectNavChild(e, { ...node, __containerPath: containerPath })}
+                    className={`relative ${editor ? `cursor-pointer ${selectedCls}` : ""}`}
+                >
+                    {subChildren.map((sub, sIdx) =>
+                        renderNavTreeChild(sub, childPath, sIdx)
+                    )}
+                </div>
+            );
+        }
+
+        return (
+            <div
+                key={node.id}
+                data-studio-child={node.id}
+                data-studio-navbar-child={node.id}
+                data-layout-node={childPath}
+                style={childBoxStyle}
+                onClick={(e) => selectNavChild(e, { ...node, __containerPath: containerPath })}
+                className={`relative ${editor ? `cursor-pointer ${selectedCls}` : ""}`}
+            >
+                <ElementRenderer
+                    kind={node.kind || "heading"}
+                    data={node.data || {}}
+                    styles={node.styles || {}}
+                    layout={{
+                        ...(node.layout || {}),
+                        position: undefined,
+                        left: undefined,
+                        top: undefined,
+                        right: undefined,
+                        bottom: undefined,
+                        zIndex: undefined,
+                    }}
+                    customCss={node.customCss || ""}
+                    theme={navTheme}
+                    editor={editor}
+                />
+            </div>
+        );
+    };
 
     const loginButton = showLoginButton && loginText && (
         openInlineLogin ? (
@@ -371,7 +457,31 @@ function Navbar({
             )}
 
             <nav className={navWrapperClasses}>
-                {isAbsoluteNav ? (
+                {hasContainerTreeNav ? (
+                    <div
+                        data-studio-container="navbar"
+                        data-layout-node="navbar"
+                        data-layout-mode={effectiveNavMode}
+                        style={navBarContainerStyle}
+                        className={`mx-auto w-full max-w-7xl ${navbarPadding} overflow-visible`}
+                    >
+                        {navbarChildren.map((ch, idx) =>
+                            renderNavTreeChild(ch, "navbar", idx)
+                        )}
+                        <button
+                            type="button"
+                            aria-label="Menu"
+                            onClick={() => setIsMenuOpen(!isMenuOpen)}
+                            className="inline-flex items-center justify-center rounded-lg p-2 text-gray-700 hover:bg-gray-100 @xl:hidden cursor-pointer shrink-0 ml-auto"
+                        >
+                            {isMenuOpen ? (
+                                <svg className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+                            ) : (
+                                <svg className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" /></svg>
+                            )}
+                        </button>
+                    </div>
+                ) : isAbsoluteNav ? (
                     <div
                         style={{
                             position: "relative",
@@ -444,11 +554,13 @@ function Navbar({
                     </div>
                 ) : (
                 <div
+                    data-studio-container="navbar"
+                    data-layout-node="navbar"
+                    data-layout-mode={effectiveNavMode}
                     style={{
-                        minHeight: fmtPx(navbarLayout?.minHeight) || undefined,
+                        ...navBarContainerStyle,
                         padding: navbarLayout?.padding || undefined,
-                        justifyContent: navbarLayout?.justifyContent || undefined,
-                        alignItems: navbarLayout?.alignItems || undefined,
+                        minHeight: fmtPx(navbarLayout?.minHeight) || undefined,
                     }}
                     className={`mx-auto flex w-full max-w-7xl items-center justify-between flex-nowrap gap-3 ${navbarPadding} overflow-visible`}
                 >

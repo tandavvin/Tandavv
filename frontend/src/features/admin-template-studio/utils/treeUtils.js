@@ -8,11 +8,18 @@
 import {
     createContainerNode,
     createElementNode,
+    createNestedContainerNode,
     createSectionNode,
 } from "./elementUtils";
 import {
+    collectSubtreeIds,
     ensureNavbarChildren,
+    findNodeInTreeBySegments,
+    getNodeChildrenList,
+    hasCircularPathContainment,
+    isContainerNode,
     resolveNodeLayoutForViewport,
+    setNodeChildrenList,
     syncNavbarChildrenToLegacyFields,
 } from "./layoutEngine";
 
@@ -185,19 +192,28 @@ export function buildNavigatorTree(studioCfg, templateName = "My Website") {
                         : page.content?.[sec.id]
                     : customCfg;
 
+                const mapNavChildren = (list = [], prefix = "") =>
+                    list.map((el) => {
+                        const nid = `${prefix}:${el.id}`;
+                        const childIsContainer = isContainerNode(el);
+                        return {
+                            nodeId: nid,
+                            nodeType: childIsContainer ? "container" : "element",
+                            pageId: page.id,
+                            sectionId: sec.id,
+                            elementId: el.id,
+                            kind: el.kind,
+                            visible: el.visible !== false,
+                            label: el.label || el.kind,
+                            children: childIsContainer
+                                ? mapNavChildren(getNodeChildrenList(el), nid)
+                                : [],
+                        };
+                    });
+
                 let children = [];
                 if (isContainer) {
-                    children = (customCfg?.elements || []).map((el) => ({
-                        nodeId: `element:${page.id}:${sec.id}:${el.id}`,
-                        nodeType: "element",
-                        pageId: page.id,
-                        sectionId: sec.id,
-                        elementId: el.id,
-                        kind: el.kind,
-                        visible: el.visible !== false,
-                        label: el.label || el.kind,
-                        children: [],
-                    }));
+                    children = mapNavChildren(customCfg?.elements || [], `element:${page.id}:${sec.id}`);
                 } else if (customCfg?.type === "element" && customCfg?.element) {
                     const el = customCfg.element;
                     children = [
@@ -320,6 +336,74 @@ export function insertStudioItem(
     }
 
     if (category === "containers") {
+        // Resolve whether target is Navbar or an existing Container (nested insertion) vs top-level page section
+        const isSectionEdgeDrop = Boolean(
+            anchorSectionId && (position === "before" || position === "after")
+        );
+        if (!isSectionEdgeDrop && typeof targetNodeId === "string") {
+            const tParts = targetNodeId.split(":");
+            if ((tParts[0] === "section" || tParts[0] === "element") && tParts[2] === "navbar") {
+                next.navbar = next.navbar || {};
+                next.navbar.children = ensureNavbarChildren(next.navbar);
+                let hostContainer = next.navbar;
+                let parentPrefix = `element:${page.id}:navbar`;
+
+                if (tParts.length >= 4) {
+                    const segs = tParts.slice(3);
+                    const found = findNodeInTreeBySegments(next.navbar, segs);
+                    if (found?.node && isContainerNode(found.node)) {
+                        hostContainer = found.node;
+                        parentPrefix = targetNodeId;
+                    } else if (found?.parent && isContainerNode(found.parent)) {
+                        hostContainer = found.parent;
+                        parentPrefix = tParts.slice(0, -1).join(":");
+                    }
+                }
+
+                const existingIds = collectSubtreeIds(next.navbar);
+                const nestedCont = createNestedContainerNode(itemId, existingIds);
+                const curList = [...getNodeChildrenList(hostContainer)];
+                curList.push(nestedCont);
+                if (hostContainer === next.navbar) {
+                    next.navbar.children = curList;
+                } else {
+                    setNodeChildrenList(hostContainer, curList);
+                }
+                next.navbar = syncNavbarChildrenToLegacyFields(next.navbar);
+                return {
+                    nextConfig: next,
+                    selectedNodeId: `${parentPrefix}:${nestedCont.id}`,
+                };
+            }
+
+            if ((tParts[0] === "section" || tParts[0] === "element") && tParts[2] && page.custom?.[tParts[2]]?.type === "container") {
+                const rootCont = page.custom[tParts[2]];
+                let hostContainer = rootCont;
+                let parentPrefix = `element:${page.id}:${tParts[2]}`;
+
+                if (tParts[0] === "element" && tParts.length >= 4) {
+                    const found = findNodeInTreeBySegments(rootCont, tParts.slice(3));
+                    if (found?.node && isContainerNode(found.node)) {
+                        hostContainer = found.node;
+                        parentPrefix = targetNodeId;
+                    } else if (found?.parent && isContainerNode(found.parent)) {
+                        hostContainer = found.parent;
+                        parentPrefix = tParts.slice(0, -1).join(":");
+                    }
+                }
+
+                const existingIds = collectSubtreeIds(rootCont);
+                const nestedCont = createNestedContainerNode(itemId, existingIds);
+                const curList = [...getNodeChildrenList(hostContainer)];
+                curList.push(nestedCont);
+                setNodeChildrenList(hostContainer, curList);
+                return {
+                    nextConfig: next,
+                    selectedNodeId: `${parentPrefix}:${nestedCont.id}`,
+                };
+            }
+        }
+
         const containerNode = createContainerNode(itemId, existingSectionIds);
         const insertIdx = resolveInsertionIndex(page, selectedSecId, position);
         page.sections.splice(insertIdx, 0, {
@@ -335,7 +419,7 @@ export function insertStudioItem(
     }
 
     if (category === "elements") {
-        // Insert inside Navbar if selectedSecId === "navbar"
+        // Insert inside Navbar (top-level, sub-container, or nav-links) if selectedSecId === "navbar"
         if (selectedSecId === "navbar") {
             next.navbar = next.navbar || {};
             next.navbar.children = ensureNavbarChildren(next.navbar);
@@ -372,30 +456,71 @@ export function insertStudioItem(
                 }
             }
 
-            const existingNavIds = new Set(next.navbar.children.map((c) => c.id));
+            let hostNavContainer = next.navbar;
+            let navPrefix = `element:${page.id}:navbar`;
+            if (typeof targetNodeId === "string" && targetNodeId.startsWith("element:")) {
+                const tParts = targetNodeId.split(":");
+                if (tParts[2] === "navbar" && tParts.length >= 4) {
+                    const found = findNodeInTreeBySegments(next.navbar, tParts.slice(3));
+                    if (found?.node && isContainerNode(found.node)) {
+                        hostNavContainer = found.node;
+                        navPrefix = targetNodeId;
+                    } else if (found?.parent && found.parent !== next.navbar && isContainerNode(found.parent)) {
+                        hostNavContainer = found.parent;
+                        navPrefix = tParts.slice(0, -1).join(":");
+                    }
+                }
+            }
+
+            const existingNavIds = collectSubtreeIds(next.navbar);
             const newEl = createElementNode(itemId, existingNavIds);
-            next.navbar.children = [...next.navbar.children, newEl];
+            const curNavList = [...getNodeChildrenList(hostNavContainer)];
+            curNavList.push(newEl);
+            if (hostNavContainer === next.navbar) {
+                next.navbar.children = curNavList;
+            } else {
+                setNodeChildrenList(hostNavContainer, curNavList);
+            }
             next.navbar = syncNavbarChildrenToLegacyFields(next.navbar);
             return {
                 nextConfig: next,
-                selectedNodeId: `element:${page.id}:navbar:${newEl.id}`,
+                selectedNodeId: `${navPrefix}:${newEl.id}`,
             };
         }
 
-        // Insert into Container if selectedNodeId or anchor points to a Container
+        // Insert into deepest targeted Container (top-level or nested container)
         const targetContainerId =
             selectedSecId && page.custom?.[selectedSecId]?.type === "container"
                 ? selectedSecId
                 : null;
 
         if (targetContainerId) {
-            const containerCfg = page.custom[targetContainerId];
-            const existingElIds = new Set((containerCfg.elements || []).map((e) => e.id));
+            const rootCont = page.custom[targetContainerId];
+            let hostContainer = rootCont;
+            let prefix = `element:${page.id}:${targetContainerId}`;
+
+            if (typeof targetNodeId === "string" && targetNodeId.startsWith("element:")) {
+                const tParts = targetNodeId.split(":");
+                if (tParts[2] === targetContainerId && tParts.length >= 4) {
+                    const found = findNodeInTreeBySegments(rootCont, tParts.slice(3));
+                    if (found?.node && isContainerNode(found.node)) {
+                        hostContainer = found.node;
+                        prefix = targetNodeId;
+                    } else if (found?.parent && isContainerNode(found.parent)) {
+                        hostContainer = found.parent;
+                        prefix = tParts.slice(0, -1).join(":");
+                    }
+                }
+            }
+
+            const existingElIds = collectSubtreeIds(rootCont);
             const newEl = createElementNode(itemId, existingElIds);
-            containerCfg.elements = [...(containerCfg.elements || []), newEl];
+            const curList = [...getNodeChildrenList(hostContainer)];
+            curList.push(newEl);
+            setNodeChildrenList(hostContainer, curList);
             return {
                 nextConfig: next,
-                selectedNodeId: `element:${page.id}:${targetContainerId}:${newEl.id}`,
+                selectedNodeId: `${prefix}:${newEl.id}`,
             };
         }
 
@@ -435,37 +560,102 @@ export function insertStudioItem(
     return { nextConfig: studioCfg, selectedNodeId: null };
 }
 
+function resolveContainerPathNode(next, page, containerPathStr) {
+    if (!containerPathStr) return null;
+    const segs = String(containerPathStr).split(":").filter(Boolean);
+    const rootId = segs[0];
+    if (!rootId) return null;
+
+    if (rootId === "navbar") {
+        next.navbar = next.navbar || {};
+        next.navbar.children = ensureNavbarChildren(next.navbar);
+        if (segs.length === 1) {
+            return { rootId: "navbar", containerNode: next.navbar, segs };
+        }
+        const found = findNodeInTreeBySegments(next.navbar, segs.slice(1));
+        if (found?.node && isContainerNode(found.node)) {
+            return { rootId: "navbar", containerNode: found.node, segs };
+        }
+        return null;
+    }
+
+    const secCfg = page.custom?.[rootId];
+    if (!secCfg) return null;
+    if (segs.length === 1) {
+        return { rootId, containerNode: secCfg, segs };
+    }
+    const found = findNodeInTreeBySegments(secCfg, segs.slice(1));
+    if (found?.node && isContainerNode(found.node)) {
+        return { rootId, containerNode: found.node, segs };
+    }
+    return null;
+}
+
 /**
- * Move an element between containers (or from a standalone element section into a container)
- * and reorder within the same container cleanly.
+ * Move an element or nested container across or within containers (supports unlimited nesting depth)
+ * while enforcing circular containment checks and preserving node identity.
  */
 export function moveStudioElement(
     studioCfg,
-    { pageId, fromSectionId, elementId = null, toSectionId, beforeElementId = null }
+    {
+        pageId,
+        fromSectionId,
+        fromContainerPath = null,
+        elementId = null,
+        toSectionId,
+        toContainerPath = null,
+        beforeElementId = null,
+    }
 ) {
     const next = structuredClone(studioCfg);
     const page = getPageById(next, pageId);
-    if (!page || !fromSectionId || !toSectionId) {
+    const srcPathStr = fromContainerPath || fromSectionId;
+    const dstPathStr = toContainerPath || toSectionId;
+    if (!page || !srcPathStr || !dstPathStr) {
         return { nextConfig: studioCfg, selectedNodeId: null };
     }
 
-    const fromSec = page.custom?.[fromSectionId];
-    const toSec = page.custom?.[toSectionId];
-    if (!fromSec || !toSec || toSec.type !== "container") {
+    const fromRes = resolveContainerPathNode(next, page, srcPathStr);
+    const toRes = resolveContainerPathNode(next, page, dstPathStr);
+    if (!fromRes || !toRes) {
         return { nextConfig: studioCfg, selectedNodeId: null };
+    }
+
+    const toIsValidHost =
+        toRes.rootId === "navbar" ||
+        toRes.containerNode.type === "container" ||
+        isContainerNode(toRes.containerNode);
+    if (!toIsValidHost) {
+        return { nextConfig: studioCfg, selectedNodeId: null };
+    }
+
+    // Circular hierarchy prevention (cannot drop a container inside itself or any descendant)
+    if (elementId) {
+        const movingFullSegs = [...fromRes.segs, elementId];
+        if (hasCircularPathContainment(movingFullSegs, toRes.segs)) {
+            return { nextConfig: studioCfg, selectedNodeId: null };
+        }
     }
 
     let movedEl = null;
-    if (fromSec.type === "container" && elementId) {
-        const list = [...(fromSec.elements || [])];
-        const idx = list.findIndex((el) => el.id === elementId);
+    if (
+        (fromRes.rootId === "navbar" || fromRes.containerNode.type === "container" || isContainerNode(fromRes.containerNode)) &&
+        elementId
+    ) {
+        const srcList = [...getNodeChildrenList(fromRes.containerNode)];
+        const idx = srcList.findIndex((el) => el.id === elementId);
         if (idx < 0) return { nextConfig: studioCfg, selectedNodeId: null };
-        [movedEl] = list.splice(idx, 1);
-        fromSec.elements = list;
-    } else if (fromSec.type === "element") {
+        [movedEl] = srcList.splice(idx, 1);
+        if (fromRes.containerNode === next.navbar) {
+            next.navbar.children = srcList;
+        } else {
+            setNodeChildrenList(fromRes.containerNode, srcList);
+        }
+    } else if (fromRes.containerNode.type === "element") {
+        const fromSec = fromRes.containerNode;
         movedEl = structuredClone(
             fromSec.element || {
-                id: elementId || fromSectionId,
+                id: elementId || fromRes.rootId,
                 kind: fromSec.kind,
                 label: fromSec.kind,
                 visible: fromSec.visible !== false,
@@ -478,18 +668,17 @@ export function moveStudioElement(
                 customCss: fromSec.customCss || "",
             }
         );
-        // Remove standalone wrapper section
-        page.sections = (page.sections || []).filter((s) => s.id !== fromSectionId);
-        delete page.custom[fromSectionId];
+        page.sections = (page.sections || []).filter((s) => s.id !== fromRes.rootId);
+        delete page.custom[fromRes.rootId];
     }
 
     if (!movedEl) {
         return { nextConfig: studioCfg, selectedNodeId: null };
     }
 
-    const destList = [...(toSec.elements || [])];
-    // Prevent ID collision when transferring across sections
-    if (fromSectionId !== toSectionId && destList.some((e) => e.id === movedEl.id)) {
+    const destList = [...getNodeChildrenList(toRes.containerNode)];
+    // Preserve node ID across moves unless an actual sibling conflict exists in another root
+    if (srcPathStr !== dstPathStr && destList.some((e) => e.id === movedEl.id)) {
         movedEl.id = `${movedEl.id}-${Date.now().toString(36).slice(-4)}`.slice(0, 40);
     }
 
@@ -501,40 +690,66 @@ export function moveStudioElement(
     } else {
         destList.push(movedEl);
     }
-    toSec.elements = destList;
+    if (toRes.containerNode === next.navbar) {
+        next.navbar.children = destList;
+    } else {
+        setNodeChildrenList(toRes.containerNode, destList);
+    }
+
+    if (fromRes.rootId === "navbar" || toRes.rootId === "navbar") {
+        next.navbar = syncNavbarChildrenToLegacyFields(next.navbar);
+    }
 
     return {
         nextConfig: next,
-        selectedNodeId: `element:${page.id}:${toSectionId}:${movedEl.id}`,
+        selectedNodeId: `element:${page.id}:${dstPathStr}:${movedEl.id}`,
     };
 }
 
 /**
- * Reorder or duplicate a child element inside a container section.
+ * Reorder, duplicate, or delete a child element inside a top-level or nested container.
  */
-export function mutateContainerChild(studioCfg, { pageId, sectionId, elementId, action }) {
+export function mutateContainerChild(
+    studioCfg,
+    { pageId, sectionId, containerPath = null, elementId, action }
+) {
     const next = structuredClone(studioCfg);
     const page = getPageById(next, pageId);
-    const container = page?.custom?.[sectionId];
-    if (!container || container.type !== "container") {
+    const pathStr = containerPath || sectionId;
+    if (!page || !pathStr) return { nextConfig: studioCfg, selectedNodeId: null };
+
+    const resolved = resolveContainerPathNode(next, page, pathStr);
+    const container = resolved?.containerNode;
+    if (!container || (!isContainerNode(container) && resolved.rootId !== "navbar")) {
         return { nextConfig: studioCfg, selectedNodeId: null };
     }
 
-    const list = [...(container.elements || [])];
+    const list = [...getNodeChildrenList(container)];
     const idx = list.findIndex((el) => el.id === elementId);
     if (idx < 0) return { nextConfig: studioCfg, selectedNodeId: null };
+
+    const writeBack = (nextList) => {
+        if (container === next.navbar) {
+            next.navbar.children = nextList;
+        } else {
+            setNodeChildrenList(container, nextList);
+        }
+        if (resolved.rootId === "navbar") {
+            next.navbar = syncNavbarChildrenToLegacyFields(next.navbar);
+        }
+    };
 
     if (action === "up" && idx > 0) {
         const [item] = list.splice(idx, 1);
         list.splice(idx - 1, 0, item);
-        container.elements = list;
-        return { nextConfig: next, selectedNodeId: `element:${page.id}:${sectionId}:${item.id}` };
+        writeBack(list);
+        return { nextConfig: next, selectedNodeId: `element:${page.id}:${pathStr}:${item.id}` };
     }
     if (action === "down" && idx < list.length - 1) {
         const [item] = list.splice(idx, 1);
         list.splice(idx + 1, 0, item);
-        container.elements = list;
-        return { nextConfig: next, selectedNodeId: `element:${page.id}:${sectionId}:${item.id}` };
+        writeBack(list);
+        return { nextConfig: next, selectedNodeId: `element:${page.id}:${pathStr}:${item.id}` };
     }
     if (action === "duplicate") {
         const orig = list[idx];
@@ -542,13 +757,17 @@ export function mutateContainerChild(studioCfg, { pageId, sectionId, elementId, 
         copy.id = `${orig.id}-copy-${Date.now().toString(36).slice(-3)}`.slice(0, 40);
         copy.label = `${orig.label || orig.kind} Copy`;
         list.splice(idx + 1, 0, copy);
-        container.elements = list;
-        return { nextConfig: next, selectedNodeId: `element:${page.id}:${sectionId}:${copy.id}` };
+        writeBack(list);
+        return { nextConfig: next, selectedNodeId: `element:${page.id}:${pathStr}:${copy.id}` };
     }
     if (action === "delete") {
         list.splice(idx, 1);
-        container.elements = list;
-        return { nextConfig: next, selectedNodeId: `section:${page.id}:${sectionId}` };
+        writeBack(list);
+        const parentNodeId =
+            resolved.segs.length > 1
+                ? `element:${page.id}:${pathStr}`
+                : `section:${page.id}:${pathStr}`;
+        return { nextConfig: next, selectedNodeId: parentNodeId };
     }
 
     return { nextConfig: studioCfg, selectedNodeId: null };
@@ -598,17 +817,14 @@ export function updateStudioNode(studioCfg, nodeId, patchFn) {
     }
 
     if (kind === "element") {
-        const [, pageId, sectionId, elementId, nestedId] = parts;
+        const [, pageId, sectionId] = parts;
+        const pathSegs = parts.slice(3);
         if (sectionId === "navbar") {
             next.navbar = next.navbar || {};
             next.navbar.children = ensureNavbarChildren(next.navbar);
-            if (nestedId) {
-                const linksGroup = next.navbar.children.find((c) => c.id === elementId);
-                const linkNode = (linksGroup?.children || []).find((l) => l.id === nestedId);
-                if (linkNode) patchFn(linkNode);
-            } else {
-                const targetChild = next.navbar.children.find((c) => c.id === elementId);
-                if (targetChild) patchFn(targetChild);
+            const found = findNodeInTreeBySegments(next.navbar, pathSegs);
+            if (found?.node) {
+                patchFn(found.node);
             }
             next.navbar = syncNavbarChildrenToLegacyFields(next.navbar);
             return next;
@@ -618,9 +834,10 @@ export function updateStudioNode(studioCfg, nodeId, patchFn) {
         if (!secCfg) return next;
 
         if (secCfg.type === "container") {
-            const targetEl = (secCfg.elements || []).find((e) => e.id === elementId);
-            if (targetEl) patchFn(targetEl);
+            const found = findNodeInTreeBySegments(secCfg, pathSegs);
+            if (found?.node) patchFn(found.node);
         } else if (secCfg.type === "element") {
+            const elementId = pathSegs[0];
             secCfg.element = secCfg.element || {
                 id: elementId,
                 kind: secCfg.kind,
@@ -688,43 +905,43 @@ export function deleteStudioNode(studioCfg, nodeId) {
     }
 
     if (kind === "element") {
-        const [, pageId, sectionId, elementId, nestedId] = parts;
+        const [, pageId, sectionId] = parts;
+        const pathSegs = parts.slice(3);
+        const fallbackParent =
+            pathSegs.length > 1
+                ? parts.slice(0, -1).join(":")
+                : `section:${pageId}:${sectionId}`;
+
         if (sectionId === "navbar") {
             next.navbar = next.navbar || {};
             next.navbar.children = ensureNavbarChildren(next.navbar);
-            if (nestedId) {
-                const linksGroup = next.navbar.children.find((c) => c.id === elementId);
-                if (linksGroup && Array.isArray(linksGroup.children)) {
-                    const targetLink = linksGroup.children.find((l) => l.id === nestedId);
-                    if (targetLink?.locked) return { nextConfig: studioCfg, fallbackNodeId: nodeId };
-                    linksGroup.children = linksGroup.children.filter((l) => l.id !== nestedId);
-                    next.navbar = syncNavbarChildrenToLegacyFields(next.navbar);
-                    return {
-                        nextConfig: next,
-                        fallbackNodeId: `element:${pageId}:navbar:${elementId}`,
-                    };
-                }
-            } else {
-                const targetChild = next.navbar.children.find((c) => c.id === elementId);
-                if (targetChild?.locked) return { nextConfig: studioCfg, fallbackNodeId: nodeId };
-                next.navbar.children = next.navbar.children.filter((c) => c.id !== elementId);
-                next.navbar = syncNavbarChildrenToLegacyFields(next.navbar);
-                return {
-                    nextConfig: next,
-                    fallbackNodeId: `section:${pageId}:navbar`,
-                };
+            const found = findNodeInTreeBySegments(next.navbar, pathSegs);
+            if (!found?.node || found.node.locked) {
+                return { nextConfig: studioCfg, fallbackNodeId: nodeId };
             }
-            return { nextConfig: studioCfg, fallbackNodeId: nodeId };
+            const nextList = found.list.filter((c) => c.id !== found.node.id);
+            if (found.parent === next.navbar) {
+                next.navbar.children = nextList;
+            } else {
+                setNodeChildrenList(found.parent, nextList);
+            }
+            next.navbar = syncNavbarChildrenToLegacyFields(next.navbar);
+            return { nextConfig: next, fallbackNodeId: fallbackParent };
         }
         const page = getPageById(next, pageId);
         const secCfg = page?.custom?.[sectionId];
         if (!secCfg || secCfg.locked) return { nextConfig: studioCfg, fallbackNodeId: nodeId };
 
         if (secCfg.type === "container") {
-            const targetEl = (secCfg.elements || []).find((e) => e.id === elementId);
-            if (targetEl?.locked) return { nextConfig: studioCfg, fallbackNodeId: nodeId };
-            secCfg.elements = (secCfg.elements || []).filter((e) => e.id !== elementId);
-            return { nextConfig: next, fallbackNodeId: `section:${page.id}:${sectionId}` };
+            const found = findNodeInTreeBySegments(secCfg, pathSegs);
+            if (!found?.node || found.node.locked) {
+                return { nextConfig: studioCfg, fallbackNodeId: nodeId };
+            }
+            setNodeChildrenList(
+                found.parent,
+                found.list.filter((e) => e.id !== found.node.id)
+            );
+            return { nextConfig: next, fallbackNodeId: fallbackParent };
         }
         if (secCfg.element?.locked) return { nextConfig: studioCfg, fallbackNodeId: nodeId };
         page.sections = (page.sections || []).filter((s) => s.id !== sectionId);
@@ -830,22 +1047,16 @@ export function renameStudioNode(studioCfg, nodeId, newLabel) {
     }
 
     if (kind === "element" && parts[1] && parts[2]) {
-        const [, pageId, sectionId, elementId, nestedId] = parts;
+        const [, pageId, sectionId] = parts;
+        const pathSegs = parts.slice(3);
         if (sectionId === "navbar") {
             next.navbar = next.navbar || {};
             next.navbar.children = ensureNavbarChildren(next.navbar);
-            if (nestedId) {
-                const linksGroup = next.navbar.children.find((c) => c.id === elementId);
-                const target = (linksGroup?.children || []).find((l) => l.id === nestedId);
-                if (target) {
-                    target.label = trimmed;
-                    if (target.data) target.data.text = trimmed;
-                }
-            } else {
-                const target = next.navbar.children.find((c) => c.id === elementId);
-                if (target) {
-                    target.label = trimmed;
-                    if (target.role === "nav-brand" && target.data) target.data.text = trimmed;
+            const found = findNodeInTreeBySegments(next.navbar, pathSegs);
+            if (found?.node) {
+                found.node.label = trimmed;
+                if ((found.node.role === "nav-link" || found.node.role === "nav-brand") && found.node.data) {
+                    found.node.data.text = trimmed;
                 }
             }
             next.navbar = syncNavbarChildrenToLegacyFields(next.navbar);
@@ -855,8 +1066,8 @@ export function renameStudioNode(studioCfg, nodeId, newLabel) {
         const secCfg = page?.custom?.[sectionId];
         if (!secCfg) return studioCfg;
         if (secCfg.type === "container") {
-            const target = (secCfg.elements || []).find((e) => e.id === elementId);
-            if (target) target.label = trimmed;
+            const found = findNodeInTreeBySegments(secCfg, pathSegs);
+            if (found?.node) found.node.label = trimmed;
         } else if (secCfg.type === "element") {
             if (secCfg.element) secCfg.element.label = trimmed;
             page.sections = (page.sections || []).map((s) =>
@@ -913,6 +1124,10 @@ export function applyViewportProjection(projectedConfig, viewport = "desktop") {
             ...(Array.isArray(el.children)
                 ? { children: el.children.map(projectElementNode) }
                 : {}),
+            ...(Array.isArray(el.elements)
+                ? { elements: el.elements.map(projectElementNode) }
+                : {}),
+            ...(resolvedLayout?.mode ? { layoutMode: resolvedLayout.mode } : {}),
         };
     };
 
@@ -944,6 +1159,7 @@ export function applyViewportProjection(projectedConfig, viewport = "desktop") {
         const nextSec = {
             ...secCfg,
             layout: resolvedSecLayout,
+            ...(resolvedSecLayout?.mode ? { layoutMode: resolvedSecLayout.mode } : {}),
             ...(secHidden ? { visible: false } : {}),
         };
 
@@ -986,22 +1202,39 @@ export function getStudioNodeData(studioCfg, nodeId) {
     if (kind === "page") return getPageById(studioCfg, parts[1]);
     if (kind === "section") return getSectionData(studioCfg, parts[1], parts[2]);
     if (kind === "element") {
-        const [, pageId, sectionId, elementId, nestedId] = parts;
+        const [, pageId, sectionId] = parts;
+        const pathSegs = parts.slice(3);
         if (sectionId === "navbar") {
-            const navChildren = ensureNavbarChildren(studioCfg?.navbar || {});
-            if (nestedId) {
-                const group = navChildren.find((c) => c.id === elementId);
-                return (group?.children || []).find((l) => l.id === nestedId) || null;
-            }
-            return navChildren.find((c) => c.id === elementId) || null;
+            const navRoot = { ...(studioCfg?.navbar || {}), children: ensureNavbarChildren(studioCfg?.navbar || {}) };
+            return findNodeInTreeBySegments(navRoot, pathSegs)?.node || null;
         }
         const pg = getPageById(studioCfg, pageId);
         const secCfg = pg?.custom?.[sectionId];
         if (!secCfg) return null;
         if (secCfg.type === "container") {
-            return (secCfg.elements || []).find((e) => e.id === elementId) || null;
+            return findNodeInTreeBySegments(secCfg, pathSegs)?.node || null;
         }
         return secCfg.element || secCfg;
     }
     return null;
+}
+
+export function getStudioParentNodeData(studioCfg, nodeId) {
+    if (!studioCfg || !nodeId || nodeId === "website") return null;
+    const parts = String(nodeId).split(":");
+    if (parts[0] !== "element" || !parts[1] || !parts[2]) return null;
+    const [, pageId, sectionId] = parts;
+    const pathSegs = parts.slice(3);
+    if (pathSegs.length <= 1) {
+        return getSectionData(studioCfg, pageId, sectionId);
+    }
+    const parentSegs = pathSegs.slice(0, -1);
+    if (sectionId === "navbar") {
+        const navRoot = { ...(studioCfg?.navbar || {}), children: ensureNavbarChildren(studioCfg?.navbar || {}) };
+        return findNodeInTreeBySegments(navRoot, parentSegs)?.node || studioCfg?.navbar || null;
+    }
+    const pg = getPageById(studioCfg, pageId);
+    const secCfg = pg?.custom?.[sectionId];
+    if (!secCfg) return null;
+    return findNodeInTreeBySegments(secCfg, parentSegs)?.node || secCfg;
 }

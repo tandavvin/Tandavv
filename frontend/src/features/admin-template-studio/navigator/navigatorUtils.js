@@ -1,6 +1,11 @@
 // src/features/admin-template-studio/navigator/navigatorUtils.js
 
-import { ensureNavbarChildren } from "../utils/layoutEngine";
+import {
+    ensureNavbarChildren,
+    getNodeChildrenList,
+    hasCircularPathContainment,
+    isContainerNode,
+} from "../utils/layoutEngine";
 
 const CORE_IDS = new Set([
     "navbar",
@@ -72,52 +77,55 @@ export function buildExplorerTree(studioCfg, templateName = "My Website", sortMo
                 : customCfg;
 
             let children = [];
-            if (sec.id === "navbar") {
-                const navChildren = ensureNavbarChildren(studioCfg.navbar || {});
-                children = navChildren.map((child) => ({
-                    nodeId: `element:${page.id}:navbar:${child.id}`,
-                    nodeType: child.role === "nav-links" ? "container" : "element",
-                    pageId: page.id,
-                    sectionId: "navbar",
-                    elementId: child.id,
-                    kind: child.kind,
-                    role: child.role,
-                    visible: child.visible !== false,
-                    locked: Boolean(child.locked),
-                    label: child.label || child.kind,
-                    children: Array.isArray(child.children)
-                        ? child.children.map((sub) => ({
-                              nodeId: `element:${page.id}:navbar:${child.id}:${sub.id}`,
-                              nodeType: "element",
-                              pageId: page.id,
-                              sectionId: "navbar",
-                              elementId: sub.id,
-                              kind: sub.kind || "text_link",
-                              role: sub.role || "nav-link",
-                              visible: sub.visible !== false,
-                              locked: Boolean(sub.locked),
-                              label: sub.data?.text || sub.label || "Link",
-                              children: [],
-                          }))
-                        : [],
-                }));
-            } else if (isContainer) {
-                const els = Array.isArray(customCfg?.elements) ? [...customCfg.elements] : [];
+            const buildChildNodeTree = (child, prefixId, isNavRoot = false) => {
+                const fullNodeId = `${prefixId}:${child.id}`;
+                const childIsContainer = isContainerNode(child);
+                let nestedList = [...getNodeChildrenList(child)];
                 if (sortMode === "alpha") {
-                    els.sort((a, b) => String(a.label || a.kind).localeCompare(String(b.label || b.kind)));
+                    nestedList.sort((a, b) =>
+                        String(a.label || a.data?.text || a.kind).localeCompare(
+                            String(b.label || b.data?.text || b.kind)
+                        )
+                    );
                 }
-                children = els.map((el) => ({
-                    nodeId: `element:${page.id}:${sec.id}:${el.id}`,
-                    nodeType: "element",
+                return {
+                    nodeId: fullNodeId,
+                    nodeType: childIsContainer ? "container" : "element",
                     pageId: page.id,
                     sectionId: sec.id,
-                    elementId: el.id,
-                    kind: el.kind,
-                    visible: el.visible !== false,
-                    locked: Boolean(el.locked),
-                    label: el.label || el.kind,
-                    children: [],
-                }));
+                    elementId: child.id,
+                    containerPath: prefixId.split(":").slice(2).concat(child.id).join(":"),
+                    kind: child.kind || (childIsContainer ? "container" : "heading"),
+                    role: child.role,
+                    sectionType: childIsContainer ? child.layoutMode || child.layout?.mode || "container" : undefined,
+                    visible: child.visible !== false,
+                    locked: Boolean(child.locked),
+                    label:
+                        (isNavRoot && child.role === "nav-link" ? child.data?.text : null) ||
+                        child.label ||
+                        child.data?.text ||
+                        child.kind,
+                    children: nestedList.map((sub) =>
+                        buildChildNodeTree(sub, fullNodeId, isNavRoot)
+                    ),
+                };
+            };
+
+            if (sec.id === "navbar") {
+                const navChildren = ensureNavbarChildren(studioCfg.navbar || {});
+                children = navChildren.map((child) =>
+                    buildChildNodeTree(child, `element:${page.id}:navbar`, true)
+                );
+            } else if (isContainer) {
+                const els = [...getNodeChildrenList(customCfg)];
+                if (sortMode === "alpha") {
+                    els.sort((a, b) =>
+                        String(a.label || a.kind).localeCompare(String(b.label || b.kind))
+                    );
+                }
+                children = els.map((el) =>
+                    buildChildNodeTree(el, `element:${page.id}:${sec.id}`, false)
+                );
             } else if (customCfg?.type === "element" && customCfg?.element) {
                 const el = customCfg.element;
                 children = [
@@ -256,27 +264,46 @@ export function isValidTreeDrop({ dragPayload, targetNode }) {
     }
 
     if (dragPayload.moveExistingChild || dragPayload.moveExistingSectionElement) {
-        if (targetNode.nodeType === "container" || targetNode.nodeType === "element") {
-            // Prevent dropping an element onto itself
-            if (
-                dragPayload.moveExistingChild &&
-                targetNode.nodeType === "element" &&
-                dragPayload.fromSectionId === targetNode.sectionId &&
-                dragPayload.elementId === targetNode.elementId
-            ) {
-                return false;
-            }
-            return true;
+        const validTarget =
+            targetNode.nodeType === "container" ||
+            targetNode.nodeType === "element" ||
+            (targetNode.nodeType === "section" && targetNode.sectionId === "navbar");
+        if (!validTarget) return false;
+
+        // Prevent dropping a node or nested container onto itself or its descendants
+        const srcPathStr = dragPayload.fromContainerPath
+            ? `${dragPayload.fromContainerPath}:${dragPayload.elementId}`
+            : dragPayload.elementId
+            ? `${dragPayload.fromSectionId}:${dragPayload.elementId}`
+            : dragPayload.fromSectionId;
+        const targetPathStr =
+            targetNode.nodeId?.startsWith("element:") || targetNode.nodeId?.startsWith("section:")
+                ? targetNode.nodeId.split(":").slice(2).join(":")
+                : "";
+
+        if (
+            srcPathStr &&
+            targetPathStr &&
+            hasCircularPathContainment(srcPathStr.split(":"), targetPathStr.split(":"))
+        ) {
+            return false;
         }
-        return false;
+        return true;
     }
 
     if (dragPayload.category && dragPayload.itemId) {
-        if (dragPayload.category === "elements") {
+        if (dragPayload.category === "elements" || dragPayload.category === "containers") {
+            if (dragPayload.category === "elements") {
+                return (
+                    targetNode.nodeType === "container" ||
+                    targetNode.nodeType === "element" ||
+                    targetNode.nodeType === "section"
+                );
+            }
             return (
+                targetNode.nodeType === "section" ||
                 targetNode.nodeType === "container" ||
-                targetNode.nodeType === "element" ||
-                targetNode.nodeType === "section"
+                targetNode.nodeType === "page"
             );
         }
         return (

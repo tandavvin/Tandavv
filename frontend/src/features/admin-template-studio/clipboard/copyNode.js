@@ -1,6 +1,6 @@
 // src/features/admin-template-studio/clipboard/copyNode.js
 
-import { getPageById, getSectionData } from "../utils/treeUtils";
+import { getPageById, getSectionData, getStudioNodeData } from "../utils/treeUtils";
 
 const CORE_IDS = new Set([
     "navbar",
@@ -88,13 +88,9 @@ export function extractCopyPayload(studioConfig, nodeId, selectedNodeIds = []) {
         const [, pageId, sectionId, elementId] = parts;
         const page = getPageById(studioConfig, pageId);
         const secCfg = page?.custom?.[sectionId];
-        if (!secCfg) return null;
-
-        let element = null;
-        if (secCfg.type === "container") {
-            element = (secCfg.elements || []).find((el) => el.id === elementId) || null;
-        } else if (secCfg.type === "element") {
-            element = secCfg.element || {
+        let element = getStudioNodeData(studioConfig, nodeId);
+        if (!element && secCfg?.type === "element") {
+            element = {
                 id: elementId || sectionId,
                 kind: secCfg.kind,
                 label: page.sections?.find((s) => s.id === sectionId)?.label || secCfg.kind,

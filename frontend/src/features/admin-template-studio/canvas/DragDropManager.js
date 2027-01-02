@@ -56,7 +56,11 @@ export function hitTestContainerDrop({ clientX, clientY, viewportEl }) {
     if (containerEl) {
         const containerId = containerEl.getAttribute("data-studio-container");
         const layoutMode = containerEl.getAttribute("data-layout-mode") || "stack";
-        const isHorizontal = layoutMode === "flex" || layoutMode === "flex-wrap";
+        const isHorizontal =
+            layoutMode === "flex" ||
+            layoutMode === "flex-wrap" ||
+            layoutMode === "grid" ||
+            layoutMode.startsWith("grid-");
         const children = Array.from(
             containerEl.querySelectorAll(":scope > [data-studio-child]")
         );
@@ -69,6 +73,7 @@ export function hitTestContainerDrop({ clientX, clientY, viewportEl }) {
             return {
                 kind: "container",
                 containerId,
+                containerPath: containerId,
                 beforeElementId: null,
                 position: "inside",
                 indicatorRect: box,
@@ -87,6 +92,7 @@ export function hitTestContainerDrop({ clientX, clientY, viewportEl }) {
                 return {
                     kind: "container",
                     containerId,
+                    containerPath: containerId,
                     beforeElementId: childEl.getAttribute("data-studio-child"),
                     position: "before",
                     indicatorRect: isHorizontal
@@ -104,6 +110,7 @@ export function hitTestContainerDrop({ clientX, clientY, viewportEl }) {
         return {
             kind: "container",
             containerId,
+            containerPath: containerId,
             beforeElementId: null,
             position: "after",
             indicatorRect: isHorizontal

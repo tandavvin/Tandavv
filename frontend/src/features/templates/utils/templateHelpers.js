@@ -56,6 +56,6 @@ export const getSectionConfig = (config, id) => {
         case "footer":
             return config?.footer;
         default:
-            return config?.custom?.[id];
+            return config?.custom?.[id] ?? config?.customSections?.[id];
     }
 };

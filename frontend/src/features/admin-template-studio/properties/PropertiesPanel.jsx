@@ -7,8 +7,13 @@ import {
     PROPERTY_TABS,
     TABS_BY_NODE_TYPE,
 } from "../registry/propertyRegistry";
-import { getPageById, getSectionData } from "../utils/treeUtils";
-import { ensureNavbarChildren } from "../utils/layoutEngine";
+import {
+    getPageById,
+    getSectionData,
+    getStudioNodeData,
+    getStudioParentNodeData,
+} from "../utils/treeUtils";
+import { isContainerNode } from "../utils/layoutEngine";
 import ContentProperties from "./ContentProperties";
 import StyleProperties from "./StyleProperties";
 import LayoutProperties from "./LayoutProperties";
@@ -64,36 +69,29 @@ export default function PropertiesPanel({
             };
         }
         if (kind === "element") {
-            const [, pageId, sectionId, elementId, nestedId] = parts;
-            if (sectionId === "navbar") {
-                const navChildren = ensureNavbarChildren(studioConfig?.navbar || {});
-                const targetEl = nestedId
-                    ? ((navChildren.find((c) => c.id === elementId)?.children || []).find((l) => l.id === nestedId) || null)
-                    : (navChildren.find((c) => c.id === elementId) || null);
-                return {
-                    nodeId: selectedNodeId,
-                    nodeType: "element",
-                    pageId,
-                    sectionId,
-                    elementId: nestedId || elementId,
-                    label: targetEl?.label || targetEl?.data?.text || "Navbar Item",
-                    data: targetEl,
-                };
-            }
-            const page = getPageById(studioConfig, pageId);
-            const secCfg = page?.custom?.[sectionId];
-            const el =
-                secCfg?.type === "container"
-                    ? (secCfg.elements || []).find((e) => e.id === elementId)
-                    : secCfg?.element || secCfg;
+            const [, pageId, sectionId] = parts;
+            const pathSegs = parts.slice(3);
+            const targetEl = getStudioNodeData(studioConfig, selectedNodeId);
+            const parentData = getStudioParentNodeData(studioConfig, selectedNodeId);
+            const isContChild =
+                isContainerNode(targetEl) &&
+                targetEl?.kind !== "nav_links_group" &&
+                targetEl?.role !== "nav-links";
+
             return {
                 nodeId: selectedNodeId,
-                nodeType: "element",
+                nodeType: isContChild ? "container" : "element",
                 pageId,
                 sectionId,
-                elementId,
-                label: el?.label || el?.kind || "Element",
-                data: el,
+                elementId: pathSegs[pathSegs.length - 1],
+                pathSegs,
+                label:
+                    targetEl?.label ||
+                    targetEl?.data?.text ||
+                    targetEl?.kind ||
+                    "Element",
+                data: targetEl,
+                parentData,
             };
         }
         return null;
@@ -186,6 +184,7 @@ export default function PropertiesPanel({
                         schema={schema}
                         nodeInfo={nodeInfo}
                         nodeData={nodeInfo?.data}
+                        parentData={nodeInfo?.parentData || null}
                         viewport={viewport}
                         onChangeViewport={onChangeViewport}
                         onUpdate={handleUpdate}

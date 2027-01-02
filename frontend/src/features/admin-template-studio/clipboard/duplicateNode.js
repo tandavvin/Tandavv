@@ -2,6 +2,7 @@
 
 import { getPageById } from "../utils/treeUtils";
 import { makeSafeStudioId } from "../utils/elementUtils";
+import { collectSubtreeIds } from "../utils/layoutEngine";
 import { extractCopyPayload } from "./copyNode";
 
 /**
@@ -28,17 +29,31 @@ function sanitizeClonedAction(action, validSectionIds = null) {
  * Regenerate unique element ID without mutating valid bindings/actions.
  */
 export function regenerateElementTree(element, existingElIds = new Set(), validSectionIds = null) {
+    collectSubtreeIds(element, existingElIds);
     const clone = structuredClone(element || {});
-    const base = String(clone.libraryElementId || clone.kind || clone.id || "el")
+    const isContainer = clone.kind === "container" || clone.type === "container";
+    const base = String(
+        clone.libraryElementId || (isContainer ? "cont" : clone.kind) || clone.id || "el"
+    )
         .replace(/^el-/, "")
         .slice(0, 14);
-    const nextId = makeSafeStudioId(`el-${base}`, existingElIds);
+    const nextId = makeSafeStudioId(isContainer ? base : `el-${base}`, existingElIds);
     existingElIds.add(nextId);
 
     clone.id = nextId;
     clone.action = sanitizeClonedAction(clone.action, validSectionIds);
     if (clone.dataSource) {
         clone.dataSource = structuredClone(clone.dataSource);
+    }
+    if (Array.isArray(clone.elements)) {
+        clone.elements = clone.elements.map((child) =>
+            regenerateElementTree(child, existingElIds, validSectionIds)
+        );
+    }
+    if (Array.isArray(clone.children)) {
+        clone.children = clone.children.map((child) =>
+            regenerateElementTree(child, existingElIds, validSectionIds)
+        );
     }
     return clone;
 }
