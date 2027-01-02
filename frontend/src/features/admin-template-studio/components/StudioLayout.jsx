@@ -7,6 +7,11 @@ import StudioLeftPanel from "./StudioLeftPanel";
 import StudioCanvas from "./StudioCanvas";
 import StudioRightPanel from "./StudioRightPanel";
 import MultiPageOverviewModal from "../page-manager/MultiPageOverviewModal";
+import ValidationPanel from "./ValidationPanel";
+import VersionHistoryModal from "./VersionHistoryModal";
+import PublishDialog from "./PublishDialog";
+import PreviewModal from "./PreviewModal";
+import AuditLogModal from "./AuditLogModal";
 import { getParentNodeId } from "../utils/layoutEngine";
 
 function isEditableElement(target) {
@@ -28,6 +33,7 @@ export default function StudioLayout({ studio, onBack }) {
         }
         return 340;
     });
+    const [previewRevision, setPreviewRevision] = useState(null);
     const isResizingLeft = useRef(false);
 
     const {
@@ -43,15 +49,47 @@ export default function StudioLayout({ studio, onBack }) {
         selectedNodeIds,
         clearMultiSelection,
         saveDraft,
+        dirty,
         zoom,
         setZoom,
         studioConfig,
+        templateMeta,
         selectedPageId,
         selectNode,
         duplicatePage,
         isMultiPageOverviewOpen,
         setIsMultiPageOverviewOpen,
+        isValidationOpen,
+        setIsValidationOpen,
+        validationReport,
+        runValidation,
+        isVersionsOpen,
+        setIsVersionsOpen,
+        versions,
+        versionsLoading,
+        createVersionCheckpoint,
+        restoreVersion,
+        isPublishDialogOpen,
+        setIsPublishDialogOpen,
+        publishTemplateNow,
+        publishing,
+        isAuditOpen,
+        setIsAuditOpen,
+        auditLogs,
+        auditLoading,
+        isPreviewOpen,
+        setIsPreviewOpen,
     } = studio;
+
+    useEffect(() => {
+        if (!dirty) return undefined;
+        const onBeforeUnload = (e) => {
+            e.preventDefault();
+            e.returnValue = "";
+        };
+        window.addEventListener("beforeunload", onBeforeUnload);
+        return () => window.removeEventListener("beforeunload", onBeforeUnload);
+    }, [dirty]);
 
     useEffect(() => {
         const handleMove = (e) => {
@@ -230,6 +268,61 @@ export default function StudioLayout({ studio, onBack }) {
                 onClose={() => setIsMultiPageOverviewOpen(false)}
                 onSelectPage={(pid) => selectNode(`page:${pid}`)}
                 onDuplicatePage={duplicatePage}
+            />
+
+            <ValidationPanel
+                open={isValidationOpen}
+                report={validationReport}
+                onClose={() => setIsValidationOpen(false)}
+                onRevalidate={() => runValidation()}
+                onSelectIssueNode={(nodeId) => selectNode(nodeId)}
+                onOpenPublish={() => setIsPublishDialogOpen(true)}
+            />
+
+            <VersionHistoryModal
+                open={isVersionsOpen}
+                versions={versions}
+                loading={versionsLoading}
+                currentDraftConfig={studioConfig}
+                publishedRevision={templateMeta.publishedRevision}
+                onClose={() => setIsVersionsOpen(false)}
+                onCreateCheckpoint={(sum) => createVersionCheckpoint(sum)}
+                onRestoreVersion={(revNum) => restoreVersion(revNum)}
+                onPreviewRevision={(rev) => {
+                    setPreviewRevision(rev);
+                    setIsPreviewOpen(true);
+                }}
+            />
+
+            <PublishDialog
+                open={isPublishDialogOpen}
+                templateMeta={templateMeta}
+                validationReport={validationReport}
+                publishing={publishing}
+                onClose={() => setIsPublishDialogOpen(false)}
+                onConfirmPublish={(opts) => publishTemplateNow(opts)}
+                onOpenValidation={() => {
+                    runValidation();
+                    setIsValidationOpen(true);
+                }}
+            />
+
+            <PreviewModal
+                open={isPreviewOpen}
+                templateMeta={templateMeta}
+                studioConfig={studioConfig}
+                revisionOverride={previewRevision}
+                onClose={() => {
+                    setIsPreviewOpen(false);
+                    setPreviewRevision(null);
+                }}
+            />
+
+            <AuditLogModal
+                open={isAuditOpen}
+                logs={auditLogs}
+                loading={auditLoading}
+                onClose={() => setIsAuditOpen(false)}
             />
         </div>
     );

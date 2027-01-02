@@ -36,6 +36,7 @@ const listMarketplaceTemplates = async ({
     const filter = {
         isPublished: true,
         isActive: true,
+        status: { $nin: ["draft", "unpublished", "archived"] },
     };
 
     const cleanCategory = String(category || "").trim();
@@ -76,13 +77,17 @@ const listMarketplaceTemplates = async ({
 
     const [templates, total, categories] = await Promise.all([
         Template.find(filter)
-            .select("-templateConfig")
+            .select("-templateConfig -draftConfig")
             .sort(sortOption)
             .skip(skip)
             .limit(perPage)
             .lean(),
         Template.countDocuments(filter),
-        Template.distinct("category", { isPublished: true, isActive: true }),
+        Template.distinct("category", {
+            isPublished: true,
+            isActive: true,
+            status: { $nin: ["draft", "unpublished", "archived"] },
+        }),
     ]);
 
     return {
@@ -104,6 +109,7 @@ const findActiveTemplate = async (identifier) => {
     const query = buildIdentifierQuery(identifier, {
         isPublished: true,
         isActive: true,
+        status: { $nin: ["draft", "unpublished", "archived"] },
     });
 
     const template = await Template.findOne(query).lean();

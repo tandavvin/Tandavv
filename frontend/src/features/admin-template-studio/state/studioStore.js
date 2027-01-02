@@ -3,9 +3,10 @@
 // Central workspace state hook for Admin Template Studio.
 // Decoupled from Merchant Editor state/UI.
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useStudioHistory } from "./historyStore";
 import { useStudioSelection } from "./selectionStore";
+import { StudioSaveCoordinator } from "./studioSaveController";
 import {
     buildNavigatorTree,
     deleteStudioNode,
@@ -23,8 +24,20 @@ import {
 } from "../utils/treeUtils";
 import { buildExplorerTree } from "../navigator/navigatorUtils";
 import { validateStudioTemplate } from "../utils/schemaValidator";
-import { saveStudioTemplateDraft } from "../services/studioService";
-import { publishStudioTemplate } from "../services/templatePublishService";
+import {
+    archiveStudioTemplate,
+    duplicateStudioTemplate,
+    getTemplateAuditLogs,
+    restoreArchivedStudioTemplate,
+    saveStudioTemplateDraft,
+} from "../services/studioService";
+import {
+    createTemplateVersion,
+    listTemplateVersions,
+    publishStudioTemplate,
+    restoreTemplateVersion,
+    unpublishStudioTemplate,
+} from "../services/templatePublishService";
 import { extractCopyPayload } from "../clipboard/copyNode";
 import { duplicateStudioNode } from "../clipboard/duplicateNode";
 import { pasteStudioPayload } from "../clipboard/pasteNode";
@@ -61,11 +74,26 @@ export function useAdminStudioStore(initialTemplate = null) {
         isFree: initialTemplate?.isFree !== false,
         isPublished: Boolean(initialTemplate?.isPublished),
         isActive: initialTemplate?.isActive !== false,
+        status:
+            initialTemplate?.status ||
+            (initialTemplate?.isActive === false
+                ? "archived"
+                : initialTemplate?.isPublished
+                  ? "published"
+                  : "draft"),
+        draftRevision: Number(initialTemplate?.draftRevision || 1),
+        publishedRevision: initialTemplate?.publishedRevision ?? null,
+        publishedAt: initialTemplate?.publishedAt || null,
+        updatedAt: initialTemplate?.updatedAt || null,
         version: initialTemplate?.version || "1.0.0",
     }));
 
     const initialNormalized = useMemo(
-        () => normalizeStudioConfig(initialTemplate?.templateConfig, initialTemplate?.name),
+        () =>
+            normalizeStudioConfig(
+                initialTemplate?.draftConfig || initialTemplate?.templateConfig,
+                initialTemplate?.name
+            ),
         [initialTemplate]
     );
 
@@ -132,15 +160,56 @@ export function useAdminStudioStore(initialTemplate = null) {
     const [clipboard, setClipboard] = useState(() => readClipboard());
     const [savedSections, setSavedSections] = useState(() => listSavedSections());
     const [saving, setSaving] = useState(false);
+    const [saveState, setSaveState] = useState("saved"); // saved | unsaved | saving | failed
     const [publishing, setPublishing] = useState(false);
     const [dirty, setDirty] = useState(false);
     const [statusMessage, setStatusMessage] = useState("");
     const [errorMessage, setErrorMessage] = useState("");
+    const [validationReport, setValidationReport] = useState(null);
+    const [versions, setVersions] = useState([]);
+    const [versionsLoading, setVersionsLoading] = useState(false);
+    const [auditLogs, setAuditLogs] = useState([]);
+    const [auditLoading, setAuditLoading] = useState(false);
+    const [isValidationOpen, setIsValidationOpen] = useState(false);
+    const [isVersionsOpen, setIsVersionsOpen] = useState(false);
+    const [isPublishDialogOpen, setIsPublishDialogOpen] = useState(false);
+    const [isAuditOpen, setIsAuditOpen] = useState(false);
+    const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+
+    const saveCoordRef = useRef(
+        new StudioSaveCoordinator({
+            draftRevision: Number(initialTemplate?.draftRevision || 1),
+            debounceMs: 2200,
+        })
+    );
+    const latestStateRef = useRef({ studioConfig: initialNormalized, templateMeta });
+    const autosaveFnRef = useRef(null);
+
+    useEffect(() => {
+        latestStateRef.current = { studioConfig, templateMeta };
+    }, [studioConfig, templateMeta]);
+
+    useEffect(() => {
+        const coord = saveCoordRef.current;
+        return () => coord.clearTimer();
+    }, []);
 
     const loadTemplate = useCallback(
         (doc) => {
             if (!doc) return;
-            const norm = normalizeStudioConfig(doc.templateConfig, doc.name);
+            const norm = normalizeStudioConfig(
+                doc.draftConfig || doc.templateConfig,
+                doc.name
+            );
+            const resolvedStatus =
+                doc.status ||
+                (doc.isActive === false
+                    ? "archived"
+                    : doc.isPublished
+                      ? "published"
+                      : "draft");
+            const rev = Number(doc.draftRevision || 1);
+            saveCoordRef.current.markSaved(rev);
             setTemplateMeta({
                 _id: doc._id || "",
                 name: doc.name || "Untitled Template",
@@ -152,6 +221,11 @@ export function useAdminStudioStore(initialTemplate = null) {
                 isFree: doc.isFree !== false,
                 isPublished: Boolean(doc.isPublished),
                 isActive: doc.isActive !== false,
+                status: resolvedStatus,
+                draftRevision: rev,
+                publishedRevision: doc.publishedRevision ?? null,
+                publishedAt: doc.publishedAt || null,
+                updatedAt: doc.updatedAt || null,
                 version: doc.version || "1.0.0",
             });
             resetHistory(norm);
@@ -160,7 +234,9 @@ export function useAdminStudioStore(initialTemplate = null) {
             setSelectedNodeId(`page:${homeId}`);
             setSelectedNodeIds([`page:${homeId}`]);
             setDirty(false);
+            setSaveState("saved");
             setErrorMessage("");
+            setValidationReport(null);
         },
         [resetHistory, setSelectedNodeId, setSelectedNodeIds, setSelectedPageId]
     );
@@ -187,7 +263,11 @@ export function useAdminStudioStore(initialTemplate = null) {
                 return next || prev;
             });
             setDirty(true);
+            setSaveState("unsaved");
             setStatusMessage("");
+            saveCoordRef.current.markEdited(() => {
+                autosaveFnRef.current?.();
+            });
         },
         [setStudioConfig]
     );
@@ -594,47 +674,225 @@ export function useAdminStudioStore(initialTemplate = null) {
         setSavedSections([...nextList]);
     }, []);
 
-    const saveDraft = useCallback(async () => {
-        if (!templateMeta._id) return false;
-        const validation = validateStudioTemplate({
-            name: templateMeta.name,
-            category: templateMeta.category,
-            studioConfig,
-        });
-        if (!validation.valid) {
-            setErrorMessage(validation.errors[0] || "Invalid template configuration.");
-            return false;
-        }
-
-        try {
-            setSaving(true);
-            setErrorMessage("");
-            const payload = {
+    const runValidation = useCallback(
+        ({ openPanel = false } = {}) => {
+            const report = validateStudioTemplate({
                 name: templateMeta.name,
                 category: templateMeta.category,
                 description: templateMeta.description,
                 thumbnail: templateMeta.thumbnail,
-                version: templateMeta.version,
-                templateConfig: serializeStudioConfig(studioConfig),
-            };
-            const updated = await saveStudioTemplateDraft(templateMeta._id, payload);
-            if (updated?.version) {
-                setTemplateMeta((prev) => ({ ...prev, version: updated.version }));
+                studioConfig,
+            });
+            setValidationReport(report);
+            if (openPanel) {
+                setIsValidationOpen(true);
             }
-            setDirty(false);
-            setStatusMessage("Draft saved");
-            return true;
-        } catch (err) {
-            setErrorMessage(err.message || "Failed to save template.");
-            return false;
-        } finally {
-            setSaving(false);
-        }
-    }, [studioConfig, templateMeta]);
+            return report;
+        },
+        [studioConfig, templateMeta.category, templateMeta.description, templateMeta.name, templateMeta.thumbnail]
+    );
 
-    const togglePublish = useCallback(
-        async (nextPublished) => {
+    const executeDraftSave = useCallback(
+        async ({ isAutosave = false, createSnapshot = false, summary = "" } = {}) => {
+            const snapMeta = latestStateRef.current.templateMeta;
+            const snapConfig = latestStateRef.current.studioConfig;
+            if (!snapMeta._id) return false;
+            if (snapMeta.status === "archived") {
+                if (!isAutosave) {
+                    setErrorMessage("Archived templates cannot be edited. Restore from archive first.");
+                }
+                return false;
+            }
+
+            const validation = validateStudioTemplate({
+                name: snapMeta.name,
+                category: snapMeta.category,
+                description: snapMeta.description,
+                thumbnail: snapMeta.thumbnail,
+                studioConfig: snapConfig,
+            });
+            setValidationReport(validation);
+            if (!validation.valid) {
+                if (!isAutosave) {
+                    setSaveState("failed");
+                    setErrorMessage(validation.errors[0] || "Invalid template configuration.");
+                    setIsValidationOpen(true);
+                }
+                return false;
+            }
+
+            setSaving(true);
+            setSaveState("saving");
+            if (!isAutosave) setErrorMessage("");
+
+            const result = await saveCoordRef.current.executeSave({
+                isAutosave,
+                createSnapshot,
+                summary,
+                getPayload: () => {
+                    const cur = latestStateRef.current;
+                    return {
+                        name: cur.templateMeta.name,
+                        category: cur.templateMeta.category,
+                        description: cur.templateMeta.description,
+                        thumbnail: cur.templateMeta.thumbnail,
+                        version: cur.templateMeta.version,
+                        draftConfig: serializeStudioConfig(cur.studioConfig),
+                    };
+                },
+                saveFn: (payload) => saveStudioTemplateDraft(snapMeta._id, payload),
+            });
+
+            setSaving(false);
+
+            if (!result.ok) {
+                setSaveState("failed");
+                setDirty(true);
+                setErrorMessage(result.error || "Failed to save template.");
+                return false;
+            }
+
+            const updated = result.updated;
+            if (updated) {
+                setTemplateMeta((prev) => ({
+                    ...prev,
+                    version: updated.version || prev.version,
+                    status: updated.status || prev.status,
+                    draftRevision: Number(updated.draftRevision || result.draftRevision || prev.draftRevision),
+                    updatedAt: updated.updatedAt || prev.updatedAt,
+                }));
+            }
+
+            setDirty(Boolean(result.dirty));
+            setSaveState(result.dirty ? "unsaved" : "saved");
+            setStatusMessage(
+                createSnapshot
+                    ? "Version checkpoint saved"
+                    : isAutosave
+                      ? "Autosaved"
+                      : "Draft saved"
+            );
+            return true;
+        },
+        []
+    );
+
+    useEffect(() => {
+        autosaveFnRef.current = () => {
+            executeDraftSave({ isAutosave: true });
+        };
+    }, [executeDraftSave]);
+
+    const saveDraft = useCallback(
+        (opts = {}) => executeDraftSave({ isAutosave: false, ...opts }),
+        [executeDraftSave]
+    );
+
+    const fetchVersions = useCallback(async () => {
+        if (!templateMeta._id) return [];
+        try {
+            setVersionsLoading(true);
+            const res = await listTemplateVersions(templateMeta._id);
+            const list = Array.isArray(res?.revisions) ? res.revisions : [];
+            setVersions(list);
+            return list;
+        } catch (err) {
+            setErrorMessage(err.message || "Failed to load version history.");
+            return [];
+        } finally {
+            setVersionsLoading(false);
+        }
+    }, [templateMeta._id]);
+
+    const createVersionCheckpoint = useCallback(
+        async (summary = "", versionLabel = "") => {
+            if (!templateMeta._id) return null;
+            if (dirty) {
+                const ok = await saveDraft();
+                if (!ok) return null;
+            }
+            try {
+                setSaving(true);
+                const rev = await createTemplateVersion(templateMeta._id, {
+                    summary,
+                    versionLabel,
+                });
+                await fetchVersions();
+                setStatusMessage(`Saved snapshot Rev #${rev?.revisionNumber || ""}`);
+                return rev;
+            } catch (err) {
+                setErrorMessage(err.message || "Failed to create version snapshot.");
+                return null;
+            } finally {
+                setSaving(false);
+            }
+        },
+        [dirty, fetchVersions, saveDraft, templateMeta._id]
+    );
+
+    const restoreVersion = useCallback(
+        async (revisionNumber) => {
             if (!templateMeta._id) return false;
+            try {
+                setSaving(true);
+                setErrorMessage("");
+                const res = await restoreTemplateVersion(templateMeta._id, revisionNumber);
+                const updatedTpl = res?.template;
+                if (updatedTpl) {
+                    const norm = normalizeStudioConfig(
+                        updatedTpl.draftConfig || updatedTpl.templateConfig,
+                        updatedTpl.name
+                    );
+                    const nextRev = Number(updatedTpl.draftRevision || 1);
+                    saveCoordRef.current.markSaved(nextRev);
+                    resetHistory(norm);
+                    setTemplateMeta((prev) => ({
+                        ...prev,
+                        draftRevision: nextRev,
+                        status: updatedTpl.status || prev.status,
+                    }));
+                    setDirty(false);
+                    setSaveState("saved");
+                }
+                await fetchVersions();
+                setStatusMessage(`Restored Rev #${revisionNumber} as a new draft`);
+                return true;
+            } catch (err) {
+                setErrorMessage(err.message || "Failed to restore revision.");
+                return false;
+            } finally {
+                setSaving(false);
+            }
+        },
+        [fetchVersions, resetHistory, templateMeta._id]
+    );
+
+    const fetchAuditLogs = useCallback(async () => {
+        if (!templateMeta._id) return [];
+        try {
+            setAuditLoading(true);
+            const res = await getTemplateAuditLogs(templateMeta._id);
+            const logs = Array.isArray(res?.logs) ? res.logs : [];
+            setAuditLogs(logs);
+            return logs;
+        } catch (err) {
+            setErrorMessage(err.message || "Failed to load audit logs.");
+            return [];
+        } finally {
+            setAuditLoading(false);
+        }
+    }, [templateMeta._id]);
+
+    const publishTemplateNow = useCallback(
+        async ({ versionLabel = "", summary = "" } = {}) => {
+            if (!templateMeta._id) return false;
+            const validation = runValidation();
+            if (!validation.valid) {
+                setIsValidationOpen(true);
+                setErrorMessage(validation.errors[0] || "Fix blocking validation errors before publishing.");
+                return false;
+            }
+
             try {
                 setPublishing(true);
                 setErrorMessage("");
@@ -642,26 +900,132 @@ export function useAdminStudioStore(initialTemplate = null) {
                     const savedOk = await saveDraft();
                     if (!savedOk) return false;
                 }
-                const updated = await publishStudioTemplate(templateMeta._id, {
-                    isPublished: nextPublished,
-                    isActive: true,
+                const expectedRev = saveCoordRef.current.draftRevision;
+                const res = await publishStudioTemplate(templateMeta._id, {
+                    expectedRevision: expectedRev,
+                    versionLabel: versionLabel || templateMeta.version,
+                    summary,
                 });
+                const updated = res?.data;
+                const nextRev = Number(updated?.draftRevision || expectedRev + 1);
+                saveCoordRef.current.markSaved(nextRev);
                 setTemplateMeta((prev) => ({
                     ...prev,
-                    isPublished: Boolean(updated?.isPublished ?? nextPublished),
+                    status: "published",
+                    isPublished: true,
+                    isActive: true,
+                    draftRevision: nextRev,
+                    publishedRevision: updated?.publishedRevision ?? prev.publishedRevision,
+                    publishedAt: updated?.publishedAt || new Date().toISOString(),
+                    version: updated?.version || prev.version,
                 }));
-                setStatusMessage(
-                    nextPublished ? "Template published to marketplace" : "Template unpublished"
-                );
+                setStatusMessage(`Published Rev #${updated?.publishedRevision || nextRev}`);
+                setIsPublishDialogOpen(false);
                 return true;
             } catch (err) {
-                setErrorMessage(err.message || "Failed to update publish status.");
+                setErrorMessage(err.message || "Failed to publish template.");
                 return false;
             } finally {
                 setPublishing(false);
             }
         },
-        [dirty, saveDraft, templateMeta._id]
+        [dirty, runValidation, saveDraft, templateMeta._id, templateMeta.version]
+    );
+
+    const unpublishTemplateNow = useCallback(async () => {
+        if (!templateMeta._id) return false;
+        try {
+            setPublishing(true);
+            setErrorMessage("");
+            const updated = await unpublishStudioTemplate(templateMeta._id);
+            setTemplateMeta((prev) => ({
+                ...prev,
+                status: updated?.status || "unpublished",
+                isPublished: false,
+            }));
+            setStatusMessage("Template unpublished (historical versions preserved)");
+            return true;
+        } catch (err) {
+            setErrorMessage(err.message || "Failed to unpublish template.");
+            return false;
+        } finally {
+            setPublishing(false);
+        }
+    }, [templateMeta._id]);
+
+    const archiveCurrentTemplate = useCallback(async () => {
+        if (!templateMeta._id) return false;
+        try {
+            setPublishing(true);
+            const updated = await archiveStudioTemplate(templateMeta._id);
+            setTemplateMeta((prev) => ({
+                ...prev,
+                status: "archived",
+                isPublished: false,
+                isActive: false,
+            }));
+            setStatusMessage("Template archived");
+            return updated;
+        } catch (err) {
+            setErrorMessage(err.message || "Failed to archive template.");
+            return false;
+        } finally {
+            setPublishing(false);
+        }
+    }, [templateMeta._id]);
+
+    const restoreArchiveCurrentTemplate = useCallback(async () => {
+        if (!templateMeta._id) return false;
+        try {
+            setPublishing(true);
+            const updated = await restoreArchivedStudioTemplate(templateMeta._id);
+            setTemplateMeta((prev) => ({
+                ...prev,
+                status: "draft",
+                isPublished: false,
+                isActive: true,
+            }));
+            setStatusMessage("Template restored from archive");
+            return updated;
+        } catch (err) {
+            setErrorMessage(err.message || "Failed to restore archived template.");
+            return false;
+        } finally {
+            setPublishing(false);
+        }
+    }, [templateMeta._id]);
+
+    const duplicateCurrentTemplate = useCallback(
+        async (customName = "") => {
+            if (!templateMeta._id) return null;
+            try {
+                setPublishing(true);
+                const dup = await duplicateStudioTemplate(templateMeta._id, {
+                    name: customName || `${templateMeta.name} Copy`,
+                });
+                setStatusMessage(`Duplicated as "${dup?.name || "Copy"}"`);
+                return dup;
+            } catch (err) {
+                setErrorMessage(err.message || "Failed to duplicate template.");
+                return null;
+            } finally {
+                setPublishing(false);
+            }
+        },
+        [templateMeta._id, templateMeta.name]
+    );
+
+    const togglePublish = useCallback(
+        async (nextPublished) => {
+            if (nextPublished) {
+                const validation = runValidation();
+                setValidationReport(validation);
+                setIsPublishDialogOpen(true);
+                return validation.valid;
+            }
+            return unpublishTemplateNow();
+        },
+        [runValidation, unpublishTemplateNow]
     );
 
     return {
@@ -700,11 +1064,27 @@ export function useAdminStudioStore(initialTemplate = null) {
         clipboard,
         savedSections,
         saving,
+        saveState,
         publishing,
         dirty,
         statusMessage,
         errorMessage,
         setErrorMessage,
+        validationReport,
+        versions,
+        versionsLoading,
+        auditLogs,
+        auditLoading,
+        isValidationOpen,
+        setIsValidationOpen,
+        isVersionsOpen,
+        setIsVersionsOpen,
+        isPublishDialogOpen,
+        setIsPublishDialogOpen,
+        isAuditOpen,
+        setIsAuditOpen,
+        isPreviewOpen,
+        setIsPreviewOpen,
         canUndo,
         canRedo,
         undo,
@@ -746,6 +1126,16 @@ export function useAdminStudioStore(initialTemplate = null) {
         renameSavedSection,
         duplicateSavedSection,
         saveDraft,
+        runValidation,
+        fetchVersions,
+        createVersionCheckpoint,
+        restoreVersion,
+        fetchAuditLogs,
+        publishTemplateNow,
+        unpublishTemplateNow,
+        archiveCurrentTemplate,
+        restoreArchiveCurrentTemplate,
+        duplicateCurrentTemplate,
         togglePublish,
         ...selection,
     };

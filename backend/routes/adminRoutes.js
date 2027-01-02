@@ -43,6 +43,18 @@ const {
     getTemplateDetails,
     createTemplate,
     updateTemplate,
+    saveTemplateDraft,
+    publishTemplate,
+    unpublishTemplate,
+    archiveTemplate,
+    restoreArchivedTemplate,
+    duplicateTemplate,
+    listTemplateVersions,
+    createTemplateVersion,
+    getTemplateVersion,
+    restoreTemplateVersion,
+    getAdminTemplatePreview,
+    getTemplateAuditLogs,
     updateTemplatePlans,
     updateTemplateStatus,
     deleteTemplate,
@@ -188,6 +200,18 @@ router.get("/templates/:templateId", requirePermission("View Templates"), getTem
 router.post("/templates", requirePermission("Create Templates"), createTemplate);
 router.put("/templates/:templateId/plans", requirePermission("Manage Template Plans"), updateTemplatePlans);
 router.put("/templates/:templateId", requirePermission("Edit Templates"), updateTemplate);
+router.patch("/templates/:templateId/draft", requirePermission("Edit Templates"), saveTemplateDraft);
+router.post("/templates/:templateId/publish", requirePermission("Edit Templates"), publishTemplate);
+router.post("/templates/:templateId/unpublish", requirePermission("Edit Templates"), unpublishTemplate);
+router.post("/templates/:templateId/archive", requirePermission("Edit Templates"), archiveTemplate);
+router.post("/templates/:templateId/restore-archive", requirePermission("Edit Templates"), restoreArchivedTemplate);
+router.post("/templates/:templateId/duplicate", requirePermission("Create Templates"), duplicateTemplate);
+router.get("/templates/:templateId/versions", requirePermission("View Templates"), listTemplateVersions);
+router.post("/templates/:templateId/versions", requirePermission("Edit Templates"), createTemplateVersion);
+router.get("/templates/:templateId/versions/:revisionNumber", requirePermission("View Templates"), getTemplateVersion);
+router.post("/templates/:templateId/versions/:revisionNumber/restore", requirePermission("Edit Templates"), restoreTemplateVersion);
+router.get("/templates/:templateId/preview", requirePermission("View Templates"), getAdminTemplatePreview);
+router.get("/templates/:templateId/audit-logs", requirePermission("View Templates"), getTemplateAuditLogs);
 router.patch("/templates/:templateId/status", requirePermission("Edit Templates"), updateTemplateStatus);
 router.delete("/templates/:templateId", requirePermission("Delete Templates"), deleteTemplate);
 

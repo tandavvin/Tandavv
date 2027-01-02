@@ -62,6 +62,8 @@ try {
         sectionStylesMod,
         studioActionRegMod,
         storefrontRuntimeMod,
+        studioSaveCoordMod,
+        versionDiffMod,
     ] = await Promise.all([
         load("/src/features/editor/config/storeConfig.js"),
         load("/src/features/editor/state/pageState.js"),
@@ -96,6 +98,8 @@ try {
         load("/src/features/templates/shared/utils/sectionStyles.js"),
         load("/src/features/admin-template-studio/registry/actionRegistry.js"),
         load("/src/features/templates/runtime/services/storefrontRuntimeService.js"),
+        load("/src/features/admin-template-studio/state/studioSaveController.js"),
+        load("/src/features/admin-template-studio/utils/versionDiff.js"),
     ]);
 
     const { configFromDoc, configToPayload, createPage } = storeConfigMod;
@@ -2520,6 +2524,134 @@ try {
         assert.ok(publishedHtml.includes('data-action-type="add_to_cart"'));
         assert.ok(publishedHtml.includes("Customer Sign In"));
         assert.ok(publishedHtml.includes("Send Us a Message"));
+    });
+
+    await test("Phase 5 Save Coordinator protects newer edits during slow async saves, queues rapid saves & retains local state on failure", async () => {
+        const { StudioSaveCoordinator } = studioSaveCoordMod;
+        const coord = new StudioSaveCoordinator({ draftRevision: 1, debounceMs: 50 });
+
+        let localText = "First Edit";
+        coord.markEdited();
+
+        let releaseSlowSave;
+        const slowPromise = coord.executeSave({
+            isAutosave: true,
+            getPayload: () => ({ text: localText }),
+            saveFn: () =>
+                new Promise((resolve) => {
+                    releaseSlowSave = () => resolve({ draftRevision: 2 });
+                }),
+        });
+
+        // While slow save #1 is in flight, user makes a newer edit!
+        localText = "Newer User Edit";
+        coord.markEdited();
+        const queuedRes = await coord.executeSave({
+            isAutosave: false,
+            getPayload: () => ({ text: localText }),
+            saveFn: async () => ({ draftRevision: 3 }),
+        });
+        assert.equal(queuedRes.queued, true);
+
+        // Complete slow save #1: sequence guard detects newer edit & triggers queued save #2 -> final rev 3!
+        releaseSlowSave();
+        const slowOut = await slowPromise;
+        assert.equal(slowOut.dirty, true);
+        assert.equal(coord.draftRevision, 3);
+        assert.equal(coord.state, "saved");
+
+        // Failure case keeps local edits & exposes Retry cleanly without discarding state
+        localText = "Unsaved Edits Preserved";
+        coord.markEdited();
+        const failOut = await coord.executeSave({
+            isAutosave: false,
+            getPayload: () => ({ text: localText }),
+            saveFn: async () => {
+                throw new Error("Network timeout");
+            },
+        });
+        assert.equal(failOut.ok, false);
+        assert.equal(failOut.dirty, true);
+        assert.equal(coord.state, "failed");
+        assert.equal(localText, "Unsaved Edits Preserved");
+    });
+
+    await test("Phase 5 Pre-Publish Validation (Errors vs Warnings + Component Targets), Version Diffing & BusinessPro Compatibility", async () => {
+        const { normalizeStudioConfig, insertStudioItem, updateStudioNode } = studioTreeMod;
+        const { validateStudioTemplate } = studioValidatorMod;
+        const { createPageInStudio } = studioPageMgrMod;
+        const { compareTemplateConfigs } = versionDiffMod;
+
+        let cfg = normalizeStudioConfig({}, "Phase 5 Governance");
+        const v1Snapshot = JSON.parse(JSON.stringify(cfg));
+
+        // 1. Add empty-src Image (warning) and valid page without SEO title (warning)
+        const secRes = insertStudioItem(cfg, {
+            category: "containers",
+            itemId: "flexbox",
+            pageId: "home",
+        });
+        cfg = secRes.nextConfig;
+        const imgRes = insertStudioItem(cfg, {
+            category: "elements",
+            itemId: "image",
+            pageId: "home",
+            targetNodeId: secRes.selectedNodeId,
+        });
+        cfg = imgRes.nextConfig;
+        cfg = updateStudioNode(cfg, imgRes.selectedNodeId, (img) => {
+            img.data.src = "";
+        });
+
+        const warnReport = validateStudioTemplate({
+            name: "Phase 5 Governance",
+            category: "Corporate",
+            description: "",
+            thumbnail: "",
+            studioConfig: cfg,
+        });
+        assert.equal(warnReport.valid, true);
+        assert.ok(warnReport.warnings.length >= 2);
+        const imgWarn = warnReport.issues.find((i) => i.nodeId === imgRes.selectedNodeId);
+        assert.ok(imgWarn && imgWarn.severity === "warning");
+
+        // 2. Inject blocking API error & unsupported schema version -> blocks publish cleanly
+        cfg = updateStudioNode(cfg, imgRes.selectedNodeId, (img) => {
+            img.action = { type: "submit_api", target: "" };
+        });
+        const badSchemaCfg = { ...cfg, templateVersion: "99.0.0" };
+        const blockReport = validateStudioTemplate({
+            name: "Phase 5 Governance",
+            category: "Corporate",
+            studioConfig: badSchemaCfg,
+        });
+        assert.equal(blockReport.valid, false);
+        assert.ok(blockReport.errors.some((m) => m.includes("Unsupported template schema version")));
+        assert.ok(blockReport.issues.some((i) => i.severity === "error" && i.nodeId === imgRes.selectedNodeId));
+
+        // 3. Version diff accurately compares older snapshot vs modified draft
+        const aboutPage = createPageInStudio(cfg, { name: "Pricing", slug: "/pricing" });
+        cfg = aboutPage.nextConfig;
+        const diff = compareTemplateConfigs(v1Snapshot, cfg);
+        assert.equal(diff.hasChanges, true);
+        assert.equal(diff.pagesAdded.length, 1);
+        assert.equal(diff.pagesAdded[0].slug, "/pricing");
+        assert.equal(diff.pagesModified.length, 1);
+
+        // 4. Confirm BusinessPro seed template passes v2 runtime rendering untouched
+        const { businessProConfig } = businessProMod;
+        const bpHtml = renderToStaticMarkup(
+            React.createElement(
+                MemoryRouter,
+                null,
+                React.createElement(WebsiteRenderer, {
+                    templateSlug: "business-pro",
+                    config: businessProConfig,
+                    editor: false,
+                })
+            )
+        );
+        assert.ok(bpHtml.length > 500);
     });
 
     console.log(results.join("\n"));

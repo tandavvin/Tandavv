@@ -3,7 +3,7 @@
 // Everything the editor sends is user-controlled JSON.
 // This module sanitizes data before storing it in MongoDB.
 
-const MAX_DEPTH = 8;
+const MAX_DEPTH = 14;
 const MAX_ARRAY = 200;
 const MAX_KEYS = 200;
 const MAX_STRING = 20000;

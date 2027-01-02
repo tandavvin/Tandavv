@@ -46,10 +46,53 @@ const templateSchema = new Schema(
             type: [String],
             default: [],
         },
-        // Default storefront JSON configuration copied to StoreConfig on activation
+        // Default published storefront JSON configuration copied to StoreConfig on activation
         templateConfig: {
             type: Schema.Types.Mixed,
             default: () => ({}),
+        },
+        // Separate editable Studio draft document (never exposed to public marketplace/storefronts)
+        draftConfig: {
+            type: Schema.Types.Mixed,
+            default: null,
+        },
+        draftRevision: {
+            type: Number,
+            default: 1,
+            min: 1,
+        },
+        publishedRevision: {
+            type: Number,
+            default: null,
+        },
+        publishedAt: {
+            type: Date,
+            default: null,
+        },
+        archivedAt: {
+            type: Date,
+            default: null,
+        },
+        status: {
+            type: String,
+            enum: ["draft", "published", "unpublished", "archived"],
+            default: "draft",
+            index: true,
+        },
+        createdBy: {
+            type: Schema.Types.ObjectId,
+            ref: "User",
+            default: null,
+        },
+        updatedBy: {
+            type: Schema.Types.ObjectId,
+            ref: "User",
+            default: null,
+        },
+        publishedBy: {
+            type: Schema.Types.ObjectId,
+            ref: "User",
+            default: null,
         },
         // Stored in INR paise (e.g. 49900 = ₹499)
         price: {
