@@ -8,6 +8,7 @@ import {
     TABS_BY_NODE_TYPE,
 } from "../registry/propertyRegistry";
 import { getPageById, getSectionData } from "../utils/treeUtils";
+import { ensureNavbarChildren } from "../utils/layoutEngine";
 import ContentProperties from "./ContentProperties";
 import StyleProperties from "./StyleProperties";
 import LayoutProperties from "./LayoutProperties";
@@ -63,7 +64,22 @@ export default function PropertiesPanel({
             };
         }
         if (kind === "element") {
-            const [, pageId, sectionId, elementId] = parts;
+            const [, pageId, sectionId, elementId, nestedId] = parts;
+            if (sectionId === "navbar") {
+                const navChildren = ensureNavbarChildren(studioConfig?.navbar || {});
+                const targetEl = nestedId
+                    ? ((navChildren.find((c) => c.id === elementId)?.children || []).find((l) => l.id === nestedId) || null)
+                    : (navChildren.find((c) => c.id === elementId) || null);
+                return {
+                    nodeId: selectedNodeId,
+                    nodeType: "element",
+                    pageId,
+                    sectionId,
+                    elementId: nestedId || elementId,
+                    label: targetEl?.label || targetEl?.data?.text || "Navbar Item",
+                    data: targetEl,
+                };
+            }
             const page = getPageById(studioConfig, pageId);
             const secCfg = page?.custom?.[sectionId];
             const el =
@@ -168,7 +184,10 @@ export default function PropertiesPanel({
                 {resolvedTab === "layout" && (
                     <LayoutProperties
                         schema={schema}
+                        nodeInfo={nodeInfo}
                         nodeData={nodeInfo?.data}
+                        viewport={viewport}
+                        onChangeViewport={onChangeViewport}
                         onUpdate={handleUpdate}
                     />
                 )}

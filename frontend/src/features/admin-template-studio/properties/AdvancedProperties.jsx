@@ -46,8 +46,44 @@ export default function AdvancedProperties({
         );
     }
 
+    const isVisible = nodeData?.visible !== false;
+    const isLocked = Boolean(nodeData?.locked);
+
     return (
         <div className="space-y-3">
+            <div className="space-y-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Visibility & Lock
+                </p>
+                <label className="flex cursor-pointer items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700">
+                    <span>Visible</span>
+                    <input
+                        type="checkbox"
+                        checked={isVisible}
+                        onChange={() =>
+                            onUpdate((d) => {
+                                d.visible = d.visible === false;
+                            })
+                        }
+                        className="h-4 w-4 accent-[#EA580C]"
+                    />
+                </label>
+
+                <label className="flex cursor-pointer items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700">
+                    <span>Lock position & editing</span>
+                    <input
+                        type="checkbox"
+                        checked={isLocked}
+                        onChange={() =>
+                            onUpdate((d) => {
+                                d.locked = !d.locked;
+                            })
+                        }
+                        className="h-4 w-4 accent-[#EA580C]"
+                    />
+                </label>
+            </div>
+
             <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-600">
                     Node Identifier

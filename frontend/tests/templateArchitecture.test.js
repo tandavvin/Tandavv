@@ -58,6 +58,7 @@ try {
         studioSecLibMod,
         studioCanvasMathMod,
         studioNavUtilsMod,
+        studioLayoutMod,
     ] = await Promise.all([
         load("/src/features/editor/config/storeConfig.js"),
         load("/src/features/editor/state/pageState.js"),
@@ -88,6 +89,7 @@ try {
         load("/src/features/admin-template-studio/section-library/sectionLibraryService.js"),
         load("/src/features/admin-template-studio/canvas/canvasMath.js"),
         load("/src/features/admin-template-studio/navigator/navigatorUtils.js"),
+        load("/src/features/admin-template-studio/utils/layoutEngine.js"),
     ]);
 
     const { configFromDoc, configToPayload, createPage } = storeConfigMod;
@@ -1043,6 +1045,115 @@ try {
         const dupLib = duplicateLibrarySection(saved.id);
         assert.ok(dupLib.some((i) => i.name === "Renamed Feature Block Copy"));
         for (const item of dupLib) deleteLibrarySection(item.id);
+    });
+
+    await test("Admin Studio Free-Position Visual Layout: independent Navbar children, Flex/Absolute modes & isolated breakpoint inheritance", async () => {
+        const {
+            normalizeStudioConfig,
+            updateStudioNode,
+            insertStudioItem,
+            applyViewportProjection,
+        } = studioTreeMod;
+        const { buildExplorerTree } = studioNavUtilsMod;
+        const {
+            patchNodeLayoutForViewport,
+            resolveNodeLayoutForViewport,
+        } = studioLayoutMod;
+
+        // 1. Normalized template hydrates independent Navbar child nodes
+        let cfg = normalizeStudioConfig(
+            { navbar: { logoName: "TANDAVV BRAND", logoImg: "https://example.com/logo.png" } },
+            "Navbar Visual Test"
+        );
+        const navChildren = cfg.navbar.children;
+        assert.ok(Array.isArray(navChildren) && navChildren.length >= 5);
+        assert.equal(navChildren[0].id, "nav-logo");
+        assert.equal(navChildren[1].id, "nav-brand");
+        assert.equal(navChildren[2].id, "nav-links");
+        assert.ok(Array.isArray(navChildren[2].children) && navChildren[2].children.length >= 3);
+
+        // 2. Explorer tree lists Navbar's Logo, Company Name, Navigation Links -> sub-links, Login, Signup
+        const tree = buildExplorerTree(cfg, "Navbar Visual Test");
+        const navTreeNode = tree.children[0].children[0].children.find((s) => s.sectionId === "navbar");
+        assert.equal(navTreeNode.children[0].label, "Logo Image");
+        assert.equal(navTreeNode.children[2].nodeType, "container");
+        assert.ok(navTreeNode.children[2].children.length >= 3);
+
+        // 3. Editing Company Name & Nav Link independently syncs back cleanly onto navbar
+        cfg = updateStudioNode(cfg, "element:home:navbar:nav-brand", (n) => {
+            n.data.text = "ACME STUDIO";
+        });
+        assert.equal(cfg.navbar.logoName, "ACME STUDIO");
+
+        const firstLinkId = navChildren[2].children[0].id;
+        cfg = updateStudioNode(cfg, `element:home:navbar:nav-links:${firstLinkId}`, (l) => {
+            l.data.text = "Overview";
+            l.data.link = "/overview";
+        });
+        assert.equal(cfg.navbar.navLinks[0].name, "Overview");
+        assert.equal(cfg.navbar.navLinks[0].href, "/overview");
+
+        // 4. Breakpoint-isolated layout: Desktop resize NEVER overwrites explicit Mobile dimensions
+        cfg = updateStudioNode(cfg, "element:home:navbar:nav-logo", (logo) => {
+            patchNodeLayoutForViewport(logo, "mobile", { width: "28px", height: "28px" });
+            patchNodeLayoutForViewport(logo, "desktop", { mode: "absolute", x: 40, y: 14, width: "64px" });
+        });
+        const logoNode = cfg.navbar.children.find((c) => c.id === "nav-logo");
+        assert.equal(resolveNodeLayoutForViewport(logoNode, "desktop").width, "64px");
+        assert.equal(resolveNodeLayoutForViewport(logoNode, "tablet").width, "64px"); // inherited from desktop
+        assert.equal(resolveNodeLayoutForViewport(logoNode, "mobile").width, "28px"); // preserved mobile override!
+
+        // 5. Switch Container to Absolute free-position & verify live rendering
+        const contRes = insertStudioItem(cfg, {
+            category: "containers",
+            itemId: "container",
+            pageId: "home",
+        });
+        cfg = contRes.nextConfig;
+        const btnRes = insertStudioItem(cfg, {
+            category: "elements",
+            itemId: "button",
+            pageId: "home",
+            targetNodeId: contRes.selectedNodeId,
+        });
+        cfg = btnRes.nextConfig;
+        cfg = updateStudioNode(cfg, contRes.selectedNodeId, (c) => {
+            c.layoutMode = "absolute";
+            c.layout = { mode: "absolute", minHeight: "300px" };
+        });
+        cfg = updateStudioNode(cfg, btnRes.selectedNodeId, (b) => {
+            patchNodeLayoutForViewport(b, "desktop", { mode: "absolute", x: 120, y: 88, width: "180px" });
+        });
+
+        const home = cfg.pages[0];
+        const projected = applyViewportProjection(
+            {
+                storeName: "Navbar Visual Test",
+                templateId: "business-pro",
+                navbar: { ...cfg.navbar, layout: { mode: "absolute", minHeight: "84px" } },
+                footer: cfg.footer,
+                theme: cfg.theme,
+                sections: home.sections,
+                custom: home.custom,
+            },
+            "desktop"
+        );
+
+        const html = renderToStaticMarkup(
+            React.createElement(
+                MemoryRouter,
+                null,
+                React.createElement(WebsiteRenderer, {
+                    templateSlug: "business-pro",
+                    config: projected,
+                    editor: true,
+                })
+            )
+        );
+        assert.ok(html.includes("ACME STUDIO"));
+        assert.ok(html.includes("Overview"));
+        assert.ok(html.includes("left:120px") || html.includes("left: 120px"));
+        assert.ok(html.includes("top:88px") || html.includes("top: 88px"));
     });
 
     console.log(results.join("\n"));

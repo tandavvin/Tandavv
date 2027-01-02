@@ -2,8 +2,8 @@
 //
 // Layer 4: Screen-Space Overlay
 // Uses ResizeObserver + MutationObserver + requestAnimationFrame + getBoundingClientRect()
-// so selection borders, resize handles, smart guides, dimension badges, and drag indicators
-// remain 1px crisp at every zoom level above the transformed stage.
+// so selection borders, 2D resize handles, free-position drag handle, dimension badges,
+// and drop indicators remain 1px crisp at every zoom level above the transformed stage.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -14,8 +14,9 @@ import {
     Copy,
     Files,
     BookmarkPlus,
+    Move,
 } from "lucide-react";
-import { computeSmartSnapGuides, measureRelativeBox } from "./canvasMath";
+import { measureRelativeBox } from "./canvasMath";
 
 function findTargetElement(viewportEl, selectedNodeId) {
     if (!viewportEl || !selectedNodeId) return null;
@@ -33,6 +34,22 @@ function findTargetElement(viewportEl, selectedNodeId) {
         );
     }
     if (kind === "element" && parts[1] && parts[2]) {
+        if (parts[2] === "navbar") {
+            const navTarget = parts[4]
+                ? viewportEl.querySelector(
+                      `[data-artboard-id="${parts[1]}"] [data-studio-navbar-link="${parts[4]}"]`
+                  )
+                : parts[3]
+                ? viewportEl.querySelector(
+                      `[data-artboard-id="${parts[1]}"] [data-studio-navbar-child="${parts[3]}"]`
+                  )
+                : null;
+            return (
+                navTarget ||
+                viewportEl.querySelector(`[data-artboard-id="${parts[1]}"] #sec-navbar`)
+            );
+        }
+
         const containerChild = parts[3]
             ? viewportEl.querySelector(
                   `[data-artboard-id="${parts[1]}"] [data-studio-container="${parts[2]}"] [data-studio-child="${parts[3]}"]`
@@ -58,64 +75,40 @@ export default function SelectionOverlay({
     snapToGrid = true,
     dropIndicatorRect = null,
     canMove = false,
+    canReposition = false,
     canDelete = false,
     canCopy = false,
     canSaveToLibrary = false,
     onMoveUp,
     onMoveDown,
+    onReposition,
     onCopy,
     onDuplicate,
     onSaveToLibrary,
     onDelete,
     onResizeWidth,
+    onResizeBox,
 }) {
     const [box, setBox] = useState(null);
-    const [guides, setGuides] = useState([]);
     const rafRef = useRef(0);
-    const resizeDragRef = useRef(null);
+    const dragActionRef = useRef(null);
 
     const measure = useCallback(() => {
         const vp = viewportElRef?.current;
         if (!vp || !selectedNodeId) {
             setBox(null);
-            setGuides([]);
             return;
         }
         const target = findTargetElement(vp, selectedNodeId);
         if (!target) {
             setBox(null);
-            setGuides([]);
             return;
         }
 
         const vpRect = vp.getBoundingClientRect();
         const elRect = target.getBoundingClientRect();
-        const rel = measureRelativeBox({ elementRect: elRect, viewportRect: vpRect });
-        setBox(rel);
-
-        // Compute smart alignment guides against sibling sections/elements when snap enabled
-        if (snapToGrid && target.parentElement) {
-            const sibEls = Array.from(target.parentElement.children).filter(
-                (ch) => ch !== target
-            );
-            const sibBoxes = sibEls
-                .slice(0, 12)
-                .map((s) =>
-                    measureRelativeBox({
-                        elementRect: s.getBoundingClientRect(),
-                        viewportRect: vpRect,
-                    })
-                );
-            const snapResult = computeSmartSnapGuides({
-                targetBox: rel,
-                siblingBoxes: sibBoxes,
-                threshold: 6,
-            });
-            setGuides(snapResult.guides || []);
-        } else {
-            setGuides([]);
-        }
-    }, [selectedNodeId, snapToGrid, viewportElRef]);
+        setBox(measureRelativeBox({ elementRect: elRect, viewportRect: vpRect }));
+    }, [selectedNodeId, viewportElRef]);
 
     const scheduleMeasure = useCallback(() => {
         if (rafRef.current) cancelAnimationFrame(rafRef.current);
@@ -158,34 +151,73 @@ export default function SelectionOverlay({
     const unscaledW = box ? Math.round(box.width / scale) : 0;
     const unscaledH = box ? Math.round(box.height / scale) : 0;
 
-    const handleStartRightResize = (e) => {
-        if (!onResizeWidth || !box) return;
+    const snapVal = (v) => (snapToGrid ? Math.round(v / 4) * 4 : Math.round(v));
+
+    const startPointerOp = (mode, e) => {
+        if (!box) return;
         e.preventDefault();
         e.stopPropagation();
         e.currentTarget.setPointerCapture?.(e.pointerId);
-        resizeDragRef.current = {
+        dragActionRef.current = {
             pointerId: e.pointerId,
-            edge: "right",
+            mode,
             startX: e.clientX,
+            startY: e.clientY,
+            lastDeltaX: 0,
+            lastDeltaY: 0,
             startWidth: unscaledW,
+            startHeight: unscaledH,
         };
     };
 
-    const moveWidthResize = (e) => {
-        const drag = resizeDragRef.current;
+    const handleStartRightResize = (e) => startPointerOp("resize-w", e);
+    const handleStartBottomResize = (e) => startPointerOp("resize-h", e);
+    const handleStartCornerResize = (e) => startPointerOp("resize-wh", e);
+    const handleStartMoveDrag = (e) => startPointerOp("move", e);
+
+    const handlePointerMoveOp = (e) => {
+        const drag = dragActionRef.current;
         if (!drag || drag.pointerId !== e.pointerId) return;
-        const deltaScreen = e.clientX - drag.startX;
-        const deltaCanvas =
-            (drag.edge === "right" ? deltaScreen : -deltaScreen) / scale;
-        const nextWidth = Math.max(240, Math.round(drag.startWidth + deltaCanvas));
-        onResizeWidth?.(nextWidth);
+
+        const dx = (e.clientX - drag.startX) / scale;
+        const dy = (e.clientY - drag.startY) / scale;
+
+        if (drag.mode === "move") {
+            const stepX = snapVal(dx) - drag.lastDeltaX;
+            const stepY = snapVal(dy) - drag.lastDeltaY;
+            if (stepX !== 0 || stepY !== 0) {
+                drag.lastDeltaX += stepX;
+                drag.lastDeltaY += stepY;
+                onReposition?.({ deltaX: stepX, deltaY: stepY });
+                scheduleMeasure();
+            }
+            return;
+        }
+
+        const nextWidth =
+            drag.mode === "resize-w" || drag.mode === "resize-wh"
+                ? Math.max(24, snapVal(drag.startWidth + dx))
+                : undefined;
+        const nextHeight =
+            drag.mode === "resize-h" || drag.mode === "resize-wh"
+                ? Math.max(24, snapVal(drag.startHeight + dy))
+                : undefined;
+
+        if (onResizeWidth && selectedNodeId?.startsWith("page:") && nextWidth !== undefined) {
+            onResizeWidth(Math.max(240, nextWidth));
+        } else {
+            onResizeBox?.({
+                ...(nextWidth !== undefined ? { width: `${nextWidth}px` } : {}),
+                ...(nextHeight !== undefined ? { height: `${nextHeight}px` } : {}),
+            });
+        }
         scheduleMeasure();
     };
 
-    const endWidthResize = (e) => {
-        const drag = resizeDragRef.current;
+    const handlePointerUpOp = (e) => {
+        const drag = dragActionRef.current;
         if (!drag || drag.pointerId !== e.pointerId) return;
-        resizeDragRef.current = null;
+        dragActionRef.current = null;
         try {
             e.currentTarget.releasePointerCapture?.(e.pointerId);
         } catch {
@@ -195,37 +227,13 @@ export default function SelectionOverlay({
 
     const toolbarTop = box ? Math.max(8, box.top - 34) : 10;
     const toolbarLeft = box ? Math.max(8, box.left) : null;
+    const showResizeHandles = Boolean(onResizeBox || onResizeWidth);
 
     return (
         <div
             data-studio-overlay="true"
             className="pointer-events-none absolute inset-0 z-40 overflow-hidden"
         >
-            {/* Magenta Smart Alignment Guides */}
-            {guides.map((g, idx) =>
-                g.axis === "x" ? (
-                    <div
-                        key={`gx-${idx}`}
-                        style={{
-                            left: `${Math.round(g.pos)}px`,
-                            top: `${Math.max(0, Math.round(g.from - 24))}px`,
-                            height: `${Math.max(24, Math.round(g.to - g.from + 48))}px`,
-                        }}
-                        className="absolute w-px bg-fuchsia-500/80"
-                    />
-                ) : (
-                    <div
-                        key={`gy-${idx}`}
-                        style={{
-                            top: `${Math.round(g.pos)}px`,
-                            left: `${Math.max(0, Math.round(g.from - 24))}px`,
-                            width: `${Math.max(24, Math.round(g.to - g.from + 48))}px`,
-                        }}
-                        className="absolute h-px bg-fuchsia-500/80"
-                    />
-                )
-            )}
-
             {/* 2px Blue Hit-Tested Drop Indicator */}
             {dropIndicatorRect && (
                 <div
@@ -250,20 +258,42 @@ export default function SelectionOverlay({
                     }}
                     className="absolute border border-[#EA580C]"
                 >
-                    {/* 4 Corner Handles */}
                     <span className="absolute -left-1 -top-1 h-2 w-2 rounded-xs border border-[#EA580C] bg-white" />
                     <span className="absolute -right-1 -top-1 h-2 w-2 rounded-xs border border-[#EA580C] bg-white" />
                     <span className="absolute -bottom-1 -left-1 h-2 w-2 rounded-xs border border-[#EA580C] bg-white" />
-                    <span className="absolute -bottom-1 -right-1 h-2 w-2 rounded-xs border border-[#EA580C] bg-white" />
 
-                    {/* Optional Width Resize Handle */}
-                    {onResizeWidth && (
+                    {/* Bottom-Right Corner Resize Handle (Width + Height) */}
+                    {showResizeHandles ? (
+                        <div
+                            onPointerDown={handleStartCornerResize}
+                            onPointerMove={handlePointerMoveOp}
+                            onPointerUp={handlePointerUpOp}
+                            title="Drag to resize width & height"
+                            className="pointer-events-auto absolute -bottom-1.5 -right-1.5 h-3 w-3 cursor-nwse-resize rounded-xs border border-[#EA580C] bg-white shadow-xs"
+                        />
+                    ) : (
+                        <span className="absolute -bottom-1 -right-1 h-2 w-2 rounded-xs border border-[#EA580C] bg-white" />
+                    )}
+
+                    {/* Right Edge Width Handle */}
+                    {showResizeHandles && (
                         <div
                             onPointerDown={handleStartRightResize}
-                            onPointerMove={moveWidthResize}
-                            onPointerUp={endWidthResize}
+                            onPointerMove={handlePointerMoveOp}
+                            onPointerUp={handlePointerUpOp}
                             title="Drag to resize width"
-                            className="pointer-events-auto absolute -right-1.5 top-1/2 h-6 w-2.5 -translate-y-1/2 cursor-ew-resize rounded-full border border-[#EA580C] bg-white shadow-xs"
+                            className="pointer-events-auto absolute -right-1.5 top-1/2 h-5 w-2.5 -translate-y-1/2 cursor-ew-resize rounded-full border border-[#EA580C] bg-white shadow-xs"
+                        />
+                    )}
+
+                    {/* Bottom Edge Height Handle (for elements/containers) */}
+                    {onResizeBox && (
+                        <div
+                            onPointerDown={handleStartBottomResize}
+                            onPointerMove={handlePointerMoveOp}
+                            onPointerUp={handlePointerUpOp}
+                            title="Drag to resize height"
+                            className="pointer-events-auto absolute -bottom-1.5 left-1/2 h-2.5 w-5 -translate-x-1/2 cursor-ns-resize rounded-full border border-[#EA580C] bg-white shadow-xs"
                         />
                     )}
 
@@ -288,6 +318,20 @@ export default function SelectionOverlay({
                         <Layers size={12} />
                         {selectedLabel}
                     </span>
+
+                    {canReposition && (
+                        <button
+                            type="button"
+                            onPointerDown={handleStartMoveDrag}
+                            onPointerMove={handlePointerMoveOp}
+                            onPointerUp={handlePointerUpOp}
+                            title="Drag to reposition X/Y freely"
+                            className="inline-flex cursor-move items-center gap-1 rounded bg-orange-50 px-1.5 py-0.5 text-[10px] font-semibold text-[#EA580C] hover:bg-orange-100"
+                        >
+                            <Move size={11} />
+                            Move
+                        </button>
+                    )}
 
                     {canCopy && (
                         <div className="flex items-center gap-0.5 border-l border-slate-200 pl-2">

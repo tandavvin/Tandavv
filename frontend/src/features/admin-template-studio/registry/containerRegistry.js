@@ -13,11 +13,13 @@ const CONTAINER_SCHEMA = [
         label: "Layout Mode",
         type: "select",
         options: [
-            { value: "stack", label: "Vertical Stack" },
-            { value: "grid-2", label: "Row (2 Columns)" },
-            { value: "grid-3", label: "3 Columns" },
-            { value: "grid-4", label: "4-Column Grid" },
+            { value: "flex", label: "Flex Row (Responsive)" },
             { value: "flex-wrap", label: "Flexbox Wrap" },
+            { value: "stack", label: "Vertical Stack" },
+            { value: "grid-2", label: "Grid (2 Columns)" },
+            { value: "grid-3", label: "Grid (3 Columns)" },
+            { value: "grid-4", label: "Grid (4 Columns)" },
+            { value: "absolute", label: "Absolute (Free X/Y Position)" },
         ],
     },
     {

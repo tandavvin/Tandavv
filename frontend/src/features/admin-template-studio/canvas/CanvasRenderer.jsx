@@ -21,6 +21,11 @@ import CanvasViewport from "./CanvasViewport";
 import { isArtboardInViewport } from "./canvasMath";
 import { applyViewportProjection } from "../utils/treeUtils";
 
+import {
+    patchNodeLayoutForViewport,
+    resolveNodeLayoutForViewport,
+} from "../utils/layoutEngine";
+
 const VIEWPORT_TARGET_PX = {
     desktop: 1440,
     tablet: 768,
@@ -29,25 +34,15 @@ const VIEWPORT_TARGET_PX = {
 
 function buildArtboardProjection({ page, studioConfig, templateMeta, viewport }) {
     const nav = studioConfig?.navbar || {};
-    const useDerivedLinks = !(
-        Array.isArray(nav.navLinks) &&
-        nav.navLinks.length > 0 &&
-        nav.syncWithPages === false
-    );
+    const hasExplicitLinks = Array.isArray(nav.navLinks) && nav.navLinks.length > 0;
     const visiblePages = (studioConfig?.pages || []).filter((p) => p.showInNav !== false);
     const pageLinks = visiblePages.map((p) => ({
-        label: p.name || "Page",
+        name: p.name || "Page",
         href: p.slug || "/",
     }));
     const derivedNavbar = {
         ...nav,
-        navLinks: useDerivedLinks
-            ? Array.isArray(nav.navLinks) &&
-              nav.navLinks.length > 0 &&
-              !studioConfig?.pages?.length
-                ? nav.navLinks
-                : pageLinks
-            : nav.navLinks,
+        navLinks: hasExplicitLinks ? nav.navLinks : pageLinks,
     };
 
     const baseProjection = {
@@ -101,6 +96,7 @@ export default function CanvasRenderer({
     onMoveElement,
     onMutateChildElement,
     onMoveSection,
+    onUpdateSelectedNode,
     onCopySelected,
     onPasteClipboard,
     onDuplicateSelected,
@@ -296,6 +292,35 @@ export default function CanvasRenderer({
         if (parts[0] === "element") return `Element · ${parts[3]}`;
         return selectedNodeId;
     }, [selectedNodeId, activePage]);
+
+    const handleResizeBox = useCallback(
+        (boxPatch) => {
+            if (!selectedNodeId || !boxPatch) return;
+            onUpdateSelectedNode?.(selectedNodeId, (target) => {
+                patchNodeLayoutForViewport(target, viewport, boxPatch);
+            });
+        },
+        [onUpdateSelectedNode, selectedNodeId, viewport]
+    );
+
+    const handleRepositionElement = useCallback(
+        ({ deltaX, deltaY }) => {
+            if (!selectedNodeId) return;
+            onUpdateSelectedNode?.(selectedNodeId, (target) => {
+                const cur = resolveNodeLayoutForViewport(target, viewport);
+                const nextX = Math.round(Number(cur.x || 0) + deltaX);
+                const nextY = Math.round(Number(cur.y || 0) + deltaY);
+                patchNodeLayoutForViewport(target, viewport, {
+                    mode: "absolute",
+                    x: nextX,
+                    y: nextY,
+                });
+            });
+        },
+        [onUpdateSelectedNode, selectedNodeId, viewport]
+    );
+
+    const canReposition = Boolean(selectedNodeId?.startsWith("element:"));
 
     const handleDropOnSectionEdge = (pageId) => (payload, anchorSectionId, position) => {
         if (!payload) return;
@@ -502,10 +527,12 @@ export default function CanvasRenderer({
                             canCopy={canCopySelected}
                             canSaveToLibrary={canSaveLibrary}
                             canMove={canMoveSelected}
+                            canReposition={canReposition}
                             canDelete={canDeleteSelected}
                             onCopy={() => onCopySelected?.()}
                             onDuplicate={() => onDuplicateSelected?.()}
                             onSaveToLibrary={() => onSaveSectionToLibrary?.(activeSectionId)}
+                            onReposition={handleRepositionElement}
                             onMoveUp={() =>
                                 onMoveSection?.(activePage?.id, activeSectionId, "up")
                             }
@@ -516,6 +543,12 @@ export default function CanvasRenderer({
                             onResizeWidth={
                                 selectedNodeId?.startsWith("page:")
                                     ? (nextW) => setCustomWidth(nextW)
+                                    : undefined
+                            }
+                            onResizeBox={
+                                selectedNodeId?.startsWith("element:") ||
+                                selectedNodeId?.startsWith("section:")
+                                    ? handleResizeBox
                                     : undefined
                             }
                         />
@@ -612,6 +645,12 @@ export default function CanvasRenderer({
                                             }}
                                             onSelectChildElement={(secId, child) => {
                                                 if (!secId || !child?.id) return;
+                                                if (secId === "navbar" && child.__parentGroupId) {
+                                                    onSelectNode?.(
+                                                        `element:${page.id}:navbar:${child.__parentGroupId}:${child.id}`
+                                                    );
+                                                    return;
+                                                }
                                                 onSelectNode?.(
                                                     `element:${page.id}:${secId}:${child.id}`
                                                 );

@@ -36,6 +36,7 @@ export default function StudioCanvas({ studio }) {
         moveElement,
         mutateChildElement,
         moveSection,
+        updateSelectedNode,
         copySelected,
         pasteClipboard,
         duplicateSelected,
@@ -79,6 +80,7 @@ export default function StudioCanvas({ studio }) {
                 onMoveElement={moveElement}
                 onMutateChildElement={mutateChildElement}
                 onMoveSection={moveSection}
+                onUpdateSelectedNode={updateSelectedNode}
                 onCopySelected={copySelected}
                 onPasteClipboard={pasteClipboard}
                 onDuplicateSelected={duplicateSelected}

@@ -12,6 +12,15 @@ const LAYOUT_CLASSES = {
     "grid-2": `grid gap-6 ${gridCols(2)}`,
     "grid-3": `grid gap-6 ${gridCols(3)}`,
     "grid-4": `grid gap-6 ${gridCols(4)}`,
+    absolute: "relative w-full min-h-[360px]",
+};
+
+const fmtCssUnit = (val) => {
+    if (val === undefined || val === null || val === "") return undefined;
+    if (typeof val === "number") return `${val}px`;
+    const str = String(val).trim();
+    if (!str) return undefined;
+    return /^-?\d+(\.\d+)?$/.test(str) ? `${str}px` : str;
 };
 
 export default function ContainerBlock({
@@ -20,6 +29,7 @@ export default function ContainerBlock({
     heading,
     subtitle,
     layoutMode = "stack",
+    layout: containerLayout = {},
     gap = "20px",
     maxWidth = "max-w-6xl",
     elements = [],
@@ -38,7 +48,8 @@ export default function ContainerBlock({
         editor ? true : el?.visible !== false
     );
 
-    const containerClass = LAYOUT_CLASSES[layoutMode] || LAYOUT_CLASSES.stack;
+    const effectiveMode = containerLayout?.mode || layoutMode || "stack";
+    const containerClass = LAYOUT_CLASSES[effectiveMode] || LAYOUT_CLASSES.stack;
 
     const handleDragOver = (e) => {
         if (!editor) return;
@@ -98,9 +109,19 @@ export default function ContainerBlock({
                 {visibleElements.length > 0 ? (
                     <div
                         data-studio-container={sectionId}
-                        data-layout-mode={layoutMode}
+                        data-layout-mode={effectiveMode}
                         className={containerClass}
-                        style={gap ? { gap } : undefined}
+                        style={{
+                            gap: containerLayout?.gap || gap || undefined,
+                            minHeight: fmtCssUnit(containerLayout?.minHeight) || undefined,
+                            padding: containerLayout?.padding || undefined,
+                            justifyContent: containerLayout?.justifyContent || undefined,
+                            alignItems: containerLayout?.alignItems || undefined,
+                            flexDirection:
+                                effectiveMode === "flex" || effectiveMode === "flex-wrap"
+                                    ? containerLayout?.flexDirection || containerLayout?.direction || undefined
+                                    : undefined,
+                        }}
                     >
                         {visibleElements.map((child, idx) => {
                             const isSelected =
@@ -110,12 +131,30 @@ export default function ContainerBlock({
                                 selectedElement?.elementId === child.id;
 
                             const isHidden = child.visible === false;
+                            const cLayout = child.layout || {};
+                            const isChildAbs =
+                                effectiveMode === "absolute" || cLayout.mode === "absolute";
 
                             return (
                                 <div
                                     key={child.id}
                                     data-studio-child={child.id}
-                                    draggable={editor}
+                                    style={
+                                        isChildAbs
+                                            ? {
+                                                  position: "absolute",
+                                                  left: fmtCssUnit(cLayout.x ?? 24),
+                                                  top: fmtCssUnit(cLayout.y ?? 24 + idx * 56),
+                                                  width: fmtCssUnit(cLayout.width) || undefined,
+                                                  height: fmtCssUnit(cLayout.height) || undefined,
+                                                  zIndex: cLayout.zIndex ?? idx + 1,
+                                              }
+                                            : {
+                                                  width: fmtCssUnit(cLayout.width) || undefined,
+                                                  height: fmtCssUnit(cLayout.height) || undefined,
+                                              }
+                                    }
+                                    draggable={editor && !isChildAbs}
                                     onDragStart={
                                         editor
                                             ? (e) => {
@@ -182,8 +221,10 @@ export default function ContainerBlock({
                                             : undefined
                                     }
                                     className={`relative transition ${
-                                        layoutMode === "flex" || layoutMode === "flex-wrap"
-                                            ? "min-w-[180px] flex-1"
+                                        isChildAbs
+                                            ? ""
+                                            : effectiveMode === "flex" || effectiveMode === "flex-wrap"
+                                            ? "min-w-[140px]"
                                             : "w-full"
                                     } ${
                                         editor

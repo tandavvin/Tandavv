@@ -1,5 +1,7 @@
 // src/features/admin-template-studio/navigator/navigatorUtils.js
 
+import { ensureNavbarChildren } from "../utils/layoutEngine";
+
 const CORE_IDS = new Set([
     "navbar",
     "hero",
@@ -70,7 +72,36 @@ export function buildExplorerTree(studioCfg, templateName = "My Website", sortMo
                 : customCfg;
 
             let children = [];
-            if (isContainer) {
+            if (sec.id === "navbar") {
+                const navChildren = ensureNavbarChildren(studioCfg.navbar || {});
+                children = navChildren.map((child) => ({
+                    nodeId: `element:${page.id}:navbar:${child.id}`,
+                    nodeType: child.role === "nav-links" ? "container" : "element",
+                    pageId: page.id,
+                    sectionId: "navbar",
+                    elementId: child.id,
+                    kind: child.kind,
+                    role: child.role,
+                    visible: child.visible !== false,
+                    locked: Boolean(child.locked),
+                    label: child.label || child.kind,
+                    children: Array.isArray(child.children)
+                        ? child.children.map((sub) => ({
+                              nodeId: `element:${page.id}:navbar:${child.id}:${sub.id}`,
+                              nodeType: "element",
+                              pageId: page.id,
+                              sectionId: "navbar",
+                              elementId: sub.id,
+                              kind: sub.kind || "text_link",
+                              role: sub.role || "nav-link",
+                              visible: sub.visible !== false,
+                              locked: Boolean(sub.locked),
+                              label: sub.data?.text || sub.label || "Link",
+                              children: [],
+                          }))
+                        : [],
+                }));
+            } else if (isContainer) {
                 const els = Array.isArray(customCfg?.elements) ? [...customCfg.elements] : [];
                 if (sortMode === "alpha") {
                     els.sort((a, b) => String(a.label || a.kind).localeCompare(String(b.label || b.kind)));

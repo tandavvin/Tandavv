@@ -58,10 +58,12 @@ const VALID_STYLE_KEYS = [
 ];
 
 const VALID_LAYOUT_KEYS = [
+    "padding",
     "paddingTop",
     "paddingBottom",
     "paddingLeft",
     "paddingRight",
+    "margin",
     "marginTop",
     "marginBottom",
     "marginLeft",
@@ -72,6 +74,11 @@ const VALID_LAYOUT_KEYS = [
     "minHeight",
     "textAlign",
     "gap",
+    "justifyContent",
+    "alignItems",
+    "flexDirection",
+    "flexWrap",
+    "zIndex",
 ];
 
 /**

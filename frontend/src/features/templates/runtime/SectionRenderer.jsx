@@ -534,6 +534,9 @@ function SectionBody({
                     onOpenAuth={onOpenAuth}
                     darkMode={darkMode}
                     onToggleDarkMode={onToggleDarkMode}
+                    editor={editor}
+                    selectedElement={selectedElement}
+                    onSelectChildElement={onSelectChildElement}
                 />
             );
         case "hero":

@@ -174,6 +174,11 @@ function Navbar({
     darkMode, onToggleDarkMode, showThemeToggle,
     enableSearch, searchPlaceholder = "Search...", enableCartBadge, cartCount = 2,
     announcementText, announcementBgColor, announcementTextColor, announcementLink, announcementLinkText = "Learn more",
+    layout: navbarLayout = null,
+    children: navbarChildren = null,
+    editor = false,
+    selectedElement = null,
+    onSelectChildElement = null,
 }) {
     const [isMenuOpen, setIsMenuOpen] = useState(false);
     const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
@@ -218,17 +223,78 @@ function Navbar({
     const openInlineLogin = Boolean(onOpenAuth && (!loginLink || loginLink === "#"));
     const openInlineSignUp = Boolean(onOpenAuth && (!signUpLink || signUpLink === "#"));
 
+    const childById = (id) =>
+        Array.isArray(navbarChildren)
+            ? navbarChildren.find((c) => c.id === id || c.role === id)
+            : null;
+    const logoNode = childById("nav-logo");
+    const brandNode = childById("nav-brand");
+    const linksGroupNode = childById("nav-links");
+    const loginNode = childById("nav-login");
+    const signupNode = childById("nav-signup");
+
+    const selectNavChild = (e, childNode) => {
+        if (!editor || !childNode || !onSelectChildElement) return;
+        e.preventDefault();
+        e.stopPropagation();
+        onSelectChildElement("navbar", childNode);
+    };
+
+    const navSelectedId =
+        editor && selectedElement?.sectionId === "navbar"
+            ? selectedElement?.elementId
+            : null;
+
+    const childRing = (id) =>
+        editor
+            ? navSelectedId === id
+                ? "ring-2 ring-orange-500 rounded-md"
+                : "hover:ring-1 hover:ring-orange-300 rounded-md"
+            : "";
+
+    const fmtPx = (v) =>
+        v === undefined || v === null || v === ""
+            ? undefined
+            : /^-?\d+(\.\d+)?$/.test(String(v).trim())
+            ? `${v}px`
+            : v;
+
+    const isAbsoluteNav =
+        navbarLayout?.mode === "absolute" && Array.isArray(navbarChildren);
+
     const loginButton = showLoginButton && loginText && (
         openInlineLogin ? (
             <button
                 type="button"
-                onClick={() => { closeMenu(); onOpenAuth("login"); }}
-                className={`${loginRadius} px-3.5 py-2 text-xs sm:text-sm font-semibold ${loginBackgroundColorClass} ${loginColorClass} transition ${loginHoverBackgroundColorClass} cursor-pointer`}
+                data-studio-navbar-child="nav-login"
+                style={{
+                    ...(loginNode?.styles || {}),
+                    width: fmtPx(loginNode?.layout?.width),
+                    height: fmtPx(loginNode?.layout?.height),
+                    padding: loginNode?.layout?.padding || undefined,
+                }}
+                onClick={(e) => {
+                    if (editor && loginNode) return selectNavChild(e, loginNode);
+                    closeMenu();
+                    onOpenAuth("login");
+                }}
+                className={`${loginRadius} px-3.5 py-2 text-xs sm:text-sm font-semibold ${loginBackgroundColorClass} ${loginColorClass} transition ${loginHoverBackgroundColorClass} cursor-pointer ${childRing("nav-login")}`}
             >
                 {loginText}
             </button>
         ) : (
-            <SmartLink href={loginLink} className={`${loginRadius} px-3.5 py-2 text-xs sm:text-sm font-semibold ${loginBackgroundColorClass} ${loginColorClass} transition ${loginHoverBackgroundColorClass}`}>
+            <SmartLink
+                href={loginLink}
+                data-studio-navbar-child="nav-login"
+                style={{
+                    ...(loginNode?.styles || {}),
+                    width: fmtPx(loginNode?.layout?.width),
+                    height: fmtPx(loginNode?.layout?.height),
+                    padding: loginNode?.layout?.padding || undefined,
+                }}
+                onClick={(e) => selectNavChild(e, loginNode)}
+                className={`${loginRadius} px-3.5 py-2 text-xs sm:text-sm font-semibold ${loginBackgroundColorClass} ${loginColorClass} transition ${loginHoverBackgroundColorClass} ${childRing("nav-login")}`}
+            >
                 {loginText}
             </SmartLink>
         )
@@ -237,13 +303,35 @@ function Navbar({
         openInlineSignUp ? (
             <button
                 type="button"
-                onClick={() => { closeMenu(); onOpenAuth("signup"); }}
-                className={`${signupRadius} ${signUpBackgroundColorClass} px-4.5 py-2 text-xs sm:text-sm font-semibold ${signUpColorClass} shadow-md transition ${signUpHoverBackgroundColorClass} cursor-pointer`}
+                data-studio-navbar-child="nav-signup"
+                style={{
+                    ...(signupNode?.styles || {}),
+                    width: fmtPx(signupNode?.layout?.width),
+                    height: fmtPx(signupNode?.layout?.height),
+                    padding: signupNode?.layout?.padding || undefined,
+                }}
+                onClick={(e) => {
+                    if (editor && signupNode) return selectNavChild(e, signupNode);
+                    closeMenu();
+                    onOpenAuth("signup");
+                }}
+                className={`${signupRadius} ${signUpBackgroundColorClass} px-4.5 py-2 text-xs sm:text-sm font-semibold ${signUpColorClass} shadow-md transition ${signUpHoverBackgroundColorClass} cursor-pointer ${childRing("nav-signup")}`}
             >
                 {signUpText}
             </button>
         ) : (
-            <SmartLink href={signUpLink} className={`${signupRadius} ${signUpBackgroundColorClass} px-4.5 py-2 text-xs sm:text-sm font-semibold ${signUpColorClass} shadow-md transition ${signUpHoverBackgroundColorClass}`}>
+            <SmartLink
+                href={signUpLink}
+                data-studio-navbar-child="nav-signup"
+                style={{
+                    ...(signupNode?.styles || {}),
+                    width: fmtPx(signupNode?.layout?.width),
+                    height: fmtPx(signupNode?.layout?.height),
+                    padding: signupNode?.layout?.padding || undefined,
+                }}
+                onClick={(e) => selectNavChild(e, signupNode)}
+                className={`${signupRadius} ${signUpBackgroundColorClass} px-4.5 py-2 text-xs sm:text-sm font-semibold ${signUpColorClass} shadow-md transition ${signUpHoverBackgroundColorClass} ${childRing("nav-signup")}`}
+            >
                 {signUpText}
             </SmartLink>
         )
@@ -264,33 +352,204 @@ function Navbar({
             )}
 
             <nav className={navWrapperClasses}>
-                <div className={`mx-auto flex w-full max-w-7xl items-center justify-between flex-nowrap gap-3 ${navbarPadding} overflow-visible`}>
-                    {/* Logo */}
-                    <SmartLink href={logoLink} className="flex shrink-0 items-center gap-2.5 group">
-                        {logoImg && <img src={logoImg} alt="Logo" className={`${logoSizes.img} object-contain transition-transform group-hover:scale-105`} />}
-                        {logoName && (
-                            <span className={`${logoSizes.text} font-bold tracking-tight truncate max-w-[110px] sm:max-w-none ${logoColorClass}`}>{logoName}</span>
+                {isAbsoluteNav ? (
+                    <div
+                        style={{
+                            position: "relative",
+                            minHeight: fmtPx(navbarLayout?.minHeight) || "80px",
+                            padding: navbarLayout?.padding || undefined,
+                        }}
+                        className="mx-auto w-full max-w-7xl overflow-visible"
+                    >
+                        {logoImg && (!logoNode || logoNode.visible !== false) && (
+                            <img
+                                src={logoImg}
+                                alt="Logo"
+                                data-studio-navbar-child="nav-logo"
+                                onClick={(e) => selectNavChild(e, logoNode)}
+                                style={{
+                                    position: "absolute",
+                                    left: fmtPx(logoNode?.layout?.x ?? 24),
+                                    top: fmtPx(logoNode?.layout?.y ?? 18),
+                                    width: fmtPx(logoNode?.layout?.width ?? 40),
+                                    height: fmtPx(logoNode?.layout?.height ?? 40),
+                                    borderRadius: logoNode?.styles?.borderRadius || undefined,
+                                    opacity: logoNode?.styles?.opacity || undefined,
+                                }}
+                                className={`cursor-pointer object-contain ${childRing("nav-logo")}`}
+                            />
                         )}
-                    </SmartLink>
+                        {logoName && (!brandNode || brandNode.visible !== false) && (
+                            <span
+                                data-studio-navbar-child="nav-brand"
+                                onClick={(e) => selectNavChild(e, brandNode)}
+                                style={{
+                                    position: "absolute",
+                                    left: fmtPx(brandNode?.layout?.x ?? 76),
+                                    top: fmtPx(brandNode?.layout?.y ?? 20),
+                                    ...(brandNode?.styles || {}),
+                                }}
+                                className={`cursor-pointer text-lg font-bold tracking-tight ${logoColorClass} ${childRing("nav-brand")}`}
+                            >
+                                {logoName}
+                            </span>
+                        )}
+                        {showNavLinks && (!linksGroupNode || linksGroupNode.visible !== false) && (
+                            <div
+                                data-studio-navbar-child="nav-links"
+                                onClick={(e) => selectNavChild(e, linksGroupNode)}
+                                style={{
+                                    position: "absolute",
+                                    left: fmtPx(linksGroupNode?.layout?.x ?? 340),
+                                    top: fmtPx(linksGroupNode?.layout?.y ?? 22),
+                                    gap: linksGroupNode?.layout?.gap || "24px",
+                                }}
+                                className={`hidden @xl:flex items-center ${childRing("nav-links")}`}
+                            >
+                                {navLinks.map((link, idx) => {
+                                    const linkChild = (linksGroupNode?.children || []).find(
+                                        (l) => l.id === link.id || l.data?.text === link.name
+                                    );
+                                    const lid = linkChild?.id || link.id || `nav-link-${idx + 1}`;
+                                    return (
+                                        <SmartLink
+                                            key={lid}
+                                            href={link.href}
+                                            data-studio-navbar-link={lid}
+                                            style={linkChild?.styles || undefined}
+                                            onClick={(e) =>
+                                                selectNavChild(e, {
+                                                    ...(linkChild || {
+                                                        id: lid,
+                                                        label: link.name,
+                                                        kind: "text_link",
+                                                    }),
+                                                    __parentGroupId: "nav-links",
+                                                })
+                                            }
+                                            className={`text-xs sm:text-sm font-medium whitespace-nowrap ${textColorClass} ${hoverColorClass} ${childRing(lid)}`}
+                                        >
+                                            {link.name}
+                                        </SmartLink>
+                                    );
+                                })}
+                            </div>
+                        )}
+                        {loginButton && (
+                            <div
+                                style={{
+                                    position: "absolute",
+                                    left: fmtPx(loginNode?.layout?.x ?? 1160),
+                                    top: fmtPx(loginNode?.layout?.y ?? 18),
+                                }}
+                            >
+                                {loginButton}
+                            </div>
+                        )}
+                        {signUpButton && (
+                            <div
+                                style={{
+                                    position: "absolute",
+                                    left: fmtPx(signupNode?.layout?.x ?? 1268),
+                                    top: fmtPx(signupNode?.layout?.y ?? 18),
+                                }}
+                            >
+                                {signUpButton}
+                            </div>
+                        )}
+                    </div>
+                ) : (
+                <div
+                    style={{
+                        minHeight: fmtPx(navbarLayout?.minHeight) || undefined,
+                        padding: navbarLayout?.padding || undefined,
+                        justifyContent: navbarLayout?.justifyContent || undefined,
+                        alignItems: navbarLayout?.alignItems || undefined,
+                    }}
+                    className={`mx-auto flex w-full max-w-7xl items-center justify-between flex-nowrap gap-3 ${navbarPadding} overflow-visible`}
+                >
+                    {/* Logo + Brand */}
+                    <div className="flex shrink-0 items-center gap-2.5">
+                        {logoImg && (!logoNode || logoNode.visible !== false) && (
+                            <SmartLink
+                                href={logoLink}
+                                data-studio-navbar-child="nav-logo"
+                                onClick={(e) => selectNavChild(e, logoNode)}
+                                className={`inline-flex shrink-0 items-center ${childRing("nav-logo")}`}
+                            >
+                                <img
+                                    src={logoImg}
+                                    alt="Logo"
+                                    style={{
+                                        width: fmtPx(logoNode?.layout?.width),
+                                        height: fmtPx(logoNode?.layout?.height),
+                                        borderRadius: logoNode?.styles?.borderRadius || undefined,
+                                        opacity: logoNode?.styles?.opacity || undefined,
+                                    }}
+                                    className={`${logoSizes.img} object-contain transition-transform group-hover:scale-105`}
+                                />
+                            </SmartLink>
+                        )}
+                        {logoName && (!brandNode || brandNode.visible !== false) && (
+                            <SmartLink
+                                href={logoLink}
+                                data-studio-navbar-child="nav-brand"
+                                onClick={(e) => selectNavChild(e, brandNode)}
+                                style={{
+                                    ...(brandNode?.styles || {}),
+                                    width: fmtPx(brandNode?.layout?.width),
+                                }}
+                                className={`${logoSizes.text} font-bold tracking-tight truncate max-w-[110px] sm:max-w-none ${logoColorClass} ${childRing("nav-brand")}`}
+                            >
+                                {logoName}
+                            </SmartLink>
+                        )}
+                    </div>
 
                     {/* Desktop / tablet links */}
-                    {showNavLinks && (
-                        <div className={`hidden items-center gap-4 lg:gap-6 @xl:flex shrink ${navPositionClass} overflow-visible z-50`}>
+                    {showNavLinks && (!linksGroupNode || linksGroupNode.visible !== false) && (
+                        <div
+                            data-studio-navbar-child="nav-links"
+                            onClick={(e) => selectNavChild(e, linksGroupNode)}
+                            style={{
+                                gap: linksGroupNode?.layout?.gap || undefined,
+                                justifyContent: linksGroupNode?.layout?.justifyContent || undefined,
+                            }}
+                            className={`hidden items-center gap-4 lg:gap-6 @xl:flex shrink ${navPositionClass} overflow-visible z-50 ${childRing("nav-links")}`}
+                        >
                             {navLinks.map((link, index) => {
                                 const hasChildren = link.children && link.children.length > 0;
                                 const isDropdownOpen = openDropdown === index;
+                                const linkChild = (linksGroupNode?.children || []).find(
+                                    (l) => l.id === link.id || l.data?.text === link.name
+                                );
+                                const lid = linkChild?.id || link.id || `nav-link-${index + 1}`;
 
                                 return (
                                     <div
-                                        key={index}
+                                        key={lid || index}
                                         className="relative overflow-visible py-2"
                                         onMouseEnter={() => hasChildren && setOpenDropdown(index)}
                                         onMouseLeave={() => hasChildren && setOpenDropdown(null)}
                                     >
                                         <SmartLink
                                             href={hasChildren ? "#" : link.href}
-                                            onClick={(e) => { if (hasChildren) e.preventDefault(); }}
-                                            className={`group flex items-center gap-1.5 text-xs sm:text-sm font-medium whitespace-nowrap ${textColorClass} transition-colors ${hoverColorClass} ${underlineClass}`}
+                                            data-studio-navbar-link={lid}
+                                            style={linkChild?.styles || undefined}
+                                            onClick={(e) => {
+                                                if (editor && linksGroupNode) {
+                                                    return selectNavChild(e, {
+                                                        ...(linkChild || {
+                                                            id: lid,
+                                                            label: link.name,
+                                                            kind: "text_link",
+                                                        }),
+                                                        __parentGroupId: "nav-links",
+                                                    });
+                                                }
+                                                if (hasChildren) e.preventDefault();
+                                            }}
+                                            className={`group flex items-center gap-1.5 text-xs sm:text-sm font-medium whitespace-nowrap ${textColorClass} transition-colors ${hoverColorClass} ${underlineClass} ${childRing(lid)}`}
                                         >
                                             {showIcons && getNavLinkIcon(link.name)}
                                             <span>{link.name}</span>
@@ -411,6 +670,7 @@ function Navbar({
                         )}
                     </button>
                 </div>
+                )}
 
                 {/* Mobile menu */}
                 {isMenuOpen && (

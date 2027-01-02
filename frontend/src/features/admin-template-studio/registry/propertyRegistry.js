@@ -66,11 +66,46 @@ const FALLBACK_SECTION_SCHEMA = [
     },
 ];
 
+const NAV_LINKS_GROUP_SCHEMA = [
+    { tab: "content", path: "label", label: "Container Name", type: "text" },
+    { tab: "layout", path: "layout.gap", label: "Link Gap", type: "text", placeholder: "24px" },
+    {
+        tab: "layout",
+        path: "layout.justifyContent",
+        label: "Horizontal Align",
+        type: "select",
+        options: [
+            { value: "flex-start", label: "Start" },
+            { value: "center", label: "Center" },
+            { value: "flex-end", label: "End" },
+            { value: "space-between", label: "Space Between" },
+        ],
+    },
+];
+
+const NAV_LINK_ITEM_SCHEMA = [
+    { tab: "content", path: "data.text", label: "Link Label", type: "text" },
+    { tab: "content", path: "data.link", label: "Link URL", type: "url", placeholder: "/about" },
+    { tab: "content", path: "data.badge", label: "Badge (optional)", type: "text", placeholder: "New" },
+    { tab: "content", path: "data.underline", label: "Underline Hover", type: "toggle" },
+    { tab: "style", path: "styles.fontFamily", label: "Font Family", type: "text", placeholder: "Inter, sans-serif" },
+    { tab: "style", path: "styles.fontSize", label: "Font Size", type: "text", placeholder: "14px" },
+    { tab: "style", path: "styles.fontWeight", label: "Font Weight", type: "select", options: [{ value: "400", label: "Regular" }, { value: "500", label: "Medium" }, { value: "600", label: "Semibold" }, { value: "700", label: "Bold" }] },
+    { tab: "style", path: "styles.color", label: "Link Color", type: "color" },
+    { tab: "style", path: "styles.hoverColor", label: "Hover Color", type: "color" },
+];
+
 export function getPropertySchemaForNode(nodeInfo) {
     if (!nodeInfo) return [];
     if (nodeInfo.nodeType === "page") return PAGE_SCHEMA;
     if (nodeInfo.nodeType === "container") return getContainerPropertySchema();
     if (nodeInfo.nodeType === "element") {
+        if (nodeInfo.data?.kind === "nav_links_group" || nodeInfo.data?.role === "nav-links") {
+            return NAV_LINKS_GROUP_SCHEMA;
+        }
+        if (nodeInfo.data?.kind === "text_link" || nodeInfo.data?.role === "nav-link") {
+            return NAV_LINK_ITEM_SCHEMA;
+        }
         const spec = findElementSchemaSpec(nodeInfo.data);
         return spec?.propertySchema || [
             { tab: "content", path: "label", label: "Element Label", type: "text" },
