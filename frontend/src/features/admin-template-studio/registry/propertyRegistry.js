@@ -21,7 +21,7 @@ export const TABS_BY_NODE_TYPE = {
     website: ["style", "advanced"],
     page: ["content", "advanced"],
     section: ["content", "style", "layout", "responsive", "data", "action", "advanced"],
-    container: ["content", "style", "layout", "responsive", "data", "advanced"],
+    container: ["content", "style", "layout", "responsive", "data", "action", "advanced"],
     element: ["content", "style", "layout", "responsive", "data", "action", "advanced"],
 };
 

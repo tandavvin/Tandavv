@@ -344,12 +344,62 @@ export function InteractionStatesSection({ styles = {}, onChangeStyle }) {
                             />
                         </div>
                         <div>
-                            <label className="mb-0.5 block text-[10px] font-semibold text-slate-600">Outline</label>
+                            <label className="mb-0.5 block text-[10px] font-semibold text-slate-600">Opacity (0–1)</label>
+                            <input
+                                type="number"
+                                min={0}
+                                max={1}
+                                step="0.05"
+                                value={stateObj.opacity ?? ""}
+                                onChange={(e) =>
+                                    updateStateField("opacity", e.target.value)
+                                }
+                                placeholder={activeState === "disabled" ? "0.5" : "1"}
+                                className={inputCls}
+                            />
+                        </div>
+                        <div>
+                            <label className="mb-0.5 block text-[10px] font-semibold text-slate-600">Cursor</label>
+                            <select
+                                value={stateObj.cursor || ""}
+                                onChange={(e) => updateStateField("cursor", e.target.value)}
+                                className={inputCls}
+                            >
+                                <option value="">Default</option>
+                                <option value="pointer">Pointer</option>
+                                <option value="not-allowed">Not Allowed</option>
+                                <option value="default">Arrow</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label className="mb-0.5 block text-[10px] font-semibold text-slate-600">Decoration</label>
+                            <select
+                                value={stateObj.textDecoration || ""}
+                                onChange={(e) => updateStateField("textDecoration", e.target.value)}
+                                className={inputCls}
+                            >
+                                <option value="">Inherit</option>
+                                <option value="none">None</option>
+                                <option value="underline">Underline</option>
+                            </select>
+                        </div>
+                        <div className="col-span-2">
+                            <label className="mb-0.5 block text-[10px] font-semibold text-slate-600">Outline (Focus Ring)</label>
                             <input
                                 type="text"
                                 value={stateObj.outline || ""}
                                 onChange={(e) => updateStateField("outline", e.target.value)}
                                 placeholder="2px solid #EA580C"
+                                className={inputCls}
+                            />
+                        </div>
+                        <div className="col-span-2">
+                            <label className="mb-0.5 block text-[10px] font-semibold text-slate-600">State Box Shadow</label>
+                            <input
+                                type="text"
+                                value={typeof stateObj.boxShadow === "string" ? stateObj.boxShadow : ""}
+                                onChange={(e) => updateStateField("boxShadow", e.target.value)}
+                                placeholder="0 6px 20px rgba(234,88,12,0.28)"
                                 className={inputCls}
                             />
                         </div>

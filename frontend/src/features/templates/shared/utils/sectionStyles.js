@@ -470,7 +470,7 @@ export function buildInlineStyle(node = {}) {
 
 const STATE_PSEUDO_MAP = {
     hover: ":hover",
-    focus: ":focus-visible",
+    focus: ":focus",
     active: ":active",
     disabled: ":disabled",
 };
@@ -492,8 +492,14 @@ export function buildNodeInteractionCss(selector, styles = {}) {
         }
         if (stateObj.backgroundColor && isSafeColorValue(stateObj.backgroundColor)) {
             decls.push(`background-color: ${stateObj.backgroundColor.trim()} !important`);
+            if (!stateObj.background && !stateObj.gradient?.enabled) {
+                decls.push("background-image: none !important");
+            }
         }
-        if (stateObj.background && isSafeBackgroundValue(stateObj.background)) {
+        const gradCss = buildGradientCss(stateObj.gradient);
+        if (gradCss) {
+            decls.push(`background-image: ${gradCss} !important`);
+        } else if (stateObj.background && isSafeBackgroundValue(stateObj.background)) {
             decls.push(`background: ${stateObj.background.trim()} !important`);
         }
         if (stateObj.borderColor && isSafeColorValue(stateObj.borderColor)) {
@@ -524,10 +530,12 @@ export function buildNodeInteractionCss(selector, styles = {}) {
         if (decls.length > 0) {
             if (pseudo === ":disabled") {
                 rules.push(
-                    `${selector}:disabled, ${selector}[aria-disabled="true"] { ${decls.join("; ")}; }`
+                    `${selector}:disabled, ${selector}[aria-disabled="true"], ${selector} :disabled, ${selector} [aria-disabled="true"] { ${decls.join("; ")}; }`
                 );
+            } else if (pseudo === ":focus") {
+                rules.push(`${selector}:focus, ${selector}:focus-visible { ${decls.join("; ")}; }`);
             } else {
-                rules.push(`${selector}${pseudo}, ${selector} [data-el]${pseudo} { ${decls.join("; ")}; }`);
+                rules.push(`${selector}${pseudo} { ${decls.join("; ")}; }`);
             }
         }
     };

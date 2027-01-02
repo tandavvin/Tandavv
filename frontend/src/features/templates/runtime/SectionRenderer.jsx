@@ -516,6 +516,7 @@ function SectionBody({
     user,
     onLogout,
     onOpenAuth,
+    onNavigate,
     storeSlug,
 }) {
     const isBusinessPro = String(templateId || "").toLowerCase() === "business-pro";
@@ -583,6 +584,14 @@ function SectionBody({
                     onSelectChildElement={onSelectChildElement}
                     onMutateContainerChild={onMutateContainerChild}
                     onDropComponentInContainer={onDropComponentInContainer}
+                    storeConfig={config}
+                    storeSlug={storeSlug || config?.slug || ""}
+                    storeId={config?._id || ""}
+                    isLoggedIn={isLoggedIn}
+                    user={user}
+                    onOpenAuth={onOpenAuth}
+                    onLogout={onLogout}
+                    onNavigate={onNavigate}
                 />
             );
         }
@@ -610,6 +619,7 @@ export default function SectionRenderer({
     user = null,
     onLogout,
     onOpenAuth,
+    onNavigate,
     storeSlug = null,
 }) {
     const isNavbar = section.id === "navbar";
@@ -666,6 +676,7 @@ export default function SectionRenderer({
                 user={user}
                 onLogout={onLogout}
                 onOpenAuth={onOpenAuth}
+                onNavigate={onNavigate}
                 storeSlug={storeSlug}
             />
         </SectionFrame>

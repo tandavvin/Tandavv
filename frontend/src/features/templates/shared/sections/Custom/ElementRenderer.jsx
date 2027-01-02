@@ -1,10 +1,24 @@
 // src/Templates/Common_Templates/Custom/ElementRenderer.jsx
-import { useState } from "react";
-import { HiCheckCircle, HiPlay, HiPhotograph, HiStar, HiHeart, HiShoppingCart } from "react-icons/hi";
+import { useEffect, useMemo, useState } from "react";
+import { HiCheckCircle, HiPlay, HiPhotograph } from "react-icons/hi";
 import SmartLink from "../../components/SmartLink";
 import { Icon } from "../../utils/icons";
 import { SocialIcon } from "../../utils/socialIcons";
 import { buildInlineStyle, ITEMS_ALIGN, JUSTIFY_ALIGN, TEXT_ALIGN } from "../../utils/sectionStyles";
+import { getApiSourceById } from "../../../../admin-template-studio/api-library/apiRegistryService";
+import {
+    mapResponseToBindings,
+    resolveBindingTemplate,
+} from "../../../../admin-template-studio/api-library/responseMapper";
+import {
+    executeApiSource,
+    executeStudioAction,
+} from "../../../runtime/services/storefrontRuntimeService";
+import {
+    DynamicCommerceWidget,
+    DynamicInteractiveWidget,
+    DynamicStateView,
+} from "./DynamicWidgets";
 
 const HEADING_SIZE = {
     h1: "text-3xl @xl:text-5xl font-extrabold tracking-tight",
@@ -84,355 +98,111 @@ function getVideoEmbedUrl(rawUrl) {
     return null;
 }
 
-function SafeCommerceWidget({ data, inlineStyle, textHeading, textBody, textMuted, cardCls }) {
-    const widgetType = data?.widgetType || "product-grid";
-    const [selectedSize, setSelectedSize] = useState("M");
+const BINDABLE_DATA_KEYS = [
+    "text",
+    "eyebrow",
+    "subtitle",
+    "description",
+    "title",
+    "price",
+    "badge",
+    "src",
+    "image",
+    "alt",
+    "link",
+    "buttonText",
+    "buttonLink",
+    "secondaryText",
+    "productId",
+];
 
-    if (widgetType === "product-search" || widgetType === "advanced-search-filters") {
-        return (
-            <div style={inlineStyle} className={`rounded-2xl border p-6 ${cardCls}`}>
-                {data.title && <h3 data-el="heading" className={`text-lg font-bold ${textHeading}`}>{data.title}</h3>}
-                {data.subtitle && <p data-el="description" className={`mt-1 text-sm ${textBody}`}>{data.subtitle}</p>}
-                <div className="mt-4 flex flex-wrap gap-2">
-                    <input
-                        type="text"
-                        readOnly
-                        value=""
-                        placeholder={data.placeholder || "Search products..."}
-                        className="min-w-[200px] flex-1 rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-800 outline-none"
-                    />
-                    <SmartLink href={data.buttonLink || "#products"} data-el="button" className="rounded-xl bg-brand-600 px-5 py-2.5 text-xs font-semibold text-white">
-                        {data.buttonText || "Search"}
-                    </SmartLink>
-                </div>
-                {widgetType === "advanced-search-filters" && (
-                    <div className="mt-3 flex flex-wrap gap-2 text-xs">
-                        {["All Categories", "Under ₹1,500", "In Stock", "4★ & Up"].map((f) => (
-                            <span key={f} className="rounded-full border border-gray-200 bg-gray-50 px-3 py-1 font-medium text-gray-700">{f}</span>
-                        ))}
-                    </div>
-                )}
-            </div>
-        );
+function resolveInitialBoundPayload(dataSource, storeConfig) {
+    if (!dataSource?.sourceId) return null;
+    if (dataSource.sourceId === "store-config" && storeConfig) return storeConfig;
+    if (
+        (dataSource.sourceId === "store-products" || dataSource.sourceId === "products.list") &&
+        Array.isArray(storeConfig?.products?.items)
+    ) {
+        return { ...storeConfig, items: storeConfig.products.items };
     }
-
-    if (widgetType === "category-navigation" || widgetType === "product-filters") {
-        const pills = widgetType === "product-filters"
-            ? ["Sort: Featured", "Price: Low-High", "In Stock", "New Arrivals"]
-            : ["All Products", "Bestsellers", "New Arrivals", "Accessories", "Featured"];
-        return (
-            <div style={inlineStyle} className={`rounded-2xl border p-6 ${cardCls}`}>
-                {data.title && <h3 data-el="heading" className={`text-lg font-bold ${textHeading}`}>{data.title}</h3>}
-                {data.subtitle && <p data-el="description" className={`mt-1 text-sm ${textBody}`}>{data.subtitle}</p>}
-                <div className="mt-4 flex flex-wrap gap-2">
-                    {pills.map((pill, idx) => (
-                        <SmartLink
-                            key={pill}
-                            href="#products"
-                            className={`rounded-full px-4 py-2 text-xs font-semibold transition ${
-                                idx === 0 ? "bg-brand-600 text-white" : "border border-gray-200 bg-gray-50 text-gray-700 hover:border-brand-400"
-                            }`}
-                        >
-                            {pill}
-                        </SmartLink>
-                    ))}
-                </div>
-            </div>
-        );
-    }
-
-    if (widgetType === "product-variants-selector") {
-        return (
-            <div style={inlineStyle} className={`rounded-2xl border p-6 ${cardCls}`}>
-                <h3 data-el="heading" className={`text-lg font-bold ${textHeading}`}>{data.title || "Select Variant"}</h3>
-                {data.subtitle && <p data-el="description" className={`mt-1 text-sm ${textBody}`}>{data.subtitle}</p>}
-                <div className="mt-4 flex flex-wrap items-center gap-2">
-                    {["S", "M", "L", "XL"].map((sz) => (
-                        <button
-                            key={sz}
-                            type="button"
-                            onClick={() => setSelectedSize(sz)}
-                            className={`h-9 min-w-[42px] rounded-lg border px-3 text-xs font-bold transition ${
-                                selectedSize === sz ? "border-brand-600 bg-brand-50 text-brand-700" : "border-gray-200 text-gray-700"
-                            }`}
-                        >
-                            {sz}
-                        </button>
-                    ))}
-                </div>
-            </div>
-        );
-    }
-
-    if (widgetType === "product-reviews") {
-        return (
-            <div style={inlineStyle} className={`rounded-2xl border p-6 ${cardCls}`}>
-                <div className="flex items-center justify-between gap-2">
-                    <h3 data-el="heading" className={`text-lg font-bold ${textHeading}`}>{data.title || "Customer Reviews"}</h3>
-                    <div className="flex items-center gap-1 text-amber-500">
-                        {[0, 1, 2, 3, 4].map((i) => <HiStar key={i} className="h-4 w-4" />)}
-                    </div>
-                </div>
-                <div className="mt-4 grid gap-3 @md:grid-cols-2">
-                    {[
-                        { author: "Ananya R.", note: "Exceptional quality and super fast delivery!" },
-                        { author: "Rohan M.", note: "Exactly as described. Will order again." },
-                    ].map((rev) => (
-                        <div key={rev.author} className="rounded-xl border border-gray-100 bg-gray-50/80 p-4">
-                            <p className={`text-xs font-semibold ${textHeading}`}>{rev.author}</p>
-                            <p className={`mt-1 text-xs ${textBody}`}>{rev.note}</p>
-                        </div>
-                    ))}
-                </div>
-            </div>
-        );
-    }
-
-    if (widgetType === "shopping-cart" || widgetType === "cart-drawer" || widgetType === "checkout-section" || widgetType === "wishlist") {
-        return (
-            <div style={inlineStyle} className={`rounded-2xl border p-6 ${cardCls}`}>
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5">
-                        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
-                            {widgetType === "wishlist" ? <HiHeart className="h-5 w-5" /> : <HiShoppingCart className="h-5 w-5" />}
-                        </span>
-                        <div>
-                            <h3 data-el="heading" className={`text-base font-bold ${textHeading}`}>{data.title || "Shopping Cart"}</h3>
-                            {data.subtitle && <p data-el="description" className={`text-xs ${textMuted}`}>{data.subtitle}</p>}
-                            {data.showSubtotal !== false && widgetType === "shopping-cart" && (
-                                <p className={`mt-1 text-xs font-semibold ${textBody}`}>Subtotal: ₹2,499</p>
-                            )}
-                        </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                        {data.showCoupon && widgetType === "shopping-cart" && (
-                            <span className="rounded-lg border border-dashed border-gray-300 px-3 py-1.5 text-[11px] font-medium text-gray-500">
-                                Promo code enabled
-                            </span>
-                        )}
-                        {data.buttonText && (
-                            <SmartLink href={data.buttonLink || "#products"} data-el="button" className="rounded-full bg-brand-600 px-5 py-2.5 text-xs font-semibold text-white">
-                                {data.buttonText}
-                            </SmartLink>
-                        )}
-                    </div>
-                </div>
-            </div>
-        );
-    }
-
-    if (widgetType === "advanced-product-comparison") {
-        return (
-            <div style={inlineStyle} className={`overflow-hidden rounded-2xl border ${cardCls}`}>
-                <div className="border-b border-gray-100 p-5">
-                    <h3 data-el="heading" className={`text-lg font-bold ${textHeading}`}>{data.title || "Compare Editions"}</h3>
-                    {data.subtitle && <p data-el="description" className={`mt-1 text-sm ${textBody}`}>{data.subtitle}</p>}
-                </div>
-                <div className="grid grid-cols-3 divide-x divide-gray-100 text-xs">
-                    {["Standard · ₹999", "Pro · ₹1,999", "Studio · ₹2,999"].map((col) => (
-                        <div key={col} className="p-4">
-                            <p className={`font-bold ${textHeading}`}>{col}</p>
-                            <p className={`mt-2 ${textMuted}`}>Express shipping · Warranty</p>
-                        </div>
-                    ))}
-                </div>
-            </div>
-        );
-    }
-
-    // Default commerce grids: product-grid, product-carousel, related-products, product-details
-    const columns = Number(data?.columns || 3);
-    const gridColCls =
-        columns === 4
-            ? "@md:grid-cols-2 @2xl:grid-cols-4"
-            : columns === 2
-            ? "@md:grid-cols-2"
-            : "@md:grid-cols-3";
-    const pageSize = Math.max(1, Number(data?.pagination?.pageSize || 3));
-    const sourceItems =
-        Array.isArray(data?.items) && data.items.length > 0
-            ? data.items
-            : [1, 2, 3, 4].map((idx) => ({
-                  name: `Product Item ${idx}`,
-                  category: "Featured",
-                  price: data.price || "₹1,499",
-                  badge: idx === 1 ? "Popular" : "",
-              }));
-    const visibleItems = sourceItems.slice(0, data?.pagination?.enabled ? pageSize : 3);
-    const mapping = data?.cardMapping || {};
-    const showCategory = mapping.showCategory !== false;
-    const showPrice = mapping.showPrice !== false;
-    const showBadge = mapping.showBadge !== false;
-    const cardCtaText = mapping.ctaText || data.buttonText || "Add to Cart";
-
-    return (
-        <div style={inlineStyle} className={`rounded-2xl border p-6 ${cardCls}`}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                    <h3 data-el="heading" className={`text-lg font-bold ${textHeading}`}>{data.title || "Featured Products"}</h3>
-                    {data.subtitle && <p data-el="description" className={`mt-1 text-sm ${textBody}`}>{data.subtitle}</p>}
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                    {data?.filtering?.enabled && (
-                        <span className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-[11px] font-medium text-gray-600">
-                            Filters: On
-                        </span>
-                    )}
-                    {data?.sorting?.enabled && (
-                        <span className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-[11px] font-medium text-gray-600">
-                            Sort: {data.sorting.defaultSort || "newest"}
-                        </span>
-                    )}
-                    {data.buttonText && (
-                        <SmartLink href={data.buttonLink || "#products"} data-el="button" className="rounded-full bg-brand-600 px-4 py-2 text-xs font-semibold text-white">
-                            {data.buttonText}
-                        </SmartLink>
-                    )}
-                </div>
-            </div>
-            <div className={`mt-5 grid gap-4 ${gridColCls}`}>
-                {visibleItems.map((item, idx) => (
-                    <div key={item.id || idx} className="rounded-xl border border-gray-100 bg-gray-50/70 p-4">
-                        <div className="relative flex aspect-[4/3] items-center justify-center overflow-hidden rounded-lg bg-white text-gray-300">
-                            {item.image ? (
-                                <img src={item.image} alt={item.name} className="h-full w-full object-cover" />
-                            ) : (
-                                <HiPhotograph className="h-8 w-8" />
-                            )}
-                            {showBadge && item.badge && (
-                                <span className="absolute left-2 top-2 rounded-full bg-brand-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                                    {item.badge}
-                                </span>
-                            )}
-                        </div>
-                        {showCategory && item.category && (
-                            <p className={`mt-2.5 text-[10px] font-semibold uppercase tracking-wider ${textMuted}`}>
-                                {item.category}
-                            </p>
-                        )}
-                        <p className={`mt-1 text-sm font-bold ${textHeading}`}>{item.name}</p>
-                        <div className="mt-2 flex items-center justify-between gap-2">
-                            {showPrice && (
-                                <p className="text-xs font-semibold text-brand-600">{item.price || "₹1,499"}</p>
-                            )}
-                            <span className="text-[11px] font-semibold text-gray-700">{cardCtaText}</span>
-                        </div>
-                    </div>
-                ))}
-            </div>
-            {data?.pagination?.enabled && (
-                <div className={`mt-4 flex items-center justify-between border-t border-gray-100 pt-3 text-xs ${textMuted}`}>
-                    <span>Showing {visibleItems.length} per page</span>
-                    <span>Page 1 of 3</span>
-                </div>
-            )}
-        </div>
-    );
-}
-
-function SafeInteractiveWidget({ data, inlineStyle, textHeading, textBody, cardCls }) {
-    const widgetType = data?.widgetType || "interactive-tabs";
-    const [activeTab, setActiveTab] = useState(0);
-
-    if (widgetType === "interactive-tabs") {
-        const tabs = ["Overview", "Specifications", "Shipping & Returns"];
-        const bodies = [
-            "Built with quality materials and designed for everyday storefront performance.",
-            "Dimensions, material care, and included accessories at a glance.",
-            "Fast dispatch within 24 hours with 15-day hassle-free returns.",
-        ];
-        return (
-            <div style={inlineStyle} className={`rounded-2xl border p-6 ${cardCls}`}>
-                {data.title && <h3 data-el="heading" className={`mb-3 text-lg font-bold ${textHeading}`}>{data.title}</h3>}
-                <div className="flex flex-wrap gap-2 border-b border-gray-200 pb-3">
-                    {tabs.map((tab, i) => (
-                        <button
-                            key={tab}
-                            type="button"
-                            onClick={() => setActiveTab(i)}
-                            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
-                                activeTab === i ? "bg-brand-600 text-white" : "bg-gray-100 text-gray-700"
-                            }`}
-                        >
-                            {tab}
-                        </button>
-                    ))}
-                </div>
-                <p className={`mt-4 text-sm leading-relaxed ${textBody}`}>{bodies[activeTab]}</p>
-            </div>
-        );
-    }
-
-    if (widgetType === "store-login") {
-        return (
-            <div style={inlineStyle} className={`mx-auto max-w-md rounded-2xl border p-6 ${cardCls}`}>
-                <h3 data-el="heading" className={`text-lg font-bold ${textHeading}`}>{data.title || "Customer Sign In"}</h3>
-                {data.subtitle && <p data-el="description" className={`mt-1 text-sm ${textBody}`}>{data.subtitle}</p>}
-                <div className="mt-4 space-y-2.5">
-                    <input
-                        type="email"
-                        readOnly
-                        placeholder="customer@example.com"
-                        className="w-full rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-800"
-                    />
-                    <input
-                        type="password"
-                        readOnly
-                        placeholder="••••••••"
-                        className="w-full rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-800"
-                    />
-                    <SmartLink href={data.buttonLink || "#"} data-el="button" className="block w-full rounded-xl bg-brand-600 py-2.5 text-center text-xs font-bold text-white">
-                        {data.buttonText || "Sign In"}
-                    </SmartLink>
-                </div>
-            </div>
-        );
-    }
-
-    if (widgetType === "newsletter-form" || widgetType === "booking-appointment") {
-        return (
-            <div style={inlineStyle} className={`rounded-2xl border p-6 ${cardCls}`}>
-                <h3 data-el="heading" className={`text-lg font-bold ${textHeading}`}>{data.title}</h3>
-                {data.subtitle && <p data-el="description" className={`mt-1 text-sm ${textBody}`}>{data.subtitle}</p>}
-                <div className="mt-4 flex flex-wrap gap-2">
-                    <input
-                        type={widgetType === "booking-appointment" ? "date" : "email"}
-                        readOnly
-                        placeholder={data.placeholder || "Enter your email"}
-                        className="min-w-[200px] flex-1 rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-800"
-                    />
-                    <SmartLink href={data.buttonLink || "#"} data-el="button" className="rounded-xl bg-brand-600 px-5 py-2.5 text-xs font-semibold text-white">
-                        {data.buttonText || "Submit"}
-                    </SmartLink>
-                </div>
-            </div>
-        );
-    }
-
-    return (
-        <div style={inlineStyle} className={`rounded-2xl border p-6 ${cardCls}`}>
-            <h3 data-el="heading" className={`text-lg font-bold ${textHeading}`}>{data.title || "Interactive Block"}</h3>
-            {data.subtitle && <p data-el="description" className={`mt-2 text-sm ${textBody}`}>{data.subtitle}</p>}
-            {data.buttonText && (
-                <div className="mt-4">
-                    <SmartLink href={data.buttonLink || "#"} data-el="button" className="inline-flex rounded-full bg-brand-600 px-5 py-2.5 text-xs font-semibold text-white">
-                        {data.buttonText}
-                    </SmartLink>
-                </div>
-            )}
-        </div>
-    );
+    return getApiSourceById(dataSource.sourceId)?.samplePayload || null;
 }
 
 export default function ElementRenderer({
     kind = "heading",
-    data = {},
+    data: rawData = {},
+    dataSource = null,
+    action = null,
+    recordContext = null,
+    storeConfig = null,
+    storeSlug = "",
+    storeId = "",
+    isLoggedIn = false,
+    user = null,
+    onOpenAuth = null,
+    onLogout = null,
+    onNavigate = null,
     styles = {},
     layout = {},
     customCss = "",
     theme,
     editor = false,
+    styleNodeKey = null,
 }) {
+    const [remotePayload, setRemotePayload] = useState(null);
+    const [actionNotice, setActionNotice] = useState("");
+
+    const isWidget = kind === "commerce_widget" || kind === "interactive_widget";
+
+    useEffect(() => {
+        if (editor || isWidget || recordContext || !dataSource?.sourceId) {
+            return undefined;
+        }
+        let cancelled = false;
+        executeApiSource(dataSource.sourceId, {
+            slug: storeSlug,
+            storeId,
+            params: dataSource.params || {},
+            mode: storeSlug ? "live" : "mock",
+            fallbackStore: storeConfig,
+        })
+            .then((payload) => {
+                if (!cancelled) setRemotePayload(payload);
+            })
+            .catch(() => {
+                // Keep synchronous fallback data cleanly
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [editor, isWidget, recordContext, dataSource?.sourceId, dataSource?.params, storeSlug, storeId, storeConfig]);
+
+    const data = useMemo(() => {
+        const next = { ...(rawData || {}) };
+        if (!isWidget && dataSource?.bindings) {
+            const payload =
+                recordContext ||
+                remotePayload ||
+                resolveInitialBoundPayload(dataSource, storeConfig);
+            if (payload) {
+                const mapped = mapResponseToBindings(
+                    recordContext ? { item: recordContext, ...recordContext } : payload,
+                    dataSource.bindings
+                );
+                Object.assign(next, mapped);
+            }
+        }
+        if (recordContext && typeof recordContext === "object") {
+            const ctx = { item: recordContext, ...recordContext };
+            for (const key of BINDABLE_DATA_KEYS) {
+                if (typeof next[key] === "string" && next[key].includes("{{")) {
+                    next[key] = resolveBindingTemplate(next[key], ctx);
+                }
+            }
+        }
+        return next;
+    }, [rawData, isWidget, dataSource, recordContext, remotePayload, storeConfig]);
+
     const inlineStyle = buildInlineStyle({ styles, layout, customCss });
     const textHeading = theme?.heading || "text-gray-900";
     const textBody = theme?.text || "text-gray-600";
@@ -444,6 +214,40 @@ export default function ElementRenderer({
     const textAlignCls = TEXT_ALIGN[align] || TEXT_ALIGN.left;
     const justifyCls = JUSTIFY_ALIGN[align] || JUSTIFY_ALIGN.left;
     const itemsAlignCls = ITEMS_ALIGN[align] || ITEMS_ALIGN.left;
+
+    const handleActionClick = async (e) => {
+        if (editor || !action || !action.type || action.type === "none") return;
+        e.preventDefault();
+        const res = await executeStudioAction(action, {
+            item: recordContext,
+            storeSlug,
+            onNavigate,
+            onOpenAuth,
+            onLogout,
+        });
+        if (res?.message) {
+            setActionNotice(res.message);
+            setTimeout(() => setActionNotice(""), 1600);
+        }
+    };
+
+    if (
+        editor &&
+        !isWidget &&
+        dataSource?.previewState &&
+        dataSource.previewState !== "auto"
+    ) {
+        return (
+            <DynamicStateView
+                status={dataSource.previewState}
+                states={dataSource.states}
+                title={data.title || data.text}
+                cardCls={cardCls}
+                textHeading={textHeading}
+                textBody={textBody}
+            />
+        );
+    }
 
     switch (kind) {
         case "heading": {
@@ -466,7 +270,7 @@ export default function ElementRenderer({
                 textShadow: inlineStyle.textShadow || undefined,
             };
             return (
-                <div style={inlineStyle} className={`${textAlignCls}`}>
+                <div data-style-node={styleNodeKey || undefined} style={inlineStyle} className={`${textAlignCls}`}>
                     {data.eyebrow && (
                         <p data-el="eyebrow" className="text-xs font-bold uppercase tracking-widest text-brand-600">
                             {data.eyebrow}
@@ -491,6 +295,7 @@ export default function ElementRenderer({
         case "paragraph":
             return (
                 <div
+                    data-style-node={styleNodeKey || undefined}
                     style={{
                         maxWidth: data.maxWidth || undefined,
                         ...inlineStyle,
@@ -529,6 +334,7 @@ export default function ElementRenderer({
             const inner = (
                 <span
                     data-el="badge"
+                    data-style-node={styleNodeKey || undefined}
                     style={inlineStyle}
                     className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold tracking-wide ${badgeCls}`}
                 >
@@ -611,6 +417,7 @@ export default function ElementRenderer({
                                 disabled
                                 aria-disabled="true"
                                 data-el="button"
+                                data-style-node={styleNodeKey || undefined}
                                 style={btnInlineStyle}
                                 className={`inline-flex items-center justify-center gap-2 font-semibold transition ${sizeCls} ${radiusCls} ${primaryCls} ${
                                     data.fullWidth ? "w-full" : ""
@@ -625,14 +432,23 @@ export default function ElementRenderer({
                                 href={data.link || "#"}
                                 target={data.openInNewTab ? "_blank" : undefined}
                                 rel={data.openInNewTab ? "noopener noreferrer" : undefined}
+                                onClick={
+                                    !editor && action?.type && action.type !== "none"
+                                        ? handleActionClick
+                                        : undefined
+                                }
                                 data-el="button"
+                                data-action-type={
+                                    action?.type && action.type !== "none" ? action.type : undefined
+                                }
+                                data-style-node={styleNodeKey || undefined}
                                 style={btnInlineStyle}
                                 className={`inline-flex items-center justify-center gap-2 font-semibold transition ${sizeCls} ${radiusCls} ${primaryCls} ${
                                     data.fullWidth ? "w-full" : ""
                                 }`}
                             >
                                 {data.iconPosition !== "right" && iconEl}
-                                <span>{data.text}</span>
+                                <span>{actionNotice || data.text}</span>
                                 {data.iconPosition === "right" && iconEl}
                             </SmartLink>
                         ))}
@@ -660,6 +476,7 @@ export default function ElementRenderer({
 
             const frame = (
                 <div
+                    data-style-node={styleNodeKey || undefined}
                     className={`relative w-full overflow-hidden border border-gray-200/70 bg-gray-100 ${ratioCls} ${radiusCls}`}
                     style={{
                         ...inlineStyle,
@@ -869,7 +686,7 @@ export default function ElementRenderer({
             const isBullet = data.styleType === "bullet";
 
             return (
-                <div style={inlineStyle} className={`${textAlignCls}`}>
+                <div data-style-node={styleNodeKey || undefined} style={inlineStyle} className={`${textAlignCls}`}>
                     {data.title && (
                         <h3 className={`mb-3 text-base font-bold ${textHeading}`}>
                             {data.title}
@@ -1049,13 +866,22 @@ export default function ElementRenderer({
                         href={data.link || "#"}
                         target={data.openInNewTab ? "_blank" : undefined}
                         rel={data.openInNewTab ? "noopener noreferrer" : undefined}
+                        onClick={
+                            !editor && action?.type && action.type !== "none"
+                                ? handleActionClick
+                                : undefined
+                        }
                         data-el="button"
+                        data-action-type={
+                            action?.type && action.type !== "none" ? action.type : undefined
+                        }
+                        data-style-node={styleNodeKey || undefined}
                         style={inlineStyle}
                         className={`inline-flex items-center gap-1.5 text-sm font-semibold text-brand-600 transition hover:text-brand-700 ${
                             data.underline !== false ? "underline underline-offset-4" : ""
                         }`}
                     >
-                        {data.text || "Learn more ->"}
+                        {actionNotice || data.text || "Learn more ->"}
                     </SmartLink>
                 </div>
             );
@@ -1085,24 +911,43 @@ export default function ElementRenderer({
 
         case "commerce_widget":
             return (
-                <SafeCommerceWidget
+                <DynamicCommerceWidget
                     data={data}
+                    dataSource={dataSource}
+                    action={action}
                     inlineStyle={inlineStyle}
                     textHeading={textHeading}
                     textBody={textBody}
                     textMuted={textMuted}
                     cardCls={cardCls}
+                    editor={editor}
+                    storeConfig={storeConfig}
+                    storeSlug={storeSlug}
+                    storeId={storeId}
+                    isLoggedIn={isLoggedIn}
+                    onOpenAuth={onOpenAuth}
+                    onLogout={onLogout}
+                    onNavigate={onNavigate}
+                    recordContext={recordContext}
                 />
             );
 
         case "interactive_widget":
             return (
-                <SafeInteractiveWidget
+                <DynamicInteractiveWidget
                     data={data}
+                    dataSource={dataSource}
+                    action={action}
                     inlineStyle={inlineStyle}
                     textHeading={textHeading}
                     textBody={textBody}
                     cardCls={cardCls}
+                    editor={editor}
+                    storeSlug={storeSlug}
+                    storeId={storeId}
+                    isLoggedIn={isLoggedIn}
+                    user={user}
+                    onLogout={onLogout}
                 />
             );
 

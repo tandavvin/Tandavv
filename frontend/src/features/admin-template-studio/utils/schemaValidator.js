@@ -18,6 +18,28 @@ import {
     isSafeCssValue,
     isValidFontWeight,
 } from "../../templates/shared/utils/sectionStyles";
+import { validateApiBindingConfig } from "../api-library/apiRegistryService";
+import { validateActionConfig } from "../registry/actionRegistry";
+
+function validateNodeBindingAndAction(node, contextLabel, errors) {
+    if (!node || typeof node !== "object") return;
+    if (node.dataSource) {
+        const res = validateApiBindingConfig(node.dataSource);
+        if (!res.valid) {
+            for (const err of res.errors) {
+                errors.push(`${contextLabel}: ${err}`);
+            }
+        }
+    }
+    if (node.action) {
+        const res = validateActionConfig(node.action);
+        if (!res.valid) {
+            for (const err of res.errors) {
+                errors.push(`${contextLabel}: ${err}`);
+            }
+        }
+    }
+}
 
 function validateStyleFields(styles, contextLabel, errors) {
     if (!styles || typeof styles !== "object") return;
@@ -71,6 +93,7 @@ function validateContainerSubtree(containerNode, label, pageName, errors, visite
 
     validateGridLayoutFields(containerNode.layout, `"${label}" (${pageName})`, errors);
     validateStyleFields(containerNode.styles, `"${label}" (${pageName})`, errors);
+    validateNodeBindingAndAction(containerNode, `"${label}" (${pageName})`, errors);
     for (const bp of ["desktop", "tablet", "mobile"]) {
         validateGridLayoutFields(
             containerNode?.responsive?.[bp]?.layout,
@@ -107,6 +130,7 @@ function validateContainerSubtree(containerNode, label, pageName, errors, visite
         } else {
             validateGridLayoutFields(child.layout, `"${child.label || child.kind}"`, errors);
             validateStyleFields(child.styles, `"${child.label || child.kind}"`, errors);
+            validateNodeBindingAndAction(child, `"${child.label || child.kind}" (${pageName})`, errors);
             for (const bp of ["desktop", "tablet", "mobile"]) {
                 validateStyleFields(child?.responsive?.[bp]?.styles, `"${child.label || child.kind}" [${bp}]`, errors);
             }
@@ -161,6 +185,18 @@ export function validateStudioTemplate({ name, category, studioConfig }) {
             if (!isRenderableCustomSection(custom.type)) {
                 errors.push(`Unsupported section type "${custom.type}" on page "${page.name}".`);
                 continue;
+            }
+            validateNodeBindingAndAction(
+                custom,
+                `Section "${sec.label || sec.id}" (${page.name})`,
+                errors
+            );
+            if (custom.type === "element" && custom.element) {
+                validateNodeBindingAndAction(
+                    custom.element,
+                    `Element "${custom.element.label || custom.element.kind}" (${page.name})`,
+                    errors
+                );
             }
             if (custom.type === "container") {
                 validateContainerSubtree(

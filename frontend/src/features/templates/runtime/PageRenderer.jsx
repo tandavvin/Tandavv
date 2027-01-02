@@ -30,6 +30,7 @@ export default function PageRenderer({
     user = null,
     onLogout,
     onOpenAuth,
+    onNavigate,
     storeSlug = null,
 }) {
     const sections = Array.isArray(config?.sections)
@@ -72,6 +73,7 @@ export default function PageRenderer({
                     user={user}
                     onLogout={onLogout}
                     onOpenAuth={onOpenAuth}
+                    onNavigate={onNavigate}
                     storeSlug={storeSlug}
                 />
             ))}

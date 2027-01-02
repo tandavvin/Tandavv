@@ -5,6 +5,7 @@ import ApiLibraryPanel from "../api-library/ApiLibraryPanel";
 export default function DataProperties({ nodeInfo, nodeData, onUpdate }) {
     return (
         <ApiLibraryPanel
+            nodeInfo={nodeInfo}
             dataSource={nodeData?.dataSource || null}
             onChangeDataSource={(nextSource) =>
                 onUpdate((d) => {

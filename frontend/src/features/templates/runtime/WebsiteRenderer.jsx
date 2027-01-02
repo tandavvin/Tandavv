@@ -24,6 +24,7 @@ export default function WebsiteRenderer({
     user = null,
     onLogout,
     onOpenAuth,
+    onNavigate,
     storeSlug = null,
 }) {
     const [darkMode, setDarkMode] = useState(false);
@@ -84,6 +85,7 @@ export default function WebsiteRenderer({
                 user={user}
                 onLogout={onLogout}
                 onOpenAuth={onOpenAuth}
+                onNavigate={onNavigate}
                 storeSlug={storeSlug}
             />
         </div>

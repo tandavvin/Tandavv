@@ -928,7 +928,7 @@ export function buildPublishedInteractionCss(config = {}) {
         if (!node || typeof node !== "object") return;
         const safeAttr = String(attrVal || "").replace(/[^a-z0-9:_-]/gi, "");
         if (safeAttr && node.styles) {
-            const sel = `[data-layout-node="${safeAttr}"]`;
+            const sel = `[data-style-node="${safeAttr}"]`;
             const stateCss = buildNodeInteractionCss(sel, node.styles);
             if (stateCss) interactionRules.push(stateCss);
         }

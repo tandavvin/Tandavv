@@ -473,6 +473,7 @@ function PublicStore({ domainMode = false }) {
                 user={activeCustomer}
                 onLogout={handleCustomerLogout}
                 onOpenAuth={(mode) => setAuthModalMode(mode)}
+                onNavigate={(dest) => navigate(dest)}
             />
 
             {authModalMode && activeStoreId && (

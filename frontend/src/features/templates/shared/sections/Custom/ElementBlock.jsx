@@ -6,12 +6,22 @@ export default function ElementBlock({
     sectionId,
     kind = "heading",
     data = {},
+    dataSource = null,
+    action = null,
     styles = {},
     layout = {},
     customCss = "",
     background = "white",
     spacing = "compact",
     editor = false,
+    storeConfig = null,
+    storeSlug = "",
+    storeId = "",
+    isLoggedIn = false,
+    user = null,
+    onOpenAuth = null,
+    onLogout = null,
+    onNavigate = null,
 }) {
     const theme = sectionTheme(background);
 
@@ -39,11 +49,22 @@ export default function ElementBlock({
                 <ElementRenderer
                     kind={kind}
                     data={data}
+                    dataSource={dataSource}
+                    action={action}
+                    storeConfig={storeConfig}
+                    storeSlug={storeSlug}
+                    storeId={storeId}
+                    isLoggedIn={isLoggedIn}
+                    user={user}
+                    onOpenAuth={onOpenAuth}
+                    onLogout={onLogout}
+                    onNavigate={onNavigate}
                     styles={styles}
                     layout={layout}
                     customCss={customCss}
                     theme={theme}
                     editor={editor}
+                    styleNodeKey={sectionId}
                 />
             </div>
         </section>

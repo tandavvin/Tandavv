@@ -60,6 +60,8 @@ try {
         studioNavUtilsMod,
         studioLayoutMod,
         sectionStylesMod,
+        studioActionRegMod,
+        storefrontRuntimeMod,
     ] = await Promise.all([
         load("/src/features/editor/config/storeConfig.js"),
         load("/src/features/editor/state/pageState.js"),
@@ -92,6 +94,8 @@ try {
         load("/src/features/admin-template-studio/navigator/navigatorUtils.js"),
         load("/src/features/admin-template-studio/utils/layoutEngine.js"),
         load("/src/features/templates/shared/utils/sectionStyles.js"),
+        load("/src/features/admin-template-studio/registry/actionRegistry.js"),
+        load("/src/features/templates/runtime/services/storefrontRuntimeService.js"),
     ]);
 
     const { configFromDoc, configToPayload, createPage } = storeConfigMod;
@@ -1945,7 +1949,7 @@ try {
         assert.equal(getNodeStyleCapabilities({ nodeType: "container", data: { type: "container" } }).background, true);
 
         // 4. Interaction states compiler & unsafe CSS validator rejection
-        const btnStateCss = buildNodeInteractionCss('[data-layout-node="cont-1:btn-1"]', {
+        const btnStateCss = buildNodeInteractionCss('[data-style-node="cont-1:btn-1"]', {
             states: {
                 hover: { backgroundColor: "#EA580C", color: "#FFFFFF" },
                 focus: { outline: "2px solid #EA580C" },
@@ -1955,6 +1959,8 @@ try {
         });
         assert.ok(btnStateCss.includes(":hover"));
         assert.ok(btnStateCss.includes("background-color: #EA580C !important"));
+        assert.ok(btnStateCss.includes("background-image: none !important"));
+        assert.ok(btnStateCss.includes(":focus"));
         assert.ok(btnStateCss.includes(":focus-visible"));
         assert.ok(btnStateCss.includes("transform: scale(0.98) !important"));
         assert.ok(btnStateCss.includes(":disabled"));
@@ -2040,6 +2046,8 @@ try {
                 states: {
                     hover: { backgroundColor: "#EA580C", color: "#FFFFFF" },
                     focus: { outline: "2px solid #EA580C" },
+                    active: { scale: 0.97 },
+                    disabled: { opacity: "0.45", cursor: "not-allowed" },
                 },
             });
             login.data.icon = "star";
@@ -2139,8 +2147,13 @@ try {
         assert.ok(pubHtml.includes("Launch Now"));
         assert.ok(pubHtml.includes("linear-gradient(90deg, #EA580C 0%, #171717 100%)"));
         assert.ok(pubHtml.includes("letter-spacing:0.06em") || pubHtml.includes("letter-spacing: 0.06em"));
-        assert.ok(pubHtml.includes('[data-layout-node="navbar:nav-login"]:hover'));
+        assert.ok(pubHtml.includes('data-style-node="navbar:nav-login"'));
+        assert.ok(pubHtml.includes('[data-style-node="navbar:nav-login"]:hover'));
+        assert.ok(pubHtml.includes('[data-style-node="navbar:nav-login"]:focus'));
+        assert.ok(pubHtml.includes('[data-style-node="navbar:nav-login"]:active'));
+        assert.ok(pubHtml.includes('[data-style-node="navbar:nav-login"]:disabled'));
         assert.ok(pubHtml.includes("background-color: #EA580C !important"));
+        assert.ok(pubHtml.includes("cursor: not-allowed !important"));
         assert.ok(pubHtml.includes("@media (max-width: 639px)"));
         assert.ok(pubHtml.includes("font-size: 16px !important"));
 
@@ -2159,6 +2172,354 @@ try {
         );
         const mobileBrand = mobileProjection.navbar.children.find((c) => c.id === "nav-brand");
         assert.equal(mobileBrand.styles.fontSize, "16px");
+    });
+
+    await test("Phase 4 API Registry, Safe Response Mapping, Collection Repeater Pagination/Filtering, Actions & Tenant Cart Isolation", async () => {
+        const {
+            STUDIO_API_CATEGORIES,
+            STUDIO_API_SOURCES,
+            getApiSourceById,
+            validateApiBindingConfig,
+        } = studioApiRegMod;
+        const {
+            isValidBindingPath,
+            getByPath,
+            resolveBindingTemplate,
+            mapResponseToBindings,
+            resolveCollectionFromResponse,
+        } = studioRespMapMod;
+        const { validateActionConfig, normalizeActionType } = studioActionRegMod;
+        const {
+            executeApiSource,
+            addItemToStoreCart,
+            updateStoreCartItemQuantity,
+            removeStoreCartItem,
+            readStoreCart,
+            computeCartSummary,
+            executeStudioAction,
+        } = storefrontRuntimeMod;
+
+        // 1. Categorized API registry check & aliases
+        assert.ok(STUDIO_API_CATEGORIES.includes("Products"));
+        assert.ok(STUDIO_API_CATEGORIES.includes("Authentication"));
+        assert.ok(STUDIO_API_CATEGORIES.includes("Cart"));
+        assert.ok(STUDIO_API_SOURCES.length >= 10);
+        assert.equal(getApiSourceById("products.list").id, "store-products");
+        assert.equal(getApiSourceById("auth.login").endpoint, "/api/store-auth/login");
+
+        // 2. Security: reject prototype pollution, eval, restricted credential params, unknown APIs
+        assert.equal(isValidBindingPath("__proto__.admin"), false);
+        assert.equal(isValidBindingPath("constructor.prototype"), false);
+        assert.equal(isValidBindingPath("images[0].url"), true);
+        assert.equal(
+            validateApiBindingConfig({ sourceId: "unknown.evil.api" }).valid,
+            false
+        );
+        assert.equal(
+            validateApiBindingConfig({
+                sourceId: "store-products",
+                params: { apiSecret: "xyz" },
+            }).valid,
+            false
+        );
+        assert.equal(
+            validateApiBindingConfig({
+                sourceId: "store-products",
+                bindings: { text: "eval(alert(1))" },
+            }).valid,
+            false
+        );
+
+        // 3. Action security & validation
+        assert.equal(normalizeActionType("addToCart"), "add_to_cart");
+        assert.equal(
+            validateActionConfig({ type: "external", target: "javascript:alert(1)" }).valid,
+            false
+        );
+        assert.equal(
+            validateActionConfig({ type: "hack_eval", target: "foo" }).valid,
+            false
+        );
+        assert.equal(
+            validateActionConfig({
+                type: "add_to_cart",
+                config: { productId: "{{item._id}}", quantity: 2 },
+            }).valid,
+            true
+        );
+
+        // 4. Nested response mapping & array indexing
+        const sampleProd = {
+            _id: "p-90",
+            name: "Modular Desk",
+            price: "₹12,500",
+            images: [{ url: "https://cdn.example.com/desk.jpg" }],
+        };
+        assert.equal(getByPath(sampleProd, "images[0].url"), "https://cdn.example.com/desk.jpg");
+        assert.equal(
+            resolveBindingTemplate("/product/{{item._id}}", { item: sampleProd }),
+            "/product/p-90"
+        );
+        const mapped = mapResponseToBindings(sampleProd, {
+            title: "name",
+            image: "images[0].url",
+            productId: "_id",
+        });
+        assert.equal(mapped.title, "Modular Desk");
+        assert.equal(mapped.image, "https://cdn.example.com/desk.jpg");
+        assert.equal(mapped.productId, "p-90");
+
+        // 5. Repeater collection filter/search/sort/pagination & empty result handling
+        const mockRes = await executeApiSource("store-products", {
+            mode: "mock",
+            params: { category: "Advisory", sort: "price_asc", limit: 1, page: 1 },
+        });
+        assert.equal(mockRes.items.length, 1);
+        assert.equal(mockRes.total, 2);
+        assert.equal(mockRes.totalPages, 2);
+        assert.equal(mockRes.items[0].name, "Brand Systems Kit");
+
+        const emptyCol = resolveCollectionFromResponse(
+            { items: [] },
+            { dataPath: "items", limit: 4 }
+        );
+        assert.equal(emptyCol.items.length, 0);
+        assert.equal(emptyCol.totalPages, 1);
+
+        // 6. Tenant-isolated cart session + declarative add_to_cart action execution
+        addItemToStoreCart("tenant-alpha", sampleProd, 2);
+        addItemToStoreCart("tenant-beta", { _id: "p-1", name: "Chair", price: "₹500" }, 1);
+        assert.equal(readStoreCart("tenant-alpha").length, 1);
+        assert.equal(readStoreCart("tenant-beta").length, 1);
+        assert.equal(computeCartSummary(readStoreCart("tenant-alpha")).subtotal, 25000);
+
+        updateStoreCartItemQuantity("tenant-alpha", "p-90", 1, false);
+        assert.equal(computeCartSummary(readStoreCart("tenant-alpha")).count, 3);
+
+        const actionRes = await executeStudioAction(
+            {
+                type: "add_to_cart",
+                config: { productId: "{{item._id}}", quantity: 1, feedbackText: "Saved to bag" },
+            },
+            { item: { _id: "p-91", name: "Lamp", price: "₹1,000" }, storeSlug: "tenant-alpha" }
+        );
+        assert.equal(actionRes.ok, true);
+        assert.equal(actionRes.cartCount, 4);
+
+        removeStoreCartItem("tenant-alpha", "p-90");
+        removeStoreCartItem("tenant-alpha", "p-91");
+        removeStoreCartItem("tenant-beta", "p-1");
+        assert.equal(readStoreCart("tenant-alpha").length, 0);
+    });
+
+    await test("Phase 4 Dynamic Repeater Containers, Interactive Widgets, Preview States, Schema Validation & Published Runtime SSR Parity", async () => {
+        const {
+            normalizeStudioConfig,
+            insertStudioItem,
+            updateStudioNode,
+            serializeStudioConfig,
+        } = studioTreeMod;
+        const { validateStudioTemplate } = studioValidatorMod;
+
+        let cfg = normalizeStudioConfig({}, "Dynamic Storefront Studio");
+
+        // 1. Add Repeater Grid Container bound to store-products
+        const repRes = insertStudioItem(cfg, {
+            category: "containers",
+            itemId: "grid",
+            pageId: "home",
+        });
+        cfg = repRes.nextConfig;
+        const repSecId = repRes.selectedNodeId.split(":")[2];
+
+        cfg = updateStudioNode(cfg, repRes.selectedNodeId, (c) => {
+            c.dataSource = {
+                sourceId: "store-products",
+                method: "GET",
+                dataPath: "items",
+                params: { limit: 3, sort: "price_asc" },
+                collection: { enabled: true, emptyMessage: "No products listed." },
+                previewState: "auto",
+                states: {
+                    loadingText: "Fetching catalog...",
+                    emptyText: "No catalog products yet.",
+                    errorText: "Catalog service error.",
+                    unauthorizedText: "Customer sign-in required.",
+                },
+            };
+        });
+
+        // Add child elements with {{item.*}} bindings inside the repeater
+        const titleEl = insertStudioItem(cfg, {
+            category: "elements",
+            itemId: "heading",
+            pageId: "home",
+            targetNodeId: repRes.selectedNodeId,
+        });
+        cfg = titleEl.nextConfig;
+        cfg = updateStudioNode(cfg, titleEl.selectedNodeId, (h) => {
+            h.data.text = "{{item.name}}";
+            h.data.subtitle = "{{item.price}}";
+        });
+
+        const btnEl = insertStudioItem(cfg, {
+            category: "elements",
+            itemId: "button",
+            pageId: "home",
+            targetNodeId: repRes.selectedNodeId,
+        });
+        cfg = btnEl.nextConfig;
+        cfg = updateStudioNode(cfg, btnEl.selectedNodeId, (b) => {
+            b.data.text = "Buy {{item.name}}";
+            b.action = {
+                type: "add_to_cart",
+                config: { productId: "{{item._id}}", quantity: 1, feedbackText: "Added!" },
+            };
+        });
+
+        // 2. Add Functional Widgets: Product Grid, Search, Cart, Customer Login, Contact Form
+        const pgRes = insertStudioItem(cfg, {
+            category: "elements",
+            itemId: "product-grid",
+            pageId: "home",
+        });
+        cfg = pgRes.nextConfig;
+        cfg = updateStudioNode(cfg, pgRes.selectedNodeId, (el) => {
+            el.dataSource = {
+                sourceId: "store-products",
+                method: "GET",
+                dataPath: "items",
+                params: { limit: 2 },
+            };
+        });
+
+        const searchRes = insertStudioItem(cfg, {
+            category: "elements",
+            itemId: "product-search",
+            pageId: "home",
+        });
+        cfg = searchRes.nextConfig;
+
+        const cartRes = insertStudioItem(cfg, {
+            category: "elements",
+            itemId: "shopping-cart",
+            pageId: "home",
+        });
+        cfg = cartRes.nextConfig;
+
+        const loginRes = insertStudioItem(cfg, {
+            category: "elements",
+            itemId: "store-login",
+            pageId: "home",
+        });
+        cfg = loginRes.nextConfig;
+
+        const contactRes = insertStudioItem(cfg, {
+            category: "elements",
+            itemId: "contact-form",
+            pageId: "home",
+        });
+        cfg = contactRes.nextConfig;
+
+        // 3. Validate clean configuration passes schemaValidator
+        assert.equal(
+            validateStudioTemplate({
+                name: "Dynamic Storefront Studio",
+                category: "Retail",
+                studioConfig: cfg,
+            }).valid,
+            true
+        );
+
+        // Reject invalid unsafe action if injected into node
+        const unsafeCfg = structuredClone(cfg);
+        unsafeCfg.pages[0].custom[repSecId].elements[1].action = {
+            type: "external",
+            target: "javascript:alert(9)",
+        };
+        assert.equal(
+            validateStudioTemplate({
+                name: "Dynamic Storefront Studio",
+                category: "Retail",
+                studioConfig: unsafeCfg,
+            }).valid,
+            false
+        );
+
+        // 4. Studio preview states render accurately (loading / empty / error / unauthorized)
+        for (const st of ["loading", "empty", "error", "unauthorized"]) {
+            const stCfg = structuredClone(cfg);
+            stCfg.pages[0].custom[repSecId].dataSource.previewState = st;
+            const stHtml = renderToStaticMarkup(
+                React.createElement(
+                    MemoryRouter,
+                    null,
+                    React.createElement(WebsiteRenderer, {
+                        templateSlug: "business-pro",
+                        config: {
+                            ...stCfg,
+                            sections: stCfg.pages[0].sections,
+                            custom: stCfg.pages[0].custom,
+                        },
+                        editor: true,
+                    })
+                )
+            );
+            assert.ok(
+                stHtml.includes(`data-studio-state="${st}"`),
+                `Expected previewState "${st}" to render data-studio-state="${st}"`
+            );
+        }
+
+        // 5. Save/reopen round trip & live Published Runtime rendering against tenant products
+        const saved = serializeStudioConfig(cfg);
+        const reopened = normalizeStudioConfig(saved, "Dynamic Storefront Studio");
+        assert.equal(
+            reopened.pages[0].custom[repSecId].dataSource.collection.enabled,
+            true
+        );
+
+        const publishedHtml = renderToStaticMarkup(
+            React.createElement(
+                MemoryRouter,
+                null,
+                React.createElement(WebsiteRenderer, {
+                    templateSlug: "business-pro",
+                    storeSlug: "acme-live",
+                    config: {
+                        ...saved,
+                        _id: "store-acme-01",
+                        slug: "acme-live",
+                        products: {
+                            heading: "Catalog",
+                            items: [
+                                {
+                                    _id: "live-1",
+                                    name: "Live Titanium Watch",
+                                    price: "₹9,999",
+                                    category: "Watches",
+                                },
+                                {
+                                    _id: "live-2",
+                                    name: "Live Carbon Strap",
+                                    price: "₹1,299",
+                                    category: "Accessories",
+                                },
+                            ],
+                        },
+                    },
+                    editor: false,
+                })
+            )
+        );
+        assert.ok(publishedHtml.includes('data-repeater="true"'));
+        assert.ok(publishedHtml.includes("Live Titanium Watch"));
+        assert.ok(publishedHtml.includes("Buy Live Titanium Watch"));
+        assert.ok(publishedHtml.includes("Live Carbon Strap"));
+        assert.equal(publishedHtml.includes("{{item.name}}"), false);
+        assert.ok(publishedHtml.includes('data-action-type="add_to_cart"'));
+        assert.ok(publishedHtml.includes("Customer Sign In"));
+        assert.ok(publishedHtml.includes("Send Us a Message"));
     });
 
     console.log(results.join("\n"));

@@ -357,6 +357,7 @@ function Navbar({
                     data-studio-navbar-child={node.id}
                     data-studio-container={childPath}
                     data-layout-node={childPath}
+                    data-style-node={childPath}
                     data-layout-mode={subMode}
                     style={{ ...childBoxStyle, ...subStyle }}
                     onClick={(e) => selectNavChild(e, { ...node, __containerPath: containerPath })}
@@ -395,6 +396,7 @@ function Navbar({
                     customCss={node.customCss || ""}
                     theme={navTheme}
                     editor={editor}
+                    styleNodeKey={childPath}
                 />
             </div>
         );
@@ -429,6 +431,7 @@ function Navbar({
                 aria-disabled={loginDisabled || undefined}
                 data-studio-navbar-child="nav-login"
                 data-layout-node="navbar:nav-login"
+                data-style-node="navbar:nav-login"
                 style={{
                     ...buildNavChildStyle(loginNode, { defaultAbsLeft: 1160, defaultAbsTop: 18 }),
                     gap: loginNode?.data?.icon ? loginNode?.data?.iconSpacing || "6px" : undefined,
@@ -448,6 +451,7 @@ function Navbar({
                 href={loginLink}
                 data-studio-navbar-child="nav-login"
                 data-layout-node="navbar:nav-login"
+                data-style-node="navbar:nav-login"
                 style={{
                     ...buildNavChildStyle(loginNode, { defaultAbsLeft: 1160, defaultAbsTop: 18 }),
                     gap: loginNode?.data?.icon ? loginNode?.data?.iconSpacing || "6px" : undefined,
@@ -468,6 +472,7 @@ function Navbar({
                 aria-disabled={signUpDisabled || undefined}
                 data-studio-navbar-child="nav-signup"
                 data-layout-node="navbar:nav-signup"
+                data-style-node="navbar:nav-signup"
                 style={{
                     ...buildNavChildStyle(signupNode, { defaultAbsLeft: 1268, defaultAbsTop: 18 }),
                     gap: signupNode?.data?.icon ? signupNode?.data?.iconSpacing || "6px" : undefined,
@@ -487,6 +492,7 @@ function Navbar({
                 href={signUpLink}
                 data-studio-navbar-child="nav-signup"
                 data-layout-node="navbar:nav-signup"
+                data-style-node="navbar:nav-signup"
                 style={{
                     ...buildNavChildStyle(signupNode, { defaultAbsLeft: 1268, defaultAbsTop: 18 }),
                     gap: signupNode?.data?.icon ? signupNode?.data?.iconSpacing || "6px" : undefined,
@@ -513,7 +519,7 @@ function Navbar({
                 </div>
             )}
 
-            <nav className={navWrapperClasses} style={navBarSurfaceStyle}>
+            <nav className={navWrapperClasses} style={navBarSurfaceStyle} data-style-node="navbar">
                 {hasContainerTreeNav ? (
                     <div
                         data-studio-container="navbar"
@@ -553,6 +559,7 @@ function Navbar({
                                 alt="Logo"
                                 data-studio-navbar-child="nav-logo"
                                 data-layout-node="navbar:nav-logo"
+                                data-style-node="navbar:nav-logo"
                                 onClick={(e) => selectNavChild(e, logoNode)}
                                 style={buildNavChildStyle(logoNode, { defaultAbsLeft: 24, defaultAbsTop: 18 })}
                                 className={`cursor-pointer object-contain ${childRing("nav-logo")}`}
@@ -562,6 +569,7 @@ function Navbar({
                             <span
                                 data-studio-navbar-child="nav-brand"
                                 data-layout-node="navbar:nav-brand"
+                                data-style-node="navbar:nav-brand"
                                 onClick={(e) => selectNavChild(e, brandNode)}
                                 style={buildNavChildStyle(brandNode, { defaultAbsLeft: 76, defaultAbsTop: 20 })}
                                 className={`cursor-pointer text-lg font-bold tracking-tight ${logoColorClass} ${childRing("nav-brand")}`}
@@ -573,6 +581,7 @@ function Navbar({
                             <div
                                 data-studio-navbar-child="nav-links"
                             data-layout-node="navbar:nav-links"
+                            data-style-node="navbar:nav-links"
                                 onClick={(e) => selectNavChild(e, linksGroupNode)}
                                 style={{
                                     ...buildNavChildStyle(linksGroupNode, { defaultAbsLeft: 340, defaultAbsTop: 22 }),
@@ -631,6 +640,7 @@ function Navbar({
                                 href={logoLink}
                                 data-studio-navbar-child="nav-logo"
                                 data-layout-node="navbar:nav-logo"
+                                data-style-node="navbar:nav-logo"
                                 onClick={(e) => selectNavChild(e, logoNode)}
                                 style={buildNavChildStyle(logoNode, { includeStyles: false })}
                                 className={`inline-flex shrink-0 items-center ${childRing("nav-logo")}`}
@@ -653,6 +663,7 @@ function Navbar({
                                 href={logoLink}
                                 data-studio-navbar-child="nav-brand"
                                 data-layout-node="navbar:nav-brand"
+                                data-style-node="navbar:nav-brand"
                                 onClick={(e) => selectNavChild(e, brandNode)}
                                 style={buildNavChildStyle(brandNode)}
                                 className={`${logoSizes.text} font-bold tracking-tight truncate max-w-[110px] sm:max-w-none ${logoColorClass} ${childRing("nav-brand")}`}
@@ -667,6 +678,7 @@ function Navbar({
                         <div
                             data-studio-navbar-child="nav-links"
                             data-layout-node="navbar:nav-links"
+                            data-style-node="navbar:nav-links"
                             onClick={(e) => selectNavChild(e, linksGroupNode)}
                             style={{
                                 ...buildNavChildStyle(linksGroupNode),
@@ -694,6 +706,7 @@ function Navbar({
                                             href={hasChildren ? "#" : link.href}
                                             data-studio-navbar-link={lid}
                                             data-layout-node={`navbar:nav-links:${lid}`}
+                                            data-style-node={`navbar:nav-links:${lid}`}
                                             style={buildNavChildStyle(linkChild, { includeStyles: true })}
                                             onClick={(e) => {
                                                 if (editor && linksGroupNode) {
