@@ -961,6 +961,9 @@ export function applyViewportProjection(projectedConfig, viewport = "desktop") {
                 ...(bpPatch.paddingTop ? { paddingTop: bpPatch.paddingTop } : {}),
                 ...(bpPatch.paddingBottom ? { paddingBottom: bpPatch.paddingBottom } : {}),
             };
+            if (secCfg.element && typeof secCfg.element === "object") {
+                nextSec.element = projectElementNode(secCfg.element);
+            }
         }
 
         nextCustom[secId] = nextSec;
@@ -971,4 +974,34 @@ export function applyViewportProjection(projectedConfig, viewport = "desktop") {
         navbar: nextNavbar,
         custom: nextCustom,
     };
+}
+
+/**
+ * Resolve any canonical Studio node's raw object (`navbar`, `page`, `section`, `container`, or `element`).
+ */
+export function getStudioNodeData(studioCfg, nodeId) {
+    if (!studioCfg || !nodeId || nodeId === "website") return null;
+    const parts = String(nodeId).split(":");
+    const kind = parts[0];
+    if (kind === "page") return getPageById(studioCfg, parts[1]);
+    if (kind === "section") return getSectionData(studioCfg, parts[1], parts[2]);
+    if (kind === "element") {
+        const [, pageId, sectionId, elementId, nestedId] = parts;
+        if (sectionId === "navbar") {
+            const navChildren = ensureNavbarChildren(studioCfg?.navbar || {});
+            if (nestedId) {
+                const group = navChildren.find((c) => c.id === elementId);
+                return (group?.children || []).find((l) => l.id === nestedId) || null;
+            }
+            return navChildren.find((c) => c.id === elementId) || null;
+        }
+        const pg = getPageById(studioCfg, pageId);
+        const secCfg = pg?.custom?.[sectionId];
+        if (!secCfg) return null;
+        if (secCfg.type === "container") {
+            return (secCfg.elements || []).find((e) => e.id === elementId) || null;
+        }
+        return secCfg.element || secCfg;
+    }
+    return null;
 }

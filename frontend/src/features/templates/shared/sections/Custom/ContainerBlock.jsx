@@ -132,29 +132,60 @@ export default function ContainerBlock({
 
                             const isHidden = child.visible === false;
                             const cLayout = child.layout || {};
-                            const isChildAbs =
-                                effectiveMode === "absolute" || cLayout.mode === "absolute";
+                            const effectiveChildPos =
+                                cLayout.position ||
+                                (effectiveMode === "absolute" || cLayout.mode === "absolute"
+                                    ? "absolute"
+                                    : "static");
+                            const isChildAbs = effectiveChildPos === "absolute";
+                            const hasOffsets = effectiveChildPos !== "static";
+
+                            const childBoxStyle = {
+                                width: fmtCssUnit(cLayout.width) || undefined,
+                                height: fmtCssUnit(cLayout.height) || undefined,
+                                minWidth: fmtCssUnit(cLayout.minWidth) || undefined,
+                                maxWidth: fmtCssUnit(cLayout.maxWidth) || undefined,
+                                minHeight: fmtCssUnit(cLayout.minHeight) || undefined,
+                                maxHeight: fmtCssUnit(cLayout.maxHeight) || undefined,
+                                zIndex: cLayout.zIndex !== undefined && cLayout.zIndex !== "" ? cLayout.zIndex : undefined,
+                            };
+
+                            if (hasOffsets) {
+                                childBoxStyle.position = effectiveChildPos;
+                                if (isChildAbs) {
+                                    childBoxStyle.left =
+                                        cLayout.left !== undefined && cLayout.left !== ""
+                                            ? fmtCssUnit(cLayout.left)
+                                            : fmtCssUnit(cLayout.x ?? 24);
+                                    childBoxStyle.top =
+                                        cLayout.top !== undefined && cLayout.top !== ""
+                                            ? fmtCssUnit(cLayout.top)
+                                            : fmtCssUnit(cLayout.y ?? 24 + idx * 56);
+                                    if (cLayout.right !== undefined && cLayout.right !== "") {
+                                        childBoxStyle.right = fmtCssUnit(cLayout.right);
+                                    }
+                                    if (cLayout.bottom !== undefined && cLayout.bottom !== "") {
+                                        childBoxStyle.bottom = fmtCssUnit(cLayout.bottom);
+                                    }
+                                    if (childBoxStyle.zIndex === undefined) {
+                                        childBoxStyle.zIndex = idx + 1;
+                                    }
+                                } else {
+                                    if (cLayout.left !== undefined && cLayout.left !== "") childBoxStyle.left = fmtCssUnit(cLayout.left);
+                                    else if (cLayout.x !== undefined && cLayout.x !== "" && Number(cLayout.x) !== 0) childBoxStyle.left = fmtCssUnit(cLayout.x);
+                                    if (cLayout.top !== undefined && cLayout.top !== "") childBoxStyle.top = fmtCssUnit(cLayout.top);
+                                    else if (cLayout.y !== undefined && cLayout.y !== "" && Number(cLayout.y) !== 0) childBoxStyle.top = fmtCssUnit(cLayout.y);
+                                    if (cLayout.right !== undefined && cLayout.right !== "") childBoxStyle.right = fmtCssUnit(cLayout.right);
+                                    if (cLayout.bottom !== undefined && cLayout.bottom !== "") childBoxStyle.bottom = fmtCssUnit(cLayout.bottom);
+                                }
+                            }
 
                             return (
                                 <div
                                     key={child.id}
                                     data-studio-child={child.id}
-                                    style={
-                                        isChildAbs
-                                            ? {
-                                                  position: "absolute",
-                                                  left: fmtCssUnit(cLayout.x ?? 24),
-                                                  top: fmtCssUnit(cLayout.y ?? 24 + idx * 56),
-                                                  width: fmtCssUnit(cLayout.width) || undefined,
-                                                  height: fmtCssUnit(cLayout.height) || undefined,
-                                                  zIndex: cLayout.zIndex ?? idx + 1,
-                                              }
-                                            : {
-                                                  width: fmtCssUnit(cLayout.width) || undefined,
-                                                  height: fmtCssUnit(cLayout.height) || undefined,
-                                              }
-                                    }
-                                    draggable={editor && !isChildAbs}
+                                    style={childBoxStyle}
+                                    draggable={editor && effectiveChildPos === "static"}
                                     onDragStart={
                                         editor
                                             ? (e) => {
@@ -313,7 +344,17 @@ export default function ContainerBlock({
                                         kind={child.kind}
                                         data={child.data || {}}
                                         styles={child.styles || {}}
-                                        layout={child.layout || {}}
+                                        layout={{
+                                            ...cLayout,
+                                            position: undefined,
+                                            left: undefined,
+                                            top: undefined,
+                                            right: undefined,
+                                            bottom: undefined,
+                                            zIndex: undefined,
+                                            width: cLayout.width ? "100%" : undefined,
+                                            height: cLayout.height ? "100%" : undefined,
+                                        }}
                                         customCss={child.customCss || ""}
                                         theme={theme}
                                         editor={editor}

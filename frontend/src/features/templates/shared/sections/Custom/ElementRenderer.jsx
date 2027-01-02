@@ -527,6 +527,7 @@ export default function ElementRenderer({
                 BUTTON_VARIANT[data.secondaryVariant] || BUTTON_VARIANT.outline;
             const radiusCls = data.radius || "rounded-full";
             const showSecondary = Boolean(data.secondaryText);
+            const hasExplicitBox = Boolean(inlineStyle.width || inlineStyle.height);
 
             return (
                 <div
@@ -537,6 +538,14 @@ export default function ElementRenderer({
                         <SmartLink
                             href={data.link || "#"}
                             data-el="button"
+                            style={
+                                hasExplicitBox && !showSecondary
+                                    ? {
+                                          width: inlineStyle.width ? "100%" : undefined,
+                                          height: inlineStyle.height ? "100%" : undefined,
+                                      }
+                                    : undefined
+                            }
                             className={`inline-flex items-center justify-center font-semibold transition ${sizeCls} ${radiusCls} ${primaryCls} ${
                                 data.fullWidth ? "w-full" : ""
                             }`}
@@ -560,14 +569,18 @@ export default function ElementRenderer({
         }
 
         case "image": {
-            const ratioCls = IMAGE_RATIO[data.ratio] ?? IMAGE_RATIO.landscape;
+            const hasExplicitHeight = Boolean(inlineStyle.height);
+            const ratioCls = hasExplicitHeight ? "" : IMAGE_RATIO[data.ratio] ?? IMAGE_RATIO.landscape;
             const radiusCls = data.radius || "rounded-2xl";
             const fitCls = data.objectFit === "contain" ? "object-contain" : "object-cover";
 
             const frame = (
                 <div
                     className={`relative w-full overflow-hidden border border-gray-200/70 bg-gray-100 ${ratioCls} ${radiusCls}`}
-                    style={inlineStyle}
+                    style={{
+                        ...inlineStyle,
+                        height: inlineStyle.height || undefined,
+                    }}
                 >
                     {data.src ? (
                         <img
@@ -577,7 +590,7 @@ export default function ElementRenderer({
                             className={`h-full w-full ${fitCls}`}
                         />
                     ) : (
-                        <div className="flex min-h-[200px] h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-gray-100 to-gray-50 p-6 text-gray-400">
+                        <div className="flex min-h-[120px] h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-gray-100 to-gray-50 p-6 text-gray-400">
                             <HiPhotograph className="h-10 w-10 text-gray-300" />
                             <span className="text-xs font-medium text-gray-500">
                                 {editor ? "Select Image in Properties to upload or paste URL" : data.alt || "Image"}
@@ -588,7 +601,17 @@ export default function ElementRenderer({
             );
 
             return (
-                <figure className={`flex flex-col ${itemsAlignCls}`}>
+                <figure
+                    className={`flex flex-col ${itemsAlignCls}`}
+                    style={
+                        inlineStyle.width || inlineStyle.height
+                            ? {
+                                  width: inlineStyle.width || undefined,
+                                  height: inlineStyle.height || undefined,
+                              }
+                            : undefined
+                    }
+                >
                     {data.link ? (
                         <SmartLink href={data.link} className="block w-full">
                             {frame}

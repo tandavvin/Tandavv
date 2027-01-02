@@ -10,6 +10,7 @@ import DynamicFieldRenderer from "./DynamicFieldRenderer";
 import {
     clearNodeViewportLayoutOverride,
     patchNodeLayoutForViewport,
+    resolveEffectivePosition,
     resolveNodeLayoutForViewport,
 } from "../utils/layoutEngine";
 
@@ -17,6 +18,14 @@ const BREAKPOINTS = [
     { id: "desktop", label: "Desktop", icon: Monitor },
     { id: "tablet", label: "Tablet", icon: Tablet },
     { id: "mobile", label: "Mobile", icon: Smartphone },
+];
+
+const POSITION_OPTIONS = [
+    { value: "static", label: "Static (Flow)" },
+    { value: "relative", label: "Relative" },
+    { value: "absolute", label: "Absolute (Free X/Y)" },
+    { value: "sticky", label: "Sticky" },
+    { value: "fixed", label: "Fixed" },
 ];
 
 const inputCls =
@@ -42,14 +51,33 @@ export default function LayoutProperties({
         nodeInfo?.sectionId === "navbar" ||
         nodeData?.kind === "nav_links_group";
 
+    const effectivePosition = resolveEffectivePosition(resolvedLayout);
     const currentMode =
         (isContainerLike && nodeData?.layoutMode) || resolvedLayout.mode || "flex";
+    const isOffsetCapable = effectivePosition !== "static";
 
     const updateLayoutField = (field, val) => {
         onUpdate?.((d) => {
             patchNodeLayoutForViewport(d, viewport, { [field]: val });
             if (isContainerLike && field === "mode" && d.type === "container") {
                 d.layoutMode = val;
+            }
+        });
+    };
+
+    const handlePositionChange = (nextPos) => {
+        onUpdate?.((d) => {
+            const patch = { position: nextPos };
+            if (nextPos === "absolute") {
+                patch.mode = "absolute";
+            } else if (!isContainerLike && resolvedLayout.mode === "absolute") {
+                patch.mode = "flex";
+            } else if (isContainerLike && resolvedLayout.mode === "absolute") {
+                patch.mode = "flex";
+            }
+            patchNodeLayoutForViewport(d, viewport, patch);
+            if (isContainerLike && patch.mode && d.type === "container") {
+                d.layoutMode = patch.mode;
             }
         });
     };
@@ -105,39 +133,86 @@ export default function LayoutProperties({
                 </div>
             </div>
 
-            {/* Layout Mode Switcher */}
-            <div className="space-y-1.5">
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    Layout Mode
-                </label>
-                <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-1">
-                    {[
-                        { id: "flex", label: "Flex (Responsive)" },
-                        { id: "absolute", label: "Absolute (Free X/Y)" },
-                    ].map((opt) => {
-                        const active =
-                            opt.id === "absolute"
-                                ? currentMode === "absolute"
-                                : currentMode !== "absolute";
-                        return (
-                            <button
-                                key={opt.id}
-                                type="button"
-                                onClick={() => updateLayoutField("mode", opt.id)}
-                                className={`rounded-lg py-1.5 text-[11px] font-semibold transition ${
-                                    active
-                                        ? "bg-white text-[#EA580C] shadow-xs"
-                                        : "text-slate-500 hover:text-slate-800"
-                                }`}
-                            >
-                                {opt.label}
-                            </button>
-                        );
-                    })}
+            {/* Layout Mode + CSS Positioning */}
+            <div className="space-y-2.5">
+                {isContainerLike && (
+                    <div className="space-y-1.5">
+                        <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                            Container Mode
+                        </label>
+                        <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-1">
+                            {[
+                                { id: "flex", label: "Flex (Responsive)" },
+                                { id: "absolute", label: "Absolute (Free X/Y)" },
+                            ].map((opt) => {
+                                const active =
+                                    opt.id === "absolute"
+                                        ? currentMode === "absolute"
+                                        : currentMode !== "absolute";
+                                return (
+                                    <button
+                                        key={opt.id}
+                                        type="button"
+                                        onClick={() => {
+                                            updateLayoutField("mode", opt.id);
+                                            if (opt.id === "absolute") {
+                                                updateLayoutField("position", "absolute");
+                                            }
+                                        }}
+                                        className={`rounded-lg py-1.5 text-[11px] font-semibold transition ${
+                                            active
+                                                ? "bg-white text-[#EA580C] shadow-xs"
+                                                : "text-slate-500 hover:text-slate-800"
+                                        }`}
+                                    >
+                                        {opt.label}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-2">
+                    <div>
+                        <label className="mb-1 block text-[10px] font-semibold text-slate-500">
+                            Position
+                        </label>
+                        <select
+                            aria-label="Position mode"
+                            value={effectivePosition}
+                            onChange={(e) => handlePositionChange(e.target.value)}
+                            className={inputCls}
+                        >
+                            {POSITION_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+                    <div>
+                        <label className="mb-1 block text-[10px] font-semibold text-slate-500">
+                            Z-Index
+                        </label>
+                        <input
+                            type="number"
+                            aria-label="Z-Index"
+                            value={resolvedLayout.zIndex ?? ""}
+                            onChange={(e) =>
+                                updateLayoutField(
+                                    "zIndex",
+                                    e.target.value === "" ? "" : Number(e.target.value)
+                                )
+                            }
+                            placeholder="auto"
+                            className={inputCls}
+                        />
+                    </div>
                 </div>
             </div>
 
-            {/* Position & Size (X, Y, Width, Height) */}
+            {/* Position & Size (X, Y, Top/Right/Bottom/Left, Width/Height, Constraints) */}
             <div className="space-y-2 border-t border-slate-200 pt-3">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                     Position & Size ({viewport})
@@ -150,12 +225,13 @@ export default function LayoutProperties({
                         <input
                             type="number"
                             value={resolvedLayout.x ?? ""}
-                            onChange={(e) =>
-                                updateLayoutField(
-                                    "x",
-                                    e.target.value === "" ? "" : Number(e.target.value)
-                                )
-                            }
+                            onChange={(e) => {
+                                const val = e.target.value === "" ? "" : Number(e.target.value);
+                                updateLayoutField("x", val);
+                                if (val !== "" && isOffsetCapable) {
+                                    updateLayoutField("left", `${val}px`);
+                                }
+                            }}
                             placeholder="0"
                             className={inputCls}
                         />
@@ -167,16 +243,71 @@ export default function LayoutProperties({
                         <input
                             type="number"
                             value={resolvedLayout.y ?? ""}
-                            onChange={(e) =>
-                                updateLayoutField(
-                                    "y",
-                                    e.target.value === "" ? "" : Number(e.target.value)
-                                )
-                            }
+                            onChange={(e) => {
+                                const val = e.target.value === "" ? "" : Number(e.target.value);
+                                updateLayoutField("y", val);
+                                if (val !== "" && isOffsetCapable) {
+                                    updateLayoutField("top", `${val}px`);
+                                }
+                            }}
                             placeholder="0"
                             className={inputCls}
                         />
                     </div>
+
+                    {isOffsetCapable && (
+                        <>
+                            <div>
+                                <label className="mb-1 block text-[10px] font-semibold text-slate-500">
+                                    Top
+                                </label>
+                                <input
+                                    type="text"
+                                    value={resolvedLayout.top ?? ""}
+                                    onChange={(e) => updateLayoutField("top", e.target.value)}
+                                    placeholder="auto / 16px"
+                                    className={inputCls}
+                                />
+                            </div>
+                            <div>
+                                <label className="mb-1 block text-[10px] font-semibold text-slate-500">
+                                    Right
+                                </label>
+                                <input
+                                    type="text"
+                                    value={resolvedLayout.right ?? ""}
+                                    onChange={(e) => updateLayoutField("right", e.target.value)}
+                                    placeholder="auto"
+                                    className={inputCls}
+                                />
+                            </div>
+                            <div>
+                                <label className="mb-1 block text-[10px] font-semibold text-slate-500">
+                                    Bottom
+                                </label>
+                                <input
+                                    type="text"
+                                    value={resolvedLayout.bottom ?? ""}
+                                    onChange={(e) => updateLayoutField("bottom", e.target.value)}
+                                    placeholder="auto"
+                                    className={inputCls}
+                                />
+                            </div>
+                            <div>
+                                <label className="mb-1 block text-[10px] font-semibold text-slate-500">
+                                    Left
+                                </label>
+                                <input
+                                    type="text"
+                                    value={resolvedLayout.left ?? ""}
+                                    onChange={(e) => updateLayoutField("left", e.target.value)}
+                                    placeholder="auto / 24px"
+                                    className={inputCls}
+                                />
+                            </div>
+                        </>
+                    )}
+
                     <div>
                         <label className="mb-1 block text-[10px] font-semibold text-slate-500">
                             Width
@@ -201,6 +332,77 @@ export default function LayoutProperties({
                             className={inputCls}
                         />
                     </div>
+                    <div>
+                        <label className="mb-1 block text-[10px] font-semibold text-slate-500">
+                            Min Width
+                        </label>
+                        <input
+                            type="text"
+                            value={resolvedLayout.minWidth ?? ""}
+                            onChange={(e) => updateLayoutField("minWidth", e.target.value)}
+                            placeholder="24px"
+                            className={inputCls}
+                        />
+                    </div>
+                    <div>
+                        <label className="mb-1 block text-[10px] font-semibold text-slate-500">
+                            Max Width
+                        </label>
+                        <input
+                            type="text"
+                            value={resolvedLayout.maxWidth ?? ""}
+                            onChange={(e) => updateLayoutField("maxWidth", e.target.value)}
+                            placeholder="none / 600px"
+                            className={inputCls}
+                        />
+                    </div>
+                    <div>
+                        <label className="mb-1 block text-[10px] font-semibold text-slate-500">
+                            Min Height
+                        </label>
+                        <input
+                            type="text"
+                            value={resolvedLayout.minHeight ?? ""}
+                            onChange={(e) => updateLayoutField("minHeight", e.target.value)}
+                            placeholder="20px"
+                            className={inputCls}
+                        />
+                    </div>
+                    <div>
+                        <label className="mb-1 block text-[10px] font-semibold text-slate-500">
+                            Max Height
+                        </label>
+                        <input
+                            type="text"
+                            value={resolvedLayout.maxHeight ?? ""}
+                            onChange={(e) => updateLayoutField("maxHeight", e.target.value)}
+                            placeholder="none / 480px"
+                            className={inputCls}
+                        />
+                    </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-1.5 pt-1">
+                    <label className="flex cursor-pointer items-center justify-between rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-700">
+                        <span>Lock aspect ratio (or hold Shift)</span>
+                        <input
+                            type="checkbox"
+                            checked={Boolean(resolvedLayout.lockAspectRatio)}
+                            onChange={(e) => updateLayoutField("lockAspectRatio", e.target.checked)}
+                            className="h-3.5 w-3.5 accent-[#EA580C]"
+                        />
+                    </label>
+                    <label className="flex cursor-pointer items-center justify-between rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-700">
+                        <span>Constrain within parent bounds</span>
+                        <input
+                            type="checkbox"
+                            checked={resolvedLayout.constrainToParent !== false}
+                            onChange={(e) =>
+                                updateLayoutField("constrainToParent", e.target.checked)
+                            }
+                            className="h-3.5 w-3.5 accent-[#EA580C]"
+                        />
+                    </label>
                 </div>
             </div>
 

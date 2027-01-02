@@ -1156,6 +1156,235 @@ try {
         assert.ok(html.includes("top:88px") || html.includes("top: 88px"));
     });
 
+    // -------------------------------------------------------------------------
+    // 14. Phase 1: 8-Direction Resize, Constraints, Positioning & Parent Safety
+    // -------------------------------------------------------------------------
+    await test("Admin Studio Phase 1: 8-way resize, aspect/min/max/parent constraints, 5 positioning modes & isolated child resizing", async () => {
+        const {
+            normalizeStudioConfig,
+            insertStudioItem,
+            updateStudioNode,
+            applyViewportProjection,
+        } = studioTreeMod;
+        const {
+            resolveNodeLayoutForViewport,
+            patchNodeLayoutForViewport,
+            resolveEffectivePosition,
+            getParentNodeId,
+            getNodeBreadcrumbTrail,
+        } = studioLayoutMod;
+        const { computeEightWayResize, computeConstrainedDrag } = studioCanvasMathMod;
+
+        // 1. 8-direction resize verification & constraint enforcement
+        const seRes = computeEightWayResize({
+            handle: "se",
+            startWidth: 200,
+            startHeight: 100,
+            startX: 40,
+            startY: 20,
+            deltaX: 60,
+            deltaY: 20,
+            shiftKey: true, // lock 2:1 aspect ratio (width-dominant)
+            snapToGrid: true,
+        });
+        assert.equal(seRes.width, 260);
+        assert.equal(seRes.height, 130); // locked 2:1 aspect
+
+        const seHeightDom = computeEightWayResize({
+            handle: "se",
+            startWidth: 200,
+            startHeight: 100,
+            deltaX: 20,
+            deltaY: 40,
+            shiftKey: true, // height-dominant (+40% height -> width scales to 280)
+            snapToGrid: true,
+        });
+        assert.equal(seHeightDom.width, 280);
+        assert.equal(seHeightDom.height, 140);
+
+        const nwRes = computeEightWayResize({
+            handle: "nw",
+            startWidth: 200,
+            startHeight: 100,
+            startX: 100,
+            startY: 80,
+            deltaX: -40,
+            deltaY: -20,
+            isPositioned: true,
+            startLayout: { minWidth: "80px", maxWidth: "260px", minHeight: "40px", maxHeight: "150px" },
+            parentBox: { width: 800, height: 600 },
+            constrainToParent: true,
+        });
+        assert.equal(nwRes.width, 240);
+        assert.equal(nwRes.height, 120);
+        assert.equal(nwRes.x, 60);
+        assert.equal(nwRes.y, 60);
+        assert.equal(nwRes.patch.left, "60px");
+        assert.equal(nwRes.patch.top, "60px");
+
+        // Bounds clamping: max-width & parent bounds
+        const maxClamped = computeEightWayResize({
+            handle: "e",
+            startWidth: 200,
+            startHeight: 100,
+            deltaX: 500,
+            startLayout: { maxWidth: "320px" },
+            parentBox: { width: 300, height: 400 },
+            constrainToParent: true,
+        });
+        assert.equal(maxClamped.width, 300);
+
+        const dragged = computeConstrainedDrag({
+            startX: 20,
+            startY: 20,
+            deltaX: 500,
+            deltaY: -40,
+            elementWidth: 100,
+            elementHeight: 40,
+            parentBox: { width: 300, height: 200 },
+            constrainToParent: true,
+        });
+        assert.equal(dragged.x, 200);
+        assert.equal(dragged.y, 0);
+
+        // 2. Positioning helper modes (static, relative, absolute, sticky, fixed)
+        assert.equal(resolveEffectivePosition({ position: "sticky" }), "sticky");
+        assert.equal(resolveEffectivePosition({ position: "fixed" }), "fixed");
+        assert.equal(resolveEffectivePosition({ position: "relative" }), "relative");
+        assert.equal(resolveEffectivePosition({ mode: "absolute" }), "absolute");
+        assert.equal(resolveEffectivePosition({}), "static");
+
+        // 3. Resize different element types (image, button, text, container, navbar child) without resizing parent
+        let cfg = normalizeStudioConfig(
+            { navbar: { logoName: "PhaseOne", logoImg: "https://example.com/logo.png" } },
+            "Phase One Template"
+        );
+        const contRes = insertStudioItem(cfg, {
+            category: "containers",
+            itemId: "container",
+            pageId: "home",
+        });
+        cfg = contRes.nextConfig;
+        const contId = contRes.selectedNodeId;
+        const contSecId = contId.split(":")[2];
+        cfg = updateStudioNode(cfg, contId, (c) => {
+            patchNodeLayoutForViewport(c, "desktop", {
+                width: "960px",
+                minHeight: "420px",
+                position: "relative",
+            });
+        });
+
+        const imgIns = insertStudioItem(cfg, {
+            category: "elements",
+            itemId: "image",
+            pageId: "home",
+            targetNodeId: contId,
+        });
+        cfg = imgIns.nextConfig;
+        const btnIns = insertStudioItem(cfg, {
+            category: "elements",
+            itemId: "button",
+            pageId: "home",
+            targetNodeId: contId,
+        });
+        cfg = btnIns.nextConfig;
+        const txtIns = insertStudioItem(cfg, {
+            category: "elements",
+            itemId: "heading",
+            pageId: "home",
+            targetNodeId: contId,
+        });
+        cfg = txtIns.nextConfig;
+
+        // Resize Image, Button, Text & Navbar Logo individually
+        cfg = updateStudioNode(cfg, imgIns.selectedNodeId, (el) => {
+            patchNodeLayoutForViewport(el, "desktop", {
+                position: "relative",
+                width: "260px",
+                height: "140px",
+                top: "12px",
+                left: "16px",
+                zIndex: 4,
+            });
+        });
+        cfg = updateStudioNode(cfg, btnIns.selectedNodeId, (el) => {
+            patchNodeLayoutForViewport(el, "desktop", {
+                position: "sticky",
+                width: "210px",
+                height: "48px",
+                top: "10px",
+            });
+        });
+        cfg = updateStudioNode(cfg, txtIns.selectedNodeId, (el) => {
+            patchNodeLayoutForViewport(el, "desktop", {
+                position: "fixed",
+                width: "340px",
+                height: "64px",
+                right: "24px",
+                bottom: "24px",
+                zIndex: 30,
+            });
+        });
+        cfg = updateStudioNode(cfg, "element:home:navbar:nav-logo", (el) => {
+            patchNodeLayoutForViewport(el, "desktop", {
+                width: "56px",
+                height: "56px",
+            });
+        });
+
+        // Confirm parent Container & Navbar dimensions were NOT modified by child resizes
+        const containerNode = cfg.pages[0].custom[contSecId];
+        assert.equal(resolveNodeLayoutForViewport(containerNode, "desktop").width, "960px");
+        assert.equal(resolveNodeLayoutForViewport(containerNode, "desktop").minHeight, "420px");
+        assert.equal(resolveNodeLayoutForViewport(cfg.navbar, "desktop").minHeight, "72px");
+
+        // Confirm parent breadcrumb & Select Parent resolution
+        assert.equal(getParentNodeId(imgIns.selectedNodeId), contId);
+        assert.equal(getParentNodeId("element:home:navbar:nav-links:nav-link-home-1"), "element:home:navbar:nav-links");
+        const trail = getNodeBreadcrumbTrail(cfg, "element:home:navbar:nav-links:nav-link-home-1", "PhaseOne Site");
+        assert.deepEqual(
+            trail.map((t) => t.nodeId),
+            [
+                "website",
+                "page:home",
+                "section:home:navbar",
+                "element:home:navbar:nav-links",
+                "element:home:navbar:nav-links:nav-link-home-1",
+            ]
+        );
+
+        // Verify live projection & rendering of all resized elements + positioning modes
+        const projected = applyViewportProjection(
+            {
+                storeName: "PhaseOne Site",
+                templateId: "business-pro",
+                navbar: cfg.navbar,
+                footer: cfg.footer,
+                theme: cfg.theme,
+                sections: cfg.pages[0].sections,
+                custom: cfg.pages[0].custom,
+            },
+            "desktop"
+        );
+        const html = renderToStaticMarkup(
+            React.createElement(
+                MemoryRouter,
+                null,
+                React.createElement(WebsiteRenderer, {
+                    templateSlug: "business-pro",
+                    config: projected,
+                    editor: true,
+                })
+            )
+        );
+        assert.ok(html.includes("width:260px") || html.includes("width: 260px"));
+        assert.ok(html.includes("height:140px") || html.includes("height: 140px"));
+        assert.ok(html.includes("position:sticky") || html.includes("position: sticky"));
+        assert.ok(html.includes("position:fixed") || html.includes("position: fixed"));
+        assert.ok(html.includes("width:56px") || html.includes("width: 56px"));
+    });
+
     console.log(results.join("\n"));
     console.log(`\n${passed}/${results.length} frontend architecture checks passed`);
 } finally {

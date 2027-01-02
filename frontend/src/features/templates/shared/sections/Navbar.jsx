@@ -259,6 +259,45 @@ function Navbar({
             ? `${v}px`
             : v;
 
+    const buildNavChildStyle = (node, { defaultAbsLeft, defaultAbsTop, includeStyles = true } = {}) => {
+        const lay = node?.layout || {};
+        const pos =
+            lay.position ||
+            (isAbsoluteNav || lay.mode === "absolute" ? "absolute" : "static");
+        const style = includeStyles ? { ...(node?.styles || {}) } : {};
+
+        if (lay.width !== undefined && lay.width !== "") style.width = fmtPx(lay.width);
+        if (lay.height !== undefined && lay.height !== "") style.height = fmtPx(lay.height);
+        if (lay.minWidth !== undefined && lay.minWidth !== "") style.minWidth = fmtPx(lay.minWidth);
+        if (lay.maxWidth !== undefined && lay.maxWidth !== "") style.maxWidth = fmtPx(lay.maxWidth);
+        if (lay.minHeight !== undefined && lay.minHeight !== "") style.minHeight = fmtPx(lay.minHeight);
+        if (lay.maxHeight !== undefined && lay.maxHeight !== "") style.maxHeight = fmtPx(lay.maxHeight);
+        if (lay.padding !== undefined && lay.padding !== "") style.padding = lay.padding;
+        if (lay.zIndex !== undefined && lay.zIndex !== "") style.zIndex = lay.zIndex;
+
+        if (pos !== "static") {
+            style.position = pos;
+            if (pos === "absolute" || isAbsoluteNav) {
+                style.left =
+                    lay.left !== undefined && lay.left !== ""
+                        ? fmtPx(lay.left)
+                        : fmtPx(lay.x ?? defaultAbsLeft);
+                style.top =
+                    lay.top !== undefined && lay.top !== ""
+                        ? fmtPx(lay.top)
+                        : fmtPx(lay.y ?? defaultAbsTop);
+            } else {
+                if (lay.left !== undefined && lay.left !== "") style.left = fmtPx(lay.left);
+                else if (lay.x !== undefined && lay.x !== "" && Number(lay.x) !== 0) style.left = fmtPx(lay.x);
+                if (lay.top !== undefined && lay.top !== "") style.top = fmtPx(lay.top);
+                else if (lay.y !== undefined && lay.y !== "" && Number(lay.y) !== 0) style.top = fmtPx(lay.y);
+            }
+            if (lay.right !== undefined && lay.right !== "") style.right = fmtPx(lay.right);
+            if (lay.bottom !== undefined && lay.bottom !== "") style.bottom = fmtPx(lay.bottom);
+        }
+        return style;
+    };
+
     const isAbsoluteNav =
         navbarLayout?.mode === "absolute" && Array.isArray(navbarChildren);
 
@@ -267,12 +306,7 @@ function Navbar({
             <button
                 type="button"
                 data-studio-navbar-child="nav-login"
-                style={{
-                    ...(loginNode?.styles || {}),
-                    width: fmtPx(loginNode?.layout?.width),
-                    height: fmtPx(loginNode?.layout?.height),
-                    padding: loginNode?.layout?.padding || undefined,
-                }}
+                style={buildNavChildStyle(loginNode, { defaultAbsLeft: 1160, defaultAbsTop: 18 })}
                 onClick={(e) => {
                     if (editor && loginNode) return selectNavChild(e, loginNode);
                     closeMenu();
@@ -286,12 +320,7 @@ function Navbar({
             <SmartLink
                 href={loginLink}
                 data-studio-navbar-child="nav-login"
-                style={{
-                    ...(loginNode?.styles || {}),
-                    width: fmtPx(loginNode?.layout?.width),
-                    height: fmtPx(loginNode?.layout?.height),
-                    padding: loginNode?.layout?.padding || undefined,
-                }}
+                style={buildNavChildStyle(loginNode, { defaultAbsLeft: 1160, defaultAbsTop: 18 })}
                 onClick={(e) => selectNavChild(e, loginNode)}
                 className={`${loginRadius} px-3.5 py-2 text-xs sm:text-sm font-semibold ${loginBackgroundColorClass} ${loginColorClass} transition ${loginHoverBackgroundColorClass} ${childRing("nav-login")}`}
             >
@@ -304,12 +333,7 @@ function Navbar({
             <button
                 type="button"
                 data-studio-navbar-child="nav-signup"
-                style={{
-                    ...(signupNode?.styles || {}),
-                    width: fmtPx(signupNode?.layout?.width),
-                    height: fmtPx(signupNode?.layout?.height),
-                    padding: signupNode?.layout?.padding || undefined,
-                }}
+                style={buildNavChildStyle(signupNode, { defaultAbsLeft: 1268, defaultAbsTop: 18 })}
                 onClick={(e) => {
                     if (editor && signupNode) return selectNavChild(e, signupNode);
                     closeMenu();
@@ -323,12 +347,7 @@ function Navbar({
             <SmartLink
                 href={signUpLink}
                 data-studio-navbar-child="nav-signup"
-                style={{
-                    ...(signupNode?.styles || {}),
-                    width: fmtPx(signupNode?.layout?.width),
-                    height: fmtPx(signupNode?.layout?.height),
-                    padding: signupNode?.layout?.padding || undefined,
-                }}
+                style={buildNavChildStyle(signupNode, { defaultAbsLeft: 1268, defaultAbsTop: 18 })}
                 onClick={(e) => selectNavChild(e, signupNode)}
                 className={`${signupRadius} ${signUpBackgroundColorClass} px-4.5 py-2 text-xs sm:text-sm font-semibold ${signUpColorClass} shadow-md transition ${signUpHoverBackgroundColorClass} ${childRing("nav-signup")}`}
             >
@@ -367,15 +386,7 @@ function Navbar({
                                 alt="Logo"
                                 data-studio-navbar-child="nav-logo"
                                 onClick={(e) => selectNavChild(e, logoNode)}
-                                style={{
-                                    position: "absolute",
-                                    left: fmtPx(logoNode?.layout?.x ?? 24),
-                                    top: fmtPx(logoNode?.layout?.y ?? 18),
-                                    width: fmtPx(logoNode?.layout?.width ?? 40),
-                                    height: fmtPx(logoNode?.layout?.height ?? 40),
-                                    borderRadius: logoNode?.styles?.borderRadius || undefined,
-                                    opacity: logoNode?.styles?.opacity || undefined,
-                                }}
+                                style={buildNavChildStyle(logoNode, { defaultAbsLeft: 24, defaultAbsTop: 18 })}
                                 className={`cursor-pointer object-contain ${childRing("nav-logo")}`}
                             />
                         )}
@@ -383,12 +394,7 @@ function Navbar({
                             <span
                                 data-studio-navbar-child="nav-brand"
                                 onClick={(e) => selectNavChild(e, brandNode)}
-                                style={{
-                                    position: "absolute",
-                                    left: fmtPx(brandNode?.layout?.x ?? 76),
-                                    top: fmtPx(brandNode?.layout?.y ?? 20),
-                                    ...(brandNode?.styles || {}),
-                                }}
+                                style={buildNavChildStyle(brandNode, { defaultAbsLeft: 76, defaultAbsTop: 20 })}
                                 className={`cursor-pointer text-lg font-bold tracking-tight ${logoColorClass} ${childRing("nav-brand")}`}
                             >
                                 {logoName}
@@ -399,9 +405,7 @@ function Navbar({
                                 data-studio-navbar-child="nav-links"
                                 onClick={(e) => selectNavChild(e, linksGroupNode)}
                                 style={{
-                                    position: "absolute",
-                                    left: fmtPx(linksGroupNode?.layout?.x ?? 340),
-                                    top: fmtPx(linksGroupNode?.layout?.y ?? 22),
+                                    ...buildNavChildStyle(linksGroupNode, { defaultAbsLeft: 340, defaultAbsTop: 22 }),
                                     gap: linksGroupNode?.layout?.gap || "24px",
                                 }}
                                 className={`hidden @xl:flex items-center ${childRing("nav-links")}`}
@@ -416,7 +420,7 @@ function Navbar({
                                             key={lid}
                                             href={link.href}
                                             data-studio-navbar-link={lid}
-                                            style={linkChild?.styles || undefined}
+                                            style={buildNavChildStyle(linkChild, { includeStyles: true })}
                                             onClick={(e) =>
                                                 selectNavChild(e, {
                                                     ...(linkChild || {
@@ -435,28 +439,8 @@ function Navbar({
                                 })}
                             </div>
                         )}
-                        {loginButton && (
-                            <div
-                                style={{
-                                    position: "absolute",
-                                    left: fmtPx(loginNode?.layout?.x ?? 1160),
-                                    top: fmtPx(loginNode?.layout?.y ?? 18),
-                                }}
-                            >
-                                {loginButton}
-                            </div>
-                        )}
-                        {signUpButton && (
-                            <div
-                                style={{
-                                    position: "absolute",
-                                    left: fmtPx(signupNode?.layout?.x ?? 1268),
-                                    top: fmtPx(signupNode?.layout?.y ?? 18),
-                                }}
-                            >
-                                {signUpButton}
-                            </div>
-                        )}
+                        {loginButton}
+                        {signUpButton}
                     </div>
                 ) : (
                 <div
@@ -475,6 +459,7 @@ function Navbar({
                                 href={logoLink}
                                 data-studio-navbar-child="nav-logo"
                                 onClick={(e) => selectNavChild(e, logoNode)}
+                                style={buildNavChildStyle(logoNode, { includeStyles: false })}
                                 className={`inline-flex shrink-0 items-center ${childRing("nav-logo")}`}
                             >
                                 <img
@@ -495,10 +480,7 @@ function Navbar({
                                 href={logoLink}
                                 data-studio-navbar-child="nav-brand"
                                 onClick={(e) => selectNavChild(e, brandNode)}
-                                style={{
-                                    ...(brandNode?.styles || {}),
-                                    width: fmtPx(brandNode?.layout?.width),
-                                }}
+                                style={buildNavChildStyle(brandNode)}
                                 className={`${logoSizes.text} font-bold tracking-tight truncate max-w-[110px] sm:max-w-none ${logoColorClass} ${childRing("nav-brand")}`}
                             >
                                 {logoName}
@@ -512,6 +494,7 @@ function Navbar({
                             data-studio-navbar-child="nav-links"
                             onClick={(e) => selectNavChild(e, linksGroupNode)}
                             style={{
+                                ...buildNavChildStyle(linksGroupNode),
                                 gap: linksGroupNode?.layout?.gap || undefined,
                                 justifyContent: linksGroupNode?.layout?.justifyContent || undefined,
                             }}

@@ -7,7 +7,7 @@
 // 4. Screen-Space SelectionOverlay (ResizeObserver + getBoundingClientRect + smart guides)
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Minimize2, Home, FileText } from "lucide-react";
+import { Minimize2, Home, FileText, ChevronRight, ArrowUpLeft } from "lucide-react";
 import WebsiteRenderer from "../../templates/runtime/WebsiteRenderer";
 import {
     hasStudioDrag,
@@ -18,11 +18,18 @@ import SelectionOverlay from "./SelectionOverlay";
 import MultiSelection from "./MultiSelection";
 import CanvasToolbar from "./CanvasToolbar";
 import CanvasViewport from "./CanvasViewport";
-import { isArtboardInViewport } from "./canvasMath";
-import { applyViewportProjection } from "../utils/treeUtils";
+import {
+    computeConstrainedDrag,
+    isArtboardInViewport,
+    parseCssLengthPx,
+} from "./canvasMath";
+import { applyViewportProjection, getStudioNodeData } from "../utils/treeUtils";
 
 import {
+    getNodeBreadcrumbTrail,
+    getParentNodeId,
     patchNodeLayoutForViewport,
+    resolveEffectivePosition,
     resolveNodeLayoutForViewport,
 } from "../utils/layoutEngine";
 
@@ -97,6 +104,10 @@ export default function CanvasRenderer({
     onMutateChildElement,
     onMoveSection,
     onUpdateSelectedNode,
+    onBeginInteraction,
+    onPreviewSelectedNode,
+    onCommitInteraction,
+    onCancelInteraction,
     onCopySelected,
     onPasteClipboard,
     onDuplicateSelected,
@@ -111,6 +122,8 @@ export default function CanvasRenderer({
 
     const viewportElRef = useRef(null);
     const stageRef = useRef(null);
+    const directDragRef = useRef(null);
+    const suppressNextClickRef = useRef(false);
 
     const activeSectionId = useMemo(() => {
         if (!selectedNodeId) return null;
@@ -128,7 +141,7 @@ export default function CanvasRenderer({
             return {
                 type: "child",
                 sectionId: parts[2],
-                elementId: parts[3],
+                elementId: parts[4] || parts[3],
             };
         }
         if (parts[0] === "section") {
@@ -293,34 +306,209 @@ export default function CanvasRenderer({
         return selectedNodeId;
     }, [selectedNodeId, activePage]);
 
+    const selectedNodeData = useMemo(
+        () => getStudioNodeData(studioConfig, selectedNodeId),
+        [selectedNodeId, studioConfig]
+    );
+
+    const selectedNodeLayout = useMemo(
+        () =>
+            selectedNodeData
+                ? resolveNodeLayoutForViewport(selectedNodeData, viewport)
+                : null,
+        [selectedNodeData, viewport]
+    );
+
+    const parentNodeId = useMemo(
+        () => getParentNodeId(selectedNodeId),
+        [selectedNodeId]
+    );
+
+    const breadcrumbTrail = useMemo(
+        () =>
+            getNodeBreadcrumbTrail(
+                studioConfig,
+                selectedNodeId,
+                templateMeta?.name || "Website"
+            ),
+        [selectedNodeId, studioConfig, templateMeta?.name]
+    );
+
     const handleResizeBox = useCallback(
         (boxPatch) => {
             if (!selectedNodeId || !boxPatch) return;
-            onUpdateSelectedNode?.(selectedNodeId, (target) => {
+            const updater = onPreviewSelectedNode || onUpdateSelectedNode;
+            updater?.(selectedNodeId, (target) => {
                 patchNodeLayoutForViewport(target, viewport, boxPatch);
             });
         },
-        [onUpdateSelectedNode, selectedNodeId, viewport]
+        [onPreviewSelectedNode, onUpdateSelectedNode, selectedNodeId, viewport]
     );
 
     const handleRepositionElement = useCallback(
-        ({ deltaX, deltaY }) => {
-            if (!selectedNodeId) return;
-            onUpdateSelectedNode?.(selectedNodeId, (target) => {
+        ({ x, y }, overrideNodeId = null) => {
+            const targetId = overrideNodeId || selectedNodeId;
+            if (!targetId) return;
+            const updater = onPreviewSelectedNode || onUpdateSelectedNode;
+            updater?.(targetId, (target) => {
                 const cur = resolveNodeLayoutForViewport(target, viewport);
-                const nextX = Math.round(Number(cur.x || 0) + deltaX);
-                const nextY = Math.round(Number(cur.y || 0) + deltaY);
+                const nextPos =
+                    cur.position && cur.position !== "static"
+                        ? cur.position
+                        : "absolute";
                 patchNodeLayoutForViewport(target, viewport, {
-                    mode: "absolute",
-                    x: nextX,
-                    y: nextY,
+                    mode: nextPos === "absolute" ? "absolute" : cur.mode || "flex",
+                    position: nextPos,
+                    x,
+                    y,
+                    left: `${x}px`,
+                    top: `${y}px`,
                 });
             });
         },
-        [onUpdateSelectedNode, selectedNodeId, viewport]
+        [onPreviewSelectedNode, onUpdateSelectedNode, selectedNodeId, viewport]
     );
 
     const canReposition = Boolean(selectedNodeId?.startsWith("element:"));
+
+    useEffect(() => {
+        const onKeyDown = (e) => {
+            if (e.key === "Escape" && directDragRef.current) {
+                e.preventDefault();
+                e.stopPropagation();
+                directDragRef.current = null;
+                suppressNextClickRef.current = false;
+                onCancelInteraction?.();
+            }
+        };
+        window.addEventListener("keydown", onKeyDown, true);
+        return () => window.removeEventListener("keydown", onKeyDown, true);
+    }, [onCancelInteraction]);
+
+    const handleArtboardPointerDown = (pageId) => (e) => {
+        if (e.button !== 0 || panMode) return;
+        const targetEl = e.target.closest?.(
+            "[data-studio-navbar-link], [data-studio-navbar-child], [data-studio-child]"
+        );
+        if (!targetEl) return;
+
+        let candidateNodeId = null;
+        if (targetEl.hasAttribute("data-studio-navbar-link")) {
+            candidateNodeId = `element:${pageId}:navbar:nav-links:${targetEl.getAttribute(
+                "data-studio-navbar-link"
+            )}`;
+        } else if (targetEl.hasAttribute("data-studio-navbar-child")) {
+            candidateNodeId = `element:${pageId}:navbar:${targetEl.getAttribute(
+                "data-studio-navbar-child"
+            )}`;
+        } else if (targetEl.hasAttribute("data-studio-child")) {
+            const contEl = targetEl.closest?.("[data-studio-container]");
+            const secId = contEl?.getAttribute("data-studio-container");
+            if (secId) {
+                candidateNodeId = `element:${pageId}:${secId}:${targetEl.getAttribute(
+                    "data-studio-child"
+                )}`;
+            }
+        }
+        if (!candidateNodeId) return;
+
+        const nodeData = getStudioNodeData(studioConfig, candidateNodeId);
+        if (!nodeData || nodeData.locked) return;
+        const layout = resolveNodeLayoutForViewport(nodeData, viewport);
+        if (resolveEffectivePosition(layout) === "static") return;
+
+        const scale = Math.max(0.25, Number(zoom || 100) / 100);
+        const elRect = targetEl.getBoundingClientRect();
+        const parentEl =
+            targetEl.parentElement?.closest?.(
+                "[data-studio-container], #sec-navbar, [data-artboard-id]"
+            ) || targetEl.parentElement;
+        const parentRect = parentEl?.getBoundingClientRect();
+
+        directDragRef.current = {
+            pointerId: e.pointerId,
+            nodeId: candidateNodeId,
+            clientStartX: e.clientX,
+            clientStartY: e.clientY,
+            thresholdMet: false,
+            scale,
+            startXCoord:
+                parseCssLengthPx(layout.left, null) ??
+                (Number.isFinite(Number(layout.x)) ? Number(layout.x) : 0),
+            startYCoord:
+                parseCssLengthPx(layout.top, null) ??
+                (Number.isFinite(Number(layout.y)) ? Number(layout.y) : 0),
+            elementWidth: Math.round(elRect.width / scale),
+            elementHeight: Math.round(elRect.height / scale),
+            parentBox: parentRect
+                ? {
+                      width: Math.max(24, Math.round(parentRect.width / scale)),
+                      height: Math.max(20, Math.round(parentRect.height / scale)),
+                  }
+                : null,
+            constrainToParent: layout.constrainToParent !== false,
+        };
+    };
+
+    const handleArtboardPointerMove = (e) => {
+        const drag = directDragRef.current;
+        if (!drag || drag.pointerId !== e.pointerId) return;
+        const dist = Math.hypot(
+            e.clientX - drag.clientStartX,
+            e.clientY - drag.clientStartY
+        );
+        if (!drag.thresholdMet) {
+            if (dist < 4) return;
+            drag.thresholdMet = true;
+            e.currentTarget.setPointerCapture?.(e.pointerId);
+            if (selectedNodeId !== drag.nodeId) {
+                onSelectNode?.(drag.nodeId);
+            }
+            onBeginInteraction?.();
+        }
+
+        const dx = (e.clientX - drag.clientStartX) / drag.scale;
+        const dy = (e.clientY - drag.clientStartY) / drag.scale;
+        const { x, y } = computeConstrainedDrag({
+            startX: drag.startXCoord,
+            startY: drag.startYCoord,
+            deltaX: dx,
+            deltaY: dy,
+            elementWidth: drag.elementWidth,
+            elementHeight: drag.elementHeight,
+            parentBox: drag.parentBox,
+            constrainToParent: drag.constrainToParent,
+            snapToGrid,
+        });
+        handleRepositionElement({ x, y }, drag.nodeId);
+    };
+
+    const handleArtboardPointerUp = (e) => {
+        const drag = directDragRef.current;
+        if (!drag || drag.pointerId !== e.pointerId) return;
+        const didMutate = drag.thresholdMet;
+        directDragRef.current = null;
+        try {
+            e.currentTarget.releasePointerCapture?.(e.pointerId);
+        } catch {
+            // ignore
+        }
+        if (didMutate) {
+            suppressNextClickRef.current = true;
+            setTimeout(() => {
+                suppressNextClickRef.current = false;
+            }, 0);
+            onCommitInteraction?.();
+        }
+    };
+
+    const handleArtboardClickCapture = (e) => {
+        if (suppressNextClickRef.current) {
+            e.preventDefault();
+            e.stopPropagation();
+            suppressNextClickRef.current = false;
+        }
+    };
 
     const handleDropOnSectionEdge = (pageId) => (payload, anchorSectionId, position) => {
         if (!payload) return;
@@ -485,6 +673,51 @@ export default function CanvasRenderer({
                 onOpenFullscreen={() => onToggleFullscreen?.(true)}
             />
 
+            {breadcrumbTrail.length > 0 && (
+                <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/90 px-3 py-1 text-[11px]">
+                    <nav
+                        aria-label="Selection hierarchy breadcrumb"
+                        className="flex min-w-0 flex-wrap items-center gap-1"
+                    >
+                        {breadcrumbTrail.map((crumb, idx) => {
+                            const isLast = idx === breadcrumbTrail.length - 1;
+                            return (
+                                <span
+                                    key={crumb.nodeId}
+                                    className="inline-flex items-center gap-1"
+                                >
+                                    {idx > 0 && (
+                                        <ChevronRight size={11} className="text-slate-400" />
+                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={() => onSelectNode?.(crumb.nodeId)}
+                                        className={`truncate rounded px-1.5 py-0.5 transition ${
+                                            isLast
+                                                ? "bg-orange-100/80 font-bold text-[#EA580C]"
+                                                : "font-medium text-slate-600 hover:bg-white hover:text-slate-900"
+                                        }`}
+                                    >
+                                        {crumb.label}
+                                    </button>
+                                </span>
+                            );
+                        })}
+                    </nav>
+                    {parentNodeId && (
+                        <button
+                            type="button"
+                            onClick={() => onSelectNode?.(parentNodeId)}
+                            title="Select Parent Element"
+                            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-600 transition hover:border-orange-300 hover:text-[#EA580C]"
+                        >
+                            <ArrowUpLeft size={11} />
+                            Select Parent
+                        </button>
+                    )}
+                </div>
+            )}
+
             {selectedNodeIds.length > 1 && (
                 <div className="border-b border-slate-200 bg-slate-900 px-3 py-1.5">
                     <MultiSelection
@@ -518,7 +751,9 @@ export default function CanvasRenderer({
                         <SelectionOverlay
                             viewportElRef={viewportElRef}
                             selectedNodeId={selectedNodeId}
+                            selectedNodeLayout={selectedNodeLayout}
                             selectedLabel={selectedOverlayLabel}
+                            parentNodeId={parentNodeId}
                             zoom={zoom}
                             panX={panX}
                             panY={panY}
@@ -529,10 +764,14 @@ export default function CanvasRenderer({
                             canMove={canMoveSelected}
                             canReposition={canReposition}
                             canDelete={canDeleteSelected}
+                            onSelectParent={(pid) => onSelectNode?.(pid)}
                             onCopy={() => onCopySelected?.()}
                             onDuplicate={() => onDuplicateSelected?.()}
                             onSaveToLibrary={() => onSaveSectionToLibrary?.(activeSectionId)}
+                            onBeginInteraction={onBeginInteraction}
                             onReposition={handleRepositionElement}
+                            onCommitInteraction={onCommitInteraction}
+                            onCancelInteraction={onCancelInteraction}
                             onMoveUp={() =>
                                 onMoveSection?.(activePage?.id, activeSectionId, "up")
                             }
@@ -598,6 +837,11 @@ export default function CanvasRenderer({
                                 {/* Artboard Container with container-type: inline-size */}
                                 <div
                                     data-artboard-id={page.id}
+                                    onPointerDown={handleArtboardPointerDown(page.id)}
+                                    onPointerMove={handleArtboardPointerMove}
+                                    onPointerUp={handleArtboardPointerUp}
+                                    onPointerCancel={handleArtboardPointerUp}
+                                    onClickCapture={handleArtboardClickCapture}
                                     style={{
                                         width: `${artboardWidthPx}px`,
                                         containerType: "inline-size",

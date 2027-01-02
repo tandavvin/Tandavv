@@ -37,6 +37,10 @@ export default function StudioCanvas({ studio }) {
         mutateChildElement,
         moveSection,
         updateSelectedNode,
+        beginNodeInteraction,
+        previewSelectedNode,
+        commitNodeInteraction,
+        cancelNodeInteraction,
         copySelected,
         pasteClipboard,
         duplicateSelected,
@@ -81,6 +85,10 @@ export default function StudioCanvas({ studio }) {
                 onMutateChildElement={mutateChildElement}
                 onMoveSection={moveSection}
                 onUpdateSelectedNode={updateSelectedNode}
+                onBeginInteraction={beginNodeInteraction}
+                onPreviewSelectedNode={previewSelectedNode}
+                onCommitInteraction={commitNodeInteraction}
+                onCancelInteraction={cancelNodeInteraction}
                 onCopySelected={copySelected}
                 onPasteClipboard={pasteClipboard}
                 onDuplicateSelected={duplicateSelected}

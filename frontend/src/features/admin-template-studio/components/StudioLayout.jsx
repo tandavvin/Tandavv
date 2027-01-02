@@ -7,6 +7,7 @@ import StudioLeftPanel from "./StudioLeftPanel";
 import StudioCanvas from "./StudioCanvas";
 import StudioRightPanel from "./StudioRightPanel";
 import MultiPageOverviewModal from "../page-manager/MultiPageOverviewModal";
+import { getParentNodeId } from "../utils/layoutEngine";
 
 function isEditableElement(target) {
     if (!target || !(target instanceof HTMLElement)) return false;
@@ -38,6 +39,9 @@ export default function StudioLayout({ studio, onBack }) {
         duplicateSelected,
         selectAllOnPage,
         deleteSelectedNodes,
+        selectedNodeId,
+        selectedNodeIds,
+        clearMultiSelection,
         saveDraft,
         zoom,
         setZoom,
@@ -145,6 +149,19 @@ export default function StudioLayout({ studio, onBack }) {
                 setZoom?.(100);
                 return;
             }
+            if (e.key === "Escape") {
+                if (selectedNodeIds?.length > 1) {
+                    e.preventDefault();
+                    clearMultiSelection?.();
+                    return;
+                }
+                const parentId = getParentNodeId(selectedNodeId);
+                if (parentId) {
+                    e.preventDefault();
+                    selectNode?.(parentId);
+                }
+                return;
+            }
             if (e.key === "Delete" || e.key === "Backspace") {
                 e.preventDefault();
                 deleteSelectedNodes?.();
@@ -154,6 +171,7 @@ export default function StudioLayout({ studio, onBack }) {
         window.addEventListener("keydown", handleKeyDown);
         return () => window.removeEventListener("keydown", handleKeyDown);
     }, [
+        clearMultiSelection,
         copySelected,
         cutSelected,
         deleteSelectedNodes,
@@ -162,6 +180,9 @@ export default function StudioLayout({ studio, onBack }) {
         redo,
         saveDraft,
         selectAllOnPage,
+        selectNode,
+        selectedNodeId,
+        selectedNodeIds,
         setZoom,
         undo,
         zoom,

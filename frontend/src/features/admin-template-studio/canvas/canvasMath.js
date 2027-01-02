@@ -172,3 +172,185 @@ export function isArtboardInViewport({ artboardRect, viewportRect, margin = 320 
         artboardRect.top > viewportRect.bottom + margin
     );
 }
+
+/**
+ * Parse a pixel CSS value like "120px" or numeric `120`. Returns fallback for "auto"/"%".
+ */
+export function parseCssLengthPx(value, fallback = null) {
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+    if (typeof value !== "string") return fallback;
+    const trimmed = value.trim().toLowerCase();
+    if (!trimmed || trimmed === "auto" || trimmed.endsWith("%")) return fallback;
+    const match = trimmed.match(/^(-?\d+(?:\.\d+)?)(px)?$/);
+    if (!match) return fallback;
+    const parsed = Number(match[1]);
+    return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+/**
+ * Resolve numeric dimension bounds from a node's layout.
+ */
+export function resolveDimensionBounds(layout = {}, defaults = {}) {
+    const minW = Math.max(8, parseCssLengthPx(layout?.minWidth, defaults.minWidth ?? 24) ?? 24);
+    const maxW = Math.max(minW, parseCssLengthPx(layout?.maxWidth, defaults.maxWidth ?? Infinity) ?? Infinity);
+    const minH = Math.max(8, parseCssLengthPx(layout?.minHeight, defaults.minHeight ?? 20) ?? 20);
+    const maxH = Math.max(minH, parseCssLengthPx(layout?.maxHeight, defaults.maxHeight ?? Infinity) ?? Infinity);
+    return {
+        minWidth: minW,
+        maxWidth: maxW,
+        minHeight: minH,
+        maxHeight: maxH,
+    };
+}
+
+/**
+ * Generic 8-direction resize calculation ("n","s","e","w","ne","nw","se","sw")
+ * supporting min/max bounds, parent boundary clamping, and Shift/aspect-ratio locking.
+ */
+export function computeEightWayResize({
+    handle = "se",
+    startWidth = 100,
+    startHeight = 40,
+    startX = 0,
+    startY = 0,
+    deltaX = 0,
+    deltaY = 0,
+    startLayout = {},
+    parentBox = null,
+    isPositioned = false,
+    constrainToParent = false,
+    lockAspectRatio = false,
+    shiftKey = false,
+    snapToGrid = true,
+    gridStep = 4,
+}) {
+    const snap = (v) => (snapToGrid ? Math.round(v / gridStep) * gridStep : Math.round(v));
+    const bounds = resolveDimensionBounds(startLayout);
+
+    const hasW = handle.includes("w");
+    const hasE = handle.includes("e");
+    const hasN = handle.includes("n");
+    const hasS = handle.includes("s");
+    const isCorner = (hasW || hasE) && (hasN || hasS);
+    const keepAspect = Boolean(lockAspectRatio || shiftKey);
+    const safeStartW = Math.max(bounds.minWidth, Number(startWidth) || 24);
+    const safeStartH = Math.max(bounds.minHeight, Number(startHeight) || 20);
+    const aspectRatio = safeStartW / safeStartH;
+
+    let maxAllowedW = bounds.maxWidth;
+    let maxAllowedH = bounds.maxHeight;
+
+    if (constrainToParent && parentBox) {
+        if (hasE) {
+            maxAllowedW = Math.min(maxAllowedW, Math.max(bounds.minWidth, parentBox.width - (isPositioned ? Math.max(0, startX) : 0)));
+        } else if (hasW && isPositioned) {
+            maxAllowedW = Math.min(maxAllowedW, Math.max(bounds.minWidth, startX + safeStartW));
+        } else if (!isPositioned) {
+            maxAllowedW = Math.min(maxAllowedW, Math.max(bounds.minWidth, parentBox.width));
+        }
+
+        if (hasS) {
+            maxAllowedH = Math.min(maxAllowedH, Math.max(bounds.minHeight, parentBox.height - (isPositioned ? Math.max(0, startY) : 0)));
+        } else if (hasN && isPositioned) {
+            maxAllowedH = Math.min(maxAllowedH, Math.max(bounds.minHeight, startY + safeStartH));
+        }
+    }
+
+    let nextW = safeStartW;
+    let nextH = safeStartH;
+
+    if (hasE) nextW = snap(safeStartW + deltaX);
+    if (hasW) nextW = snap(safeStartW - deltaX);
+    if (hasS) nextH = snap(safeStartH + deltaY);
+    if (hasN) nextH = snap(safeStartH - deltaY);
+
+    nextW = Math.max(bounds.minWidth, Math.min(maxAllowedW, nextW));
+    nextH = Math.max(bounds.minHeight, Math.min(maxAllowedH, nextH));
+
+    if (keepAspect && (isCorner || lockAspectRatio)) {
+        const wDeltaRatio = Math.abs(nextW - safeStartW) / safeStartW;
+        const hDeltaRatio = Math.abs(nextH - safeStartH) / safeStartH;
+
+        if ((hasE || hasW) && (!(hasN || hasS) || wDeltaRatio >= hDeltaRatio)) {
+            const candidateH = Math.round(nextW / aspectRatio);
+            const clampedH = Math.max(bounds.minHeight, Math.min(maxAllowedH, candidateH));
+            nextH = clampedH;
+            if (clampedH !== candidateH) {
+                nextW = Math.max(bounds.minWidth, Math.min(maxAllowedW, Math.round(clampedH * aspectRatio)));
+            }
+        } else if (hasN || hasS) {
+            const candidateW = Math.round(nextH * aspectRatio);
+            const clampedW = Math.max(bounds.minWidth, Math.min(maxAllowedW, candidateW));
+            nextW = clampedW;
+            if (clampedW !== candidateW) {
+                nextH = Math.max(bounds.minHeight, Math.min(maxAllowedH, Math.round(clampedW / aspectRatio)));
+            }
+        }
+    }
+
+    let nextX = startX;
+    let nextY = startY;
+    if (isPositioned) {
+        if (hasW) {
+            nextX = snap(startX + (safeStartW - nextW));
+            if (constrainToParent && parentBox) {
+                nextX = Math.max(0, nextX);
+            }
+        }
+        if (hasN) {
+            nextY = snap(startY + (safeStartH - nextH));
+            if (constrainToParent && parentBox) {
+                nextY = Math.max(0, nextY);
+            }
+        }
+    }
+
+    const patch = {};
+    if (hasE || hasW || keepAspect) patch.width = `${Math.round(nextW)}px`;
+    if (hasN || hasS || keepAspect) patch.height = `${Math.round(nextH)}px`;
+    if (isPositioned && hasW) {
+        patch.x = Math.round(nextX);
+        patch.left = `${Math.round(nextX)}px`;
+    }
+    if (isPositioned && hasN) {
+        patch.y = Math.round(nextY);
+        patch.top = `${Math.round(nextY)}px`;
+    }
+
+    return {
+        width: Math.round(nextW),
+        height: Math.round(nextH),
+        x: Math.round(nextX),
+        y: Math.round(nextY),
+        patch,
+    };
+}
+
+/**
+ * Constrained pointer reposition calculation for X/Y coordinates inside an optional parent box.
+ */
+export function computeConstrainedDrag({
+    startX = 0,
+    startY = 0,
+    deltaX = 0,
+    deltaY = 0,
+    elementWidth = 0,
+    elementHeight = 0,
+    parentBox = null,
+    constrainToParent = false,
+    snapToGrid = true,
+    gridStep = 4,
+}) {
+    const snap = (v) => (snapToGrid ? Math.round(v / gridStep) * gridStep : Math.round(v));
+    let x = snap(startX + deltaX);
+    let y = snap(startY + deltaY);
+
+    if (constrainToParent && parentBox) {
+        const maxX = Math.max(0, Math.round(parentBox.width - elementWidth));
+        const maxY = Math.max(0, Math.round(parentBox.height - elementHeight));
+        x = Math.max(0, Math.min(maxX, x));
+        y = Math.max(0, Math.min(maxY, y));
+    }
+
+    return { x, y };
+}

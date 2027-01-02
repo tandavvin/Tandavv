@@ -326,3 +326,81 @@ export function formatPxOrCss(val) {
     if (!str) return undefined;
     return /^-?\d+(\.\d+)?$/.test(str) ? `${str}px` : str;
 }
+
+const VALID_CSS_POSITIONS = new Set(["static", "relative", "absolute", "sticky", "fixed"]);
+
+export function resolveEffectivePosition(layout = {}) {
+    const explicit = String(layout?.position || "").toLowerCase();
+    if (VALID_CSS_POSITIONS.has(explicit)) return explicit;
+    if (layout?.mode === "absolute") return "absolute";
+    return "static";
+}
+
+/**
+ * Resolve immediate parent nodeId for any Studio node without hardcoding component rules.
+ */
+export function getParentNodeId(nodeId) {
+    if (!nodeId || nodeId === "website") return null;
+    const parts = String(nodeId).split(":");
+    const kind = parts[0];
+    if (kind === "page") return "website";
+    if (kind === "section" && parts[1]) return `page:${parts[1]}`;
+    if (kind === "element" && parts[1] && parts[2]) {
+        if (parts.length >= 5) {
+            return `element:${parts[1]}:${parts[2]}:${parts[3]}`;
+        }
+        return `section:${parts[1]}:${parts[2]}`;
+    }
+    return null;
+}
+
+/**
+ * Build clickable ancestor breadcrumb trail from Website down to the selected node.
+ */
+export function getNodeBreadcrumbTrail(studioConfig, nodeId, websiteName = "Website") {
+    const trail = [];
+    let cursor = nodeId;
+    const guard = new Set();
+
+    while (cursor && !guard.has(cursor)) {
+        guard.add(cursor);
+        let label = cursor;
+        if (cursor === "website") {
+            label = websiteName || "Website";
+        } else {
+            const parts = cursor.split(":");
+            if (parts[0] === "page") {
+                const pg = (studioConfig?.pages || []).find((p) => p.id === parts[1]);
+                label = pg?.name || parts[1] || "Page";
+            } else if (parts[0] === "section") {
+                const pg = (studioConfig?.pages || []).find((p) => p.id === parts[1]);
+                const sec = (pg?.sections || []).find((s) => s.id === parts[2]);
+                label = sec?.label || (parts[2] === "navbar" ? "Navbar" : parts[2]);
+            } else if (parts[0] === "element") {
+                if (parts[2] === "navbar") {
+                    const navChildren = ensureNavbarChildren(studioConfig?.navbar || {});
+                    if (parts[4]) {
+                        const grp = navChildren.find((c) => c.id === parts[3]);
+                        const lnk = (grp?.children || []).find((l) => l.id === parts[4]);
+                        label = lnk?.label || lnk?.data?.text || parts[4];
+                    } else {
+                        const ch = navChildren.find((c) => c.id === parts[3]);
+                        label = ch?.label || ch?.data?.text || parts[3];
+                    }
+                } else {
+                    const pg = (studioConfig?.pages || []).find((p) => p.id === parts[1]);
+                    const secCfg = pg?.custom?.[parts[2]];
+                    const el =
+                        secCfg?.type === "container"
+                            ? (secCfg.elements || []).find((e) => e.id === parts[3])
+                            : secCfg?.element;
+                    label = el?.label || el?.kind || parts[3];
+                }
+            }
+        }
+        trail.unshift({ nodeId: cursor, label });
+        cursor = getParentNodeId(cursor);
+    }
+
+    return trail;
+}

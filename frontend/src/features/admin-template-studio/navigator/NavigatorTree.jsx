@@ -76,6 +76,9 @@ export default function NavigatorTree({
             if (parts[1]) all.add(`page:${parts[1]}`);
             if (parts[0] === "element" && parts[1] && parts[2]) {
                 all.add(`section:${parts[1]}:${parts[2]}`);
+                if (parts[4] && parts[3]) {
+                    all.add(`element:${parts[1]}:${parts[2]}:${parts[3]}`);
+                }
             }
         }
         return all;

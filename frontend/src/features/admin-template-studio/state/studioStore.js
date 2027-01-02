@@ -72,6 +72,10 @@ export function useAdminStudioStore(initialTemplate = null) {
     const {
         state: studioConfig,
         set: setStudioConfig,
+        beginTransaction,
+        preview: previewStudioConfig,
+        commitTransaction,
+        cancelTransaction,
         undo,
         redo,
         reset: resetHistory,
@@ -257,6 +261,23 @@ export function useAdminStudioStore(initialTemplate = null) {
         },
         [mutateConfig]
     );
+
+    const previewSelectedNode = useCallback(
+        (nodeId, patchFn) => {
+            previewStudioConfig((prev) => updateStudioNode(prev, nodeId, patchFn));
+        },
+        [previewStudioConfig]
+    );
+
+    const commitNodeInteraction = useCallback(() => {
+        commitTransaction();
+        setDirty(true);
+        setStatusMessage("");
+    }, [commitTransaction]);
+
+    const cancelNodeInteraction = useCallback(() => {
+        cancelTransaction();
+    }, [cancelTransaction]);
 
     const deleteNode = useCallback(
         (nodeId) => {
@@ -684,6 +705,10 @@ export function useAdminStudioStore(initialTemplate = null) {
         moveElement,
         mutateChildElement,
         updateSelectedNode,
+        beginNodeInteraction: beginTransaction,
+        previewSelectedNode,
+        commitNodeInteraction,
+        cancelNodeInteraction,
         deleteNode,
         deleteSelectedNodes,
         moveSection,
