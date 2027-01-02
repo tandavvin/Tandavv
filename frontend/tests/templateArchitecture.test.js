@@ -59,6 +59,7 @@ try {
         studioCanvasMathMod,
         studioNavUtilsMod,
         studioLayoutMod,
+        sectionStylesMod,
     ] = await Promise.all([
         load("/src/features/editor/config/storeConfig.js"),
         load("/src/features/editor/state/pageState.js"),
@@ -90,6 +91,7 @@ try {
         load("/src/features/admin-template-studio/canvas/canvasMath.js"),
         load("/src/features/admin-template-studio/navigator/navigatorUtils.js"),
         load("/src/features/admin-template-studio/utils/layoutEngine.js"),
+        load("/src/features/templates/shared/utils/sectionStyles.js"),
     ]);
 
     const { configFromDoc, configToPayload, createPage } = storeConfigMod;
@@ -1819,6 +1821,344 @@ try {
         assert.ok(navHtml.includes("Services"));
         assert.ok(navHtml.includes("Login"));
         assert.ok(navHtml.includes("Sign Up"));
+    });
+
+    // -------------------------------------------------------------------------
+    // 17. Phase 3: Visual Style Compiler, Gradients, Borders, Shadows, Spacing & Safety
+    // -------------------------------------------------------------------------
+    await test("Admin Studio Phase 3: Style compilers, RGBA/gradient/shadow validation, per-corner radius, box-model spacing & unsafe CSS rejection", async () => {
+        const {
+            isSafeColorValue,
+            isSafeBackgroundValue,
+            isValidFontWeight,
+            buildGradientCss,
+            buildBoxShadowCss,
+            buildTextShadowCss,
+            buildInlineStyle,
+            buildNodeInteractionCss,
+        } = sectionStylesMod;
+        const { getNodeStyleCapabilities } = studioPropRegMod;
+        const { validateStudioTemplate } = studioValidatorMod;
+        const { normalizeStudioConfig } = studioTreeMod;
+
+        // 1. Font-weight & color/RGBA/gradient validation
+        assert.equal(isValidFontWeight("100"), true);
+        assert.equal(isValidFontWeight("700"), true);
+        assert.equal(isValidFontWeight("900"), true);
+        assert.equal(isValidFontWeight("550"), false);
+
+        assert.equal(isSafeColorValue("#EA580C"), true);
+        assert.equal(isSafeColorValue("rgba(234, 88, 12, 0.85)"), true);
+        assert.equal(isSafeColorValue("transparent"), true);
+        assert.equal(isSafeColorValue("javascript:alert(1)"), false);
+
+        const grad = buildGradientCss({
+            enabled: true,
+            type: "linear",
+            angle: 135,
+            stops: [
+                { color: "#EA580C", position: 0 },
+                { color: "#171717", position: 100 },
+            ],
+        });
+        assert.equal(grad, "linear-gradient(135deg, #EA580C 0%, #171717 100%)");
+        assert.equal(isSafeBackgroundValue(grad), true);
+        assert.equal(isSafeBackgroundValue("expression(alert(1))"), false);
+        assert.equal(
+            buildBoxShadowCss({ enabled: true, x: 0, y: 8, blur: 20, spread: 2, color: "rgba(0,0,0,0.2)", inset: true }),
+            "inset 0px 8px 20px 2px rgba(0,0,0,0.2)"
+        );
+        assert.equal(
+            buildTextShadowCss({ enabled: true, x: 1, y: 2, blur: 4, color: "rgba(0,0,0,0.3)" }),
+            "1px 2px 4px rgba(0,0,0,0.3)"
+        );
+
+        // 2. Per-side borders, per-corner border radius, shadows, transforms, spacing
+        const compiled = buildInlineStyle({
+            styles: {
+                fontFamily: "'Inter', sans-serif",
+                fontSize: "18px",
+                fontWeight: "600",
+                fontStyle: "italic",
+                lineHeight: "1.5",
+                letterSpacing: "0.02em",
+                wordSpacing: "2px",
+                textDecoration: "underline",
+                textTransform: "uppercase",
+                color: "rgba(15, 23, 42, 0.9)",
+                gradient: {
+                    enabled: true,
+                    type: "linear",
+                    angle: 135,
+                    stops: [
+                        { color: "#EA580C", position: 0 },
+                        { color: "#171717", position: 100 },
+                    ],
+                },
+                backgroundImageUrl: "https://example.com/bg.jpg",
+                backgroundSize: "cover",
+                backgroundPosition: "center",
+                backgroundRepeat: "no-repeat",
+                borderStyle: "solid",
+                borderWidth: { top: "1px", right: "2px", bottom: "1px", left: "2px" },
+                borderColor: { top: "#EA580C", right: "#171717", bottom: "#EA580C", left: "#171717" },
+                borderRadius: { topLeft: "12px", topRight: "16px", bottomRight: "12px", bottomLeft: "4px" },
+                boxShadow: { enabled: true, x: 0, y: 8, blur: 24, spread: 0, color: "rgba(0,0,0,0.2)", inset: true },
+                textShadow: { enabled: true, x: 0, y: 2, blur: 4, color: "rgba(0,0,0,0.3)" },
+                opacity: "0.95",
+                rotate: 4,
+                scale: 1.05,
+                translateX: "6px",
+                skewX: 2,
+                cursor: "pointer",
+            },
+            layout: {
+                paddingTop: "12px",
+                paddingRight: "20px",
+                paddingBottom: "12px",
+                paddingLeft: "20px",
+                marginTop: "8px",
+            },
+        });
+        assert.equal(compiled.fontStyle, "italic");
+        assert.equal(compiled.letterSpacing, "0.02em");
+        assert.equal(compiled.wordSpacing, "2px");
+        assert.equal(compiled.borderTopLeftRadius, "12px");
+        assert.equal(compiled.borderTopRightRadius, "16px");
+        assert.equal(compiled.borderBottomLeftRadius, "4px");
+        assert.equal(compiled.borderTopWidth, "1px");
+        assert.equal(compiled.borderRightWidth, "2px");
+        assert.equal(compiled.borderTopColor, "#EA580C");
+        assert.ok(compiled.boxShadow.startsWith("inset "));
+        assert.ok(compiled.textShadow.includes("2px 4px"));
+        assert.ok(compiled.transform.includes("rotate(4deg)"));
+        assert.ok(compiled.transform.includes("scale(1.05)"));
+        assert.ok(compiled.backgroundImage.includes("linear-gradient(135deg, #EA580C 0%, #171717 100%)"));
+        assert.ok(compiled.backgroundImage.includes("https://example.com/bg.jpg"));
+        assert.equal(compiled.paddingRight, "20px");
+        assert.equal(compiled.marginTop, "8px");
+
+        // 3. Registry capabilities hide typography for Image & show for Text/Button
+        assert.equal(getNodeStyleCapabilities({ nodeType: "element", data: { kind: "image" } }).typography, false);
+        assert.equal(getNodeStyleCapabilities({ nodeType: "element", data: { kind: "image" } }).mediaAppearance, true);
+        assert.equal(getNodeStyleCapabilities({ nodeType: "element", data: { kind: "button" } }).typography, true);
+        assert.equal(getNodeStyleCapabilities({ nodeType: "container", data: { type: "container" } }).background, true);
+
+        // 4. Interaction states compiler & unsafe CSS validator rejection
+        const btnStateCss = buildNodeInteractionCss('[data-layout-node="cont-1:btn-1"]', {
+            states: {
+                hover: { backgroundColor: "#EA580C", color: "#FFFFFF" },
+                focus: { outline: "2px solid #EA580C" },
+                active: { scale: 0.98 },
+                disabled: { opacity: "0.5", cursor: "not-allowed" },
+            },
+        });
+        assert.ok(btnStateCss.includes(":hover"));
+        assert.ok(btnStateCss.includes("background-color: #EA580C !important"));
+        assert.ok(btnStateCss.includes(":focus-visible"));
+        assert.ok(btnStateCss.includes("transform: scale(0.98) !important"));
+        assert.ok(btnStateCss.includes(":disabled"));
+
+        // Validator blocks unsafe style injection while preserving valid BusinessPro config
+        const badCfg = normalizeStudioConfig({}, "Unsafe Test");
+        badCfg.navbar.styles = { color: "javascript:alert(1)", fontWeight: "450" };
+        const badRes = validateStudioTemplate({
+            name: "Unsafe Test",
+            category: "Corporate",
+            studioConfig: badCfg,
+        });
+        assert.equal(badRes.valid, false);
+        assert.ok(badRes.errors.length >= 2);
+    });
+
+    // -------------------------------------------------------------------------
+    // 18. Phase 3: Navbar Full Styling, Button/Link States, Responsive Inheritance & Runtime
+    // -------------------------------------------------------------------------
+    await test("Admin Studio Phase 3: Full visual styling serialization, responsive style inheritance & published runtime output", async () => {
+        const {
+            normalizeStudioConfig,
+            insertStudioItem,
+            updateStudioNode,
+            applyViewportProjection,
+            serializeStudioConfig,
+        } = studioTreeMod;
+        const {
+            patchNodeStylesForViewport,
+            resolveNodeStylesForViewport,
+            patchNodeLayoutForViewport,
+        } = studioLayoutMod;
+        const { validateStudioTemplate } = studioValidatorMod;
+
+        let cfg = normalizeStudioConfig(
+            { navbar: { logoName: "TANDAVV STUDIO", logoImg: "https://example.com/logo.png" } },
+            "Phase 3 Styled Brand"
+        );
+
+        // Style Navbar Brand typography, NavLink hover color, Login Button default+hover+focus+icon
+        cfg = updateStudioNode(cfg, "section:home:navbar", (nav) => {
+            patchNodeStylesForViewport(nav, "desktop", {
+                backgroundColor: "rgba(255, 255, 255, 0.96)",
+                borderBottomWidth: "1px",
+                boxShadow: buildShadowMock(),
+            });
+        });
+        function buildShadowMock() {
+            return { enabled: true, x: 0, y: 4, blur: 16, spread: 0, color: "rgba(0,0,0,0.08)" };
+        }
+
+        cfg = updateStudioNode(cfg, "element:home:navbar:nav-brand", (brand) => {
+            patchNodeStylesForViewport(brand, "desktop", {
+                fontSize: "22px",
+                fontWeight: "800",
+                letterSpacing: "0.06em",
+                color: "#171717",
+            });
+            patchNodeStylesForViewport(brand, "mobile", {
+                fontSize: "16px",
+                color: "#EA580C",
+            });
+        });
+
+        cfg = updateStudioNode(cfg, "element:home:navbar:nav-links:nav-link-home-1", (lnk) => {
+            patchNodeStylesForViewport(lnk, "desktop", {
+                color: "#404040",
+                states: {
+                    hover: { color: "#EA580C" },
+                    active: { color: "#9A3412" },
+                },
+            });
+        });
+
+        cfg = updateStudioNode(cfg, "element:home:navbar:nav-login", (login) => {
+            patchNodeStylesForViewport(login, "desktop", {
+                backgroundColor: "transparent",
+                color: "#EA580C",
+                borderWidth: "1px",
+                borderStyle: "solid",
+                borderColor: "#EA580C",
+                borderRadius: { topLeft: "8px", topRight: "8px", bottomRight: "8px", bottomLeft: "8px" },
+                states: {
+                    hover: { backgroundColor: "#EA580C", color: "#FFFFFF" },
+                    focus: { outline: "2px solid #EA580C" },
+                },
+            });
+            login.data.icon = "star";
+            login.data.iconPosition = "left";
+        });
+
+        // Container + Button element with icon & gradient on Home page
+        const contRes = insertStudioItem(cfg, {
+            category: "containers",
+            itemId: "flexbox",
+            pageId: "home",
+        });
+        cfg = contRes.nextConfig;
+        cfg = updateStudioNode(cfg, contRes.selectedNodeId, (c) => {
+            patchNodeStylesForViewport(c, "desktop", {
+                gradient: {
+                    enabled: true,
+                    type: "linear",
+                    angle: 135,
+                    stops: [
+                        { color: "#FFF7ED", position: 0 },
+                        { color: "#FFFFFF", position: 100 },
+                    ],
+                },
+                borderRadius: { topLeft: "20px", topRight: "20px", bottomRight: "20px", bottomLeft: "20px" },
+            });
+        });
+        const btnRes = insertStudioItem(cfg, {
+            category: "elements",
+            itemId: "button",
+            pageId: "home",
+            targetNodeId: contRes.selectedNodeId,
+        });
+        cfg = btnRes.nextConfig;
+        cfg = updateStudioNode(cfg, btnRes.selectedNodeId, (b) => {
+            b.data.text = "Launch Now";
+            b.data.icon = "bolt";
+            b.data.iconPosition = "right";
+            patchNodeLayoutForViewport(b, "desktop", { paddingTop: "10px", paddingBottom: "10px" });
+            patchNodeStylesForViewport(b, "desktop", {
+                color: "#FFFFFF",
+                gradient: {
+                    enabled: true,
+                    type: "linear",
+                    angle: 90,
+                    stops: [
+                        { color: "#EA580C", position: 0 },
+                        { color: "#171717", position: 100 },
+                    ],
+                },
+                states: {
+                    hover: { opacity: "0.9", scale: 1.02 },
+                },
+            });
+            patchNodeStylesForViewport(b, "mobile", { fontSize: "13px" });
+        });
+
+        // Verify mobile override didn't mutate desktop brand styling
+        const brandDesktop = resolveNodeStylesForViewport(
+            cfg.navbar.children.find((c) => c.id === "nav-brand"),
+            "desktop"
+        );
+        const brandMobile = resolveNodeStylesForViewport(
+            cfg.navbar.children.find((c) => c.id === "nav-brand"),
+            "mobile"
+        );
+        assert.equal(brandDesktop.fontSize, "22px");
+        assert.equal(brandDesktop.color, "#171717");
+        assert.equal(brandMobile.fontSize, "16px");
+        assert.equal(brandMobile.color, "#EA580C");
+
+        // Save/reopen round-trip & validate
+        const saved = serializeStudioConfig(cfg);
+        const reopened = normalizeStudioConfig(saved, "Phase 3 Styled Brand");
+        assert.equal(
+            validateStudioTemplate({
+                name: "Phase 3 Styled Brand",
+                category: "Corporate",
+                studioConfig: reopened,
+            }).valid,
+            true
+        );
+
+        // Published runtime SSR rendering includes typography, gradients, states & mobile CSS
+        const pubHtml = renderToStaticMarkup(
+            React.createElement(
+                MemoryRouter,
+                null,
+                React.createElement(WebsiteRenderer, {
+                    templateSlug: "business-pro",
+                    config: saved,
+                    editor: false,
+                })
+            )
+        );
+        assert.ok(pubHtml.includes("TANDAVV STUDIO"));
+        assert.ok(pubHtml.includes("Launch Now"));
+        assert.ok(pubHtml.includes("linear-gradient(90deg, #EA580C 0%, #171717 100%)"));
+        assert.ok(pubHtml.includes("letter-spacing:0.06em") || pubHtml.includes("letter-spacing: 0.06em"));
+        assert.ok(pubHtml.includes('[data-layout-node="navbar:nav-login"]:hover'));
+        assert.ok(pubHtml.includes("background-color: #EA580C !important"));
+        assert.ok(pubHtml.includes("@media (max-width: 639px)"));
+        assert.ok(pubHtml.includes("font-size: 16px !important"));
+
+        // Confirm Studio mobile projection matches mobile overrides cleanly
+        const mobileProjection = applyViewportProjection(
+            {
+                storeName: "Phase 3 Styled Brand",
+                templateId: "business-pro",
+                navbar: reopened.navbar,
+                footer: reopened.footer,
+                theme: reopened.theme,
+                sections: reopened.pages[0].sections,
+                custom: reopened.pages[0].custom,
+            },
+            "mobile"
+        );
+        const mobileBrand = mobileProjection.navbar.children.find((c) => c.id === "nav-brand");
+        assert.equal(mobileBrand.styles.fontSize, "16px");
     });
 
     console.log(results.join("\n"));

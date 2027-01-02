@@ -143,6 +143,11 @@ export default function DynamicFieldRenderer({
                     );
                 }
 
+                const validationError =
+                    typeof field.validate === "function"
+                        ? field.validate(currentVal, nodeData)
+                        : "";
+
                 return (
                     <div key={field.path}>
                         <label className={labelCls}>{field.label}</label>
@@ -152,8 +157,16 @@ export default function DynamicFieldRenderer({
                             value={currentVal ?? ""}
                             onChange={(e) => writeField(field, e.target.value)}
                             placeholder={field.placeholder || ""}
-                            className={`${inputCls} disabled:bg-slate-100 disabled:text-slate-400`}
+                            className={`${inputCls} disabled:bg-slate-100 disabled:text-slate-400 ${
+                                validationError ? "border-red-400" : ""
+                            }`}
                         />
+                        {field.help && (
+                            <p className="mt-1 text-[10px] text-slate-400">{field.help}</p>
+                        )}
+                        {validationError && (
+                            <p className="mt-1 text-[10px] font-medium text-red-600">{validationError}</p>
+                        )}
                         {field.type === "image" && currentVal && (
                             <img
                                 src={currentVal}

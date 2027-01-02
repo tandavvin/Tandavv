@@ -12,6 +12,39 @@ import {
     isContainerNode,
     isSafeGridTrackValue,
 } from "./layoutEngine";
+import {
+    isSafeBackgroundValue,
+    isSafeColorValue,
+    isSafeCssValue,
+    isValidFontWeight,
+} from "../../templates/shared/utils/sectionStyles";
+
+function validateStyleFields(styles, contextLabel, errors) {
+    if (!styles || typeof styles !== "object") return;
+    if (styles.fontWeight !== undefined && !isValidFontWeight(styles.fontWeight)) {
+        errors.push(`Invalid font weight "${styles.fontWeight}" in ${contextLabel}.`);
+    }
+    for (const cKey of ["color", "backgroundColor", "hoverColor", "hoverBg"]) {
+        if (styles[cKey] && typeof styles[cKey] === "string" && !isSafeColorValue(styles[cKey])) {
+            errors.push(`Invalid color "${styles[cKey]}" in ${contextLabel}.`);
+        }
+    }
+    for (const bgKey of ["background", "backgroundImage"]) {
+        if (styles[bgKey] && typeof styles[bgKey] === "string" && !isSafeBackgroundValue(styles[bgKey])) {
+            errors.push(`Unsafe background value in ${contextLabel}.`);
+        }
+    }
+    for (const cssKey of ["boxShadow", "textShadow", "transform", "border"]) {
+        if (styles[cssKey] && typeof styles[cssKey] === "string" && !isSafeCssValue(styles[cssKey])) {
+            errors.push(`Unsafe CSS "${cssKey}" value in ${contextLabel}.`);
+        }
+    }
+    if (styles.states && typeof styles.states === "object") {
+        for (const [stKey, stVal] of Object.entries(styles.states)) {
+            validateStyleFields(stVal, `${contextLabel}:${stKey}`, errors);
+        }
+    }
+}
 
 function validateGridLayoutFields(layout, contextLabel, errors) {
     if (!layout || typeof layout !== "object") return;
@@ -37,9 +70,15 @@ function validateContainerSubtree(containerNode, label, pageName, errors, visite
     visitedRefs.add(containerNode);
 
     validateGridLayoutFields(containerNode.layout, `"${label}" (${pageName})`, errors);
+    validateStyleFields(containerNode.styles, `"${label}" (${pageName})`, errors);
     for (const bp of ["desktop", "tablet", "mobile"]) {
         validateGridLayoutFields(
             containerNode?.responsive?.[bp]?.layout,
+            `"${label}" [${bp}] (${pageName})`,
+            errors
+        );
+        validateStyleFields(
+            containerNode?.responsive?.[bp]?.styles,
             `"${label}" [${bp}] (${pageName})`,
             errors
         );
@@ -67,6 +106,10 @@ function validateContainerSubtree(containerNode, label, pageName, errors, visite
             errors.push(`Unsupported element kind "${child.kind}" inside container "${label}".`);
         } else {
             validateGridLayoutFields(child.layout, `"${child.label || child.kind}"`, errors);
+            validateStyleFields(child.styles, `"${child.label || child.kind}"`, errors);
+            for (const bp of ["desktop", "tablet", "mobile"]) {
+                validateStyleFields(child?.responsive?.[bp]?.styles, `"${child.label || child.kind}" [${bp}]`, errors);
+            }
         }
     }
 

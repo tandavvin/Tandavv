@@ -448,6 +448,23 @@ export default function ElementRenderer({
     switch (kind) {
         case "heading": {
             const Tag = ["h1", "h2", "h3"].includes(data.tag) ? data.tag : "h2";
+            const typoInline = {
+                color: inlineStyle.color || undefined,
+                fontSize: inlineStyle.fontSize || undefined,
+                fontWeight: inlineStyle.fontWeight || undefined,
+                fontFamily: inlineStyle.fontFamily || undefined,
+                fontStyle: inlineStyle.fontStyle || undefined,
+                lineHeight: inlineStyle.lineHeight || undefined,
+                letterSpacing: inlineStyle.letterSpacing || undefined,
+                wordSpacing: inlineStyle.wordSpacing || undefined,
+                textAlign: inlineStyle.textAlign || undefined,
+                textDecoration: inlineStyle.textDecoration || undefined,
+                textTransform: inlineStyle.textTransform || undefined,
+                whiteSpace: inlineStyle.whiteSpace || undefined,
+                textOverflow: inlineStyle.textOverflow || undefined,
+                overflowWrap: inlineStyle.overflowWrap || undefined,
+                textShadow: inlineStyle.textShadow || undefined,
+            };
             return (
                 <div style={inlineStyle} className={`${textAlignCls}`}>
                     {data.eyebrow && (
@@ -458,12 +475,7 @@ export default function ElementRenderer({
                     <Tag
                         data-el="heading"
                         className={`${data.eyebrow ? "mt-2" : ""} ${HEADING_SIZE[Tag]} ${textHeading}`}
-                        style={{
-                            color: styles?.color || undefined,
-                            fontSize: styles?.fontSize || undefined,
-                            fontWeight: styles?.fontWeight || undefined,
-                            fontFamily: styles?.fontFamily || undefined,
-                        }}
+                        style={typoInline}
                     >
                         {data.text || "Your Heading Here"}
                     </Tag>
@@ -489,10 +501,21 @@ export default function ElementRenderer({
                         data-el="description"
                         className={`whitespace-pre-line text-sm leading-relaxed @xl:text-base ${textBody}`}
                         style={{
-                            color: styles?.color || undefined,
-                            fontSize: styles?.fontSize || undefined,
-                            fontWeight: styles?.fontWeight || undefined,
-                            fontFamily: styles?.fontFamily || undefined,
+                            color: inlineStyle.color || undefined,
+                            fontSize: inlineStyle.fontSize || undefined,
+                            fontWeight: inlineStyle.fontWeight || undefined,
+                            fontFamily: inlineStyle.fontFamily || undefined,
+                            fontStyle: inlineStyle.fontStyle || undefined,
+                            lineHeight: inlineStyle.lineHeight || undefined,
+                            letterSpacing: inlineStyle.letterSpacing || undefined,
+                            wordSpacing: inlineStyle.wordSpacing || undefined,
+                            textAlign: inlineStyle.textAlign || undefined,
+                            textDecoration: inlineStyle.textDecoration || undefined,
+                            textTransform: inlineStyle.textTransform || undefined,
+                            whiteSpace: inlineStyle.whiteSpace || undefined,
+                            textOverflow: inlineStyle.textOverflow || undefined,
+                            overflowWrap: inlineStyle.overflowWrap || undefined,
+                            textShadow: inlineStyle.textShadow || undefined,
                         }}
                     >
                         {data.text || ""}
@@ -528,31 +551,91 @@ export default function ElementRenderer({
             const radiusCls = data.radius || "rounded-full";
             const showSecondary = Boolean(data.secondaryText);
             const hasExplicitBox = Boolean(inlineStyle.width || inlineStyle.height);
+            const isDisabled = Boolean(data.disabled);
+
+            const {
+                position,
+                top,
+                right,
+                bottom,
+                left,
+                zIndex,
+                margin,
+                marginTop,
+                marginRight,
+                marginBottom,
+                marginLeft,
+                ...surfaceStyle
+            } = inlineStyle;
+
+            const outerBoxStyle = {
+                position,
+                top,
+                right,
+                bottom,
+                left,
+                zIndex,
+                margin,
+                marginTop,
+                marginRight,
+                marginBottom,
+                marginLeft,
+            };
+
+            const btnInlineStyle = {
+                ...surfaceStyle,
+                ...(hasExplicitBox && !showSecondary
+                    ? {
+                          width: inlineStyle.width ? "100%" : undefined,
+                          height: inlineStyle.height ? "100%" : undefined,
+                      }
+                    : {}),
+                gap: data.icon && data.iconSpacing ? data.iconSpacing : undefined,
+            };
+
+            const iconSizePx = data.iconSize || "14px";
+            const iconEl = data.icon ? (
+                <Icon
+                    name={data.icon}
+                    style={{ width: iconSizePx, height: iconSizePx }}
+                    className="shrink-0"
+                />
+            ) : null;
 
             return (
-                <div
-                    style={inlineStyle}
-                    className={`flex flex-wrap gap-3 ${justifyCls}`}
-                >
-                    {data.text && (
-                        <SmartLink
-                            href={data.link || "#"}
-                            data-el="button"
-                            style={
-                                hasExplicitBox && !showSecondary
-                                    ? {
-                                          width: inlineStyle.width ? "100%" : undefined,
-                                          height: inlineStyle.height ? "100%" : undefined,
-                                      }
-                                    : undefined
-                            }
-                            className={`inline-flex items-center justify-center font-semibold transition ${sizeCls} ${radiusCls} ${primaryCls} ${
-                                data.fullWidth ? "w-full" : ""
-                            }`}
-                        >
-                            {data.text}
-                        </SmartLink>
-                    )}
+                <div style={outerBoxStyle} className={`flex flex-wrap gap-3 ${justifyCls}`}>
+                    {data.text &&
+                        (isDisabled ? (
+                            <button
+                                type="button"
+                                disabled
+                                aria-disabled="true"
+                                data-el="button"
+                                style={btnInlineStyle}
+                                className={`inline-flex items-center justify-center gap-2 font-semibold transition ${sizeCls} ${radiusCls} ${primaryCls} ${
+                                    data.fullWidth ? "w-full" : ""
+                                } opacity-60 cursor-not-allowed`}
+                            >
+                                {data.iconPosition !== "right" && iconEl}
+                                <span>{data.text}</span>
+                                {data.iconPosition === "right" && iconEl}
+                            </button>
+                        ) : (
+                            <SmartLink
+                                href={data.link || "#"}
+                                target={data.openInNewTab ? "_blank" : undefined}
+                                rel={data.openInNewTab ? "noopener noreferrer" : undefined}
+                                data-el="button"
+                                style={btnInlineStyle}
+                                className={`inline-flex items-center justify-center gap-2 font-semibold transition ${sizeCls} ${radiusCls} ${primaryCls} ${
+                                    data.fullWidth ? "w-full" : ""
+                                }`}
+                            >
+                                {data.iconPosition !== "right" && iconEl}
+                                <span>{data.text}</span>
+                                {data.iconPosition === "right" && iconEl}
+                            </SmartLink>
+                        ))}
                     {showSecondary && (
                         <SmartLink
                             href={data.secondaryLink || "#"}
@@ -572,7 +655,8 @@ export default function ElementRenderer({
             const hasExplicitHeight = Boolean(inlineStyle.height);
             const ratioCls = hasExplicitHeight ? "" : IMAGE_RATIO[data.ratio] ?? IMAGE_RATIO.landscape;
             const radiusCls = data.radius || "rounded-2xl";
-            const fitCls = data.objectFit === "contain" ? "object-contain" : "object-cover";
+            const imgObjectFit = data.objectFit || inlineStyle.objectFit || "cover";
+            const imgObjectPos = data.objectPosition || inlineStyle.objectPosition || "center";
 
             const frame = (
                 <div
@@ -587,7 +671,11 @@ export default function ElementRenderer({
                             src={data.src}
                             alt={data.alt || ""}
                             data-el="image"
-                            className={`h-full w-full ${fitCls}`}
+                            style={{
+                                objectFit: imgObjectFit,
+                                objectPosition: imgObjectPos,
+                            }}
+                            className="h-full w-full"
                         />
                     ) : (
                         <div className="flex min-h-[120px] h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-gray-100 to-gray-50 p-6 text-gray-400">
@@ -956,10 +1044,13 @@ export default function ElementRenderer({
 
         case "text_link":
             return (
-                <div style={inlineStyle} className={`flex ${justifyCls}`}>
+                <div className={`flex ${justifyCls}`}>
                     <SmartLink
                         href={data.link || "#"}
+                        target={data.openInNewTab ? "_blank" : undefined}
+                        rel={data.openInNewTab ? "noopener noreferrer" : undefined}
                         data-el="button"
+                        style={inlineStyle}
                         className={`inline-flex items-center gap-1.5 text-sm font-semibold text-brand-600 transition hover:text-brand-700 ${
                             data.underline !== false ? "underline underline-offset-4" : ""
                         }`}

@@ -87,13 +87,79 @@ const NAV_LINK_ITEM_SCHEMA = [
     { tab: "content", path: "data.text", label: "Link Label", type: "text" },
     { tab: "content", path: "data.link", label: "Link URL", type: "url", placeholder: "/about" },
     { tab: "content", path: "data.badge", label: "Badge (optional)", type: "text", placeholder: "New" },
+    { tab: "content", path: "data.openInNewTab", label: "Open in New Tab", type: "toggle" },
+    { tab: "content", path: "data.active", label: "Mark Link Active", type: "toggle" },
     { tab: "content", path: "data.underline", label: "Underline Hover", type: "toggle" },
-    { tab: "style", path: "styles.fontFamily", label: "Font Family", type: "text", placeholder: "Inter, sans-serif" },
-    { tab: "style", path: "styles.fontSize", label: "Font Size", type: "text", placeholder: "14px" },
-    { tab: "style", path: "styles.fontWeight", label: "Font Weight", type: "select", options: [{ value: "400", label: "Regular" }, { value: "500", label: "Medium" }, { value: "600", label: "Semibold" }, { value: "700", label: "Bold" }] },
-    { tab: "style", path: "styles.color", label: "Link Color", type: "color" },
-    { tab: "style", path: "styles.hoverColor", label: "Hover Color", type: "color" },
+    { tab: "style", path: "styles.transition", label: "Transition", type: "text", placeholder: "all 200ms ease" },
+    { tab: "style", path: "styles.hoverColor", label: "Quick Hover Color", type: "color" },
 ];
+
+const TEXT_ELEMENT_KINDS = new Set([
+    "heading",
+    "paragraph",
+    "text_link",
+    "badge",
+    "button",
+    "button_group",
+    "list",
+    "alert",
+    "card",
+]);
+
+/**
+ * Registry-driven capability flags describing which styling controls apply
+ * for the selected node so irrelevant sections (e.g. typography on an Image) stay hidden.
+ */
+export function getNodeStyleCapabilities(nodeInfo) {
+    if (!nodeInfo || nodeInfo.nodeType === "website" || nodeInfo.nodeType === "page") {
+        return {
+            typography: false,
+            background: false,
+            border: false,
+            shadowEffects: false,
+            spacing: false,
+            interactionStates: false,
+        };
+    }
+
+    if (nodeInfo.nodeType === "container" || nodeInfo.nodeType === "section") {
+        return {
+            typography: false,
+            background: true,
+            border: true,
+            shadowEffects: true,
+            spacing: true,
+            interactionStates: true,
+            containerAppearance: true,
+        };
+    }
+
+    const kind = nodeInfo.data?.kind || "";
+    const role = nodeInfo.data?.role || "";
+    const isNavLink = kind === "text_link" || role === "nav-link";
+    const isImage = kind === "image";
+    const isButton = kind === "button" || kind === "button_group";
+    const isBadge = kind === "badge";
+    const hasTypography =
+        TEXT_ELEMENT_KINDS.has(kind) ||
+        isNavLink ||
+        role === "nav-brand" ||
+        kind === "commerce_widget" ||
+        kind === "interactive_widget";
+
+    return {
+        typography: hasTypography && !isImage,
+        background: true,
+        border: true,
+        shadowEffects: true,
+        spacing: true,
+        interactionStates: true,
+        mediaAppearance: isImage,
+        buttonAppearance: isButton,
+        navLinkAppearance: isNavLink,
+        badgeAppearance: isBadge,
+    };
+}
 
 export function getPropertySchemaForNode(nodeInfo) {
     if (!nodeInfo) return [];

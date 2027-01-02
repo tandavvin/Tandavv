@@ -5,6 +5,11 @@
 // - Resolves Flex / Grid / Absolute layouts per breakpoint with desktop -> tablet -> mobile inheritance
 // - Keeps desktop resizes isolated from explicit tablet/mobile overrides
 
+import {
+    buildInlineStyle,
+    buildNodeInteractionCss,
+} from "../../templates/shared/utils/sectionStyles";
+
 export const BREAKPOINT_CHAIN = {
     desktop: ["desktop"],
     tablet: ["desktop", "tablet"],
@@ -854,15 +859,114 @@ export function buildChildLayoutStyle(layout = {}, parentMode = "stack", idx = 0
 }
 
 /**
- * Emit sanitized responsive CSS rules for published runtime pages so tablet/mobile
- * grid columns, flex directions, gaps, and sizing match Studio breakpoints automatically.
+ * Resolve effective visual styles for a node at `viewport` using desktop -> tablet -> mobile inheritance.
+ */
+export function resolveNodeStylesForViewport(node, viewport = "desktop") {
+    const base = node?.styles && typeof node.styles === "object" ? node.styles : {};
+    const chain = BREAKPOINT_CHAIN[viewport] || ["desktop"];
+    let merged = { ...base };
+    for (const bp of chain) {
+        const bpNode = node?.responsive?.[bp];
+        const bpStyles = bpNode?.styles;
+        if (bpStyles && typeof bpStyles === "object") {
+            merged = { ...merged, ...bpStyles };
+        }
+        // Backwards compatibility with flat responsive typography overrides
+        if (bpNode?.fontSize && !bpStyles?.fontSize) {
+            merged.fontSize = bpNode.fontSize;
+        }
+    }
+    return merged;
+}
+
+/**
+ * Update visual style fields for a specific breakpoint (`desktop` | `tablet` | `mobile`)
+ * without overwriting overrides on other breakpoints.
+ */
+export function patchNodeStylesForViewport(node, viewport = "desktop", stylePatch = {}) {
+    if (!node || typeof node !== "object") return node;
+    const bp = BREAKPOINT_CHAIN[viewport] ? viewport : "desktop";
+
+    node.responsive = node.responsive && typeof node.responsive === "object"
+        ? node.responsive
+        : {};
+    node.responsive[bp] = {
+        ...(node.responsive[bp] || {}),
+        styles: {
+            ...(node.responsive[bp]?.styles || {}),
+            ...stylePatch,
+        },
+    };
+
+    if (bp === "desktop") {
+        node.styles = {
+            ...(node.styles && typeof node.styles === "object" ? node.styles : {}),
+            ...stylePatch,
+        };
+    }
+    return node;
+}
+
+export function clearNodeViewportStyleOverride(node, viewport = "desktop") {
+    if (!node?.responsive?.[viewport]?.styles) return node;
+    const nextBp = { ...node.responsive[viewport] };
+    delete nextBp.styles;
+    node.responsive[viewport] = nextBp;
+    return node;
+}
+
+const camelToKebabCss = (prop) => prop.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
+
+/**
+ * Emit sanitized interaction-state CSS (`:hover`, `:focus-visible`, `:active`, `:disabled`)
+ * shared cleanly across Studio Canvas previews and published sites.
+ */
+export function buildPublishedInteractionCss(config = {}) {
+    const interactionRules = [];
+
+    const visit = (node, attrVal) => {
+        if (!node || typeof node !== "object") return;
+        const safeAttr = String(attrVal || "").replace(/[^a-z0-9:_-]/gi, "");
+        if (safeAttr && node.styles) {
+            const sel = `[data-layout-node="${safeAttr}"]`;
+            const stateCss = buildNodeInteractionCss(sel, node.styles);
+            if (stateCss) interactionRules.push(stateCss);
+        }
+        for (const ch of getNodeChildrenList(node)) {
+            visit(ch, ch?.id ? `${safeAttr ? `${safeAttr}:` : ""}${ch.id}` : safeAttr);
+        }
+    };
+
+    if (config?.navbar) visit(config.navbar, "navbar");
+    const customMap = config?.custom || config?.customSections;
+    if (customMap && typeof customMap === "object") {
+        for (const [secId, secCfg] of Object.entries(customMap)) {
+            if (secCfg?.type === "container") visit(secCfg, secId);
+            else if (secCfg?.type === "element") {
+                visit(secCfg.element || secCfg, secId);
+            }
+        }
+    }
+
+    return interactionRules.join("\n");
+}
+
+/**
+ * Emit sanitized responsive & interaction-state CSS rules for published runtime pages so
+ * tablet/mobile styling, layouts, and hover/focus/active/disabled states match Studio breakpoints.
  */
 export function buildPublishedResponsiveCss(config = {}) {
     const tabletRules = [];
     const mobileRules = [];
+    const interactionCss = buildPublishedInteractionCss(config);
 
-    const collectFromLayout = (selector, layout = {}, targetArr) => {
-        if (!layout || typeof layout !== "object") return;
+    const collectFromNodeBp = (selector, bpObj, targetArr) => {
+        if (!bpObj || typeof bpObj !== "object") return;
+        const layout = bpObj.layout || {};
+        const styles = {
+            ...(bpObj.styles || {}),
+            ...(bpObj.fontSize && !bpObj.styles?.fontSize ? { fontSize: bpObj.fontSize } : {}),
+        };
         const decls = [];
         if (layout.mode === "grid" || String(layout.mode || "").startsWith("grid-")) {
             decls.push("display: grid !important");
@@ -886,8 +990,24 @@ export function buildPublishedResponsiveCss(config = {}) {
             decls.push(`grid-template-columns: repeat(${Number(layout.gridColumns)}, minmax(0, 1fr)) !important`);
         }
         if (layout.gap && isSafeGridTrackValue(layout.gap)) decls.push(`gap: ${formatPxOrCss(layout.gap)} !important`);
-        if (layout.width && isSafeGridTrackValue(layout.width)) decls.push(`width: ${formatPxOrCss(layout.width)} !important`);
-        if (layout.height && isSafeGridTrackValue(layout.height)) decls.push(`height: ${formatPxOrCss(layout.height)} !important`);
+
+        const inlineCss = buildInlineStyle({
+            styles,
+            layout: {
+                ...layout,
+                mode: undefined,
+                flexDirection: undefined,
+                flexWrap: undefined,
+                gridTemplateColumns: undefined,
+                gridColumns: undefined,
+                gap: undefined,
+            },
+        });
+        for (const [k, v] of Object.entries(inlineCss)) {
+            if (v === undefined || v === null || v === "") continue;
+            decls.push(`${camelToKebabCss(k)}: ${v} !important`);
+        }
+
         if (decls.length > 0) {
             targetArr.push(`${selector} { ${decls.join("; ")}; }`);
         }
@@ -898,11 +1018,11 @@ export function buildPublishedResponsiveCss(config = {}) {
         const safeAttr = String(attrVal || "").replace(/[^a-z0-9:_-]/gi, "");
         if (safeAttr) {
             const sel = `[data-layout-node="${safeAttr}"]`;
-            if (node.responsive?.tablet?.layout) {
-                collectFromLayout(sel, node.responsive.tablet.layout, tabletRules);
+            if (node.responsive?.tablet) {
+                collectFromNodeBp(sel, node.responsive.tablet, tabletRules);
             }
-            if (node.responsive?.mobile?.layout) {
-                collectFromLayout(sel, node.responsive.mobile.layout, mobileRules);
+            if (node.responsive?.mobile) {
+                collectFromNodeBp(sel, node.responsive.mobile, mobileRules);
             }
         }
         for (const ch of getNodeChildrenList(node)) {
@@ -915,10 +1035,16 @@ export function buildPublishedResponsiveCss(config = {}) {
     if (customMap && typeof customMap === "object") {
         for (const [secId, secCfg] of Object.entries(customMap)) {
             if (secCfg?.type === "container") visit(secCfg, secId);
+            else if (secCfg?.type === "element") {
+                visit(secCfg.element || secCfg, secId);
+            }
         }
     }
 
     const parts = [];
+    if (interactionCss) {
+        parts.push(interactionCss);
+    }
     if (tabletRules.length > 0) {
         parts.push(`@media (max-width: 1023px) {\n${tabletRules.join("\n")}\n}`);
     }

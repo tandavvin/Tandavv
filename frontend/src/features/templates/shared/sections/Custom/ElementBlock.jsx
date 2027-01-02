@@ -35,7 +35,7 @@ export default function ElementBlock({
             }
             className={`@container ${theme.wrap}`}
         >
-            <div className={`mx-auto max-w-6xl px-6 ${spacingClass(spacing)}`}>
+            <div data-layout-node={sectionId} className={`mx-auto max-w-6xl px-6 ${spacingClass(spacing)}`}>
                 <ElementRenderer
                     kind={kind}
                     data={data}

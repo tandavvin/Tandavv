@@ -2,7 +2,10 @@
 
 import SectionRenderer from "./SectionRenderer";
 import { getSectionConfig } from "../utils/templateHelpers";
-import { buildPublishedResponsiveCss } from "../../admin-template-studio/utils/layoutEngine";
+import {
+    buildPublishedInteractionCss,
+    buildPublishedResponsiveCss,
+} from "../../admin-template-studio/utils/layoutEngine";
 
 const isSectionVisible = (config, id) => {
     if (id === "navbar") return true;
@@ -39,11 +42,13 @@ export default function PageRenderer({
     const visibleSections = sections.filter((section) =>
         isSectionVisible(config, section.id)
     );
-    const responsiveCss = !editor ? buildPublishedResponsiveCss(config) : "";
+    const runtimeStyleCss = !editor
+        ? buildPublishedResponsiveCss(config)
+        : buildPublishedInteractionCss(config);
 
     return (
         <>
-            {responsiveCss && <style>{responsiveCss}</style>}
+            {runtimeStyleCss && <style>{runtimeStyleCss}</style>}
             {visibleSections.map((section, idx) => (
                 <SectionRenderer
                     key={section.id}

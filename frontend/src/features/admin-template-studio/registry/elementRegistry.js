@@ -5,6 +5,7 @@
 // consumed by PropertiesPanel so controls are driven by registry definitions.
 
 import { isRenderableElementKind } from "../../templates/runtime/registries/componentRegistry";
+import { ICON_OPTIONS } from "../../templates/shared/utils/iconMap";
 
 const COMMON_TEXT_LAYOUT = [
     { tab: "layout", path: "layout.textAlign", label: "Alignment", type: "select", options: [{ value: "left", label: "Left" }, { value: "center", label: "Center" }, { value: "right", label: "Right" }] },
@@ -94,6 +95,12 @@ const RAW_STUDIO_ELEMENTS = [
             { tab: "content", path: "data.text", label: "Button Label", type: "text" },
             { tab: "content", path: "data.variant", label: "Visual Variant", type: "select", options: [{ value: "solid", label: "Solid Brand" }, { value: "outline", label: "Outline" }, { value: "ghost", label: "Soft Ghost" }, { value: "dark", label: "Dark" }] },
             { tab: "content", path: "data.size", label: "Size", type: "select", options: [{ value: "sm", label: "Small" }, { value: "md", label: "Medium" }, { value: "lg", label: "Large" }] },
+            { tab: "content", path: "data.icon", label: "Button Icon", type: "select", options: [{ value: "", label: "None" }, ...ICON_OPTIONS] },
+            { tab: "content", path: "data.iconPosition", label: "Icon Placement", type: "select", showIf: (d) => Boolean(d?.data?.icon), options: [{ value: "left", label: "Left of Label" }, { value: "right", label: "Right of Label" }] },
+            { tab: "content", path: "data.iconSize", label: "Icon Size", type: "text", showIf: (d) => Boolean(d?.data?.icon), placeholder: "14px" },
+            { tab: "content", path: "data.iconSpacing", label: "Icon Spacing", type: "text", showIf: (d) => Boolean(d?.data?.icon), placeholder: "8px" },
+            { tab: "content", path: "data.openInNewTab", label: "Open in New Tab", type: "toggle" },
+            { tab: "content", path: "data.disabled", label: "Disabled State", type: "toggle" },
             { tab: "content", path: "data.align", label: "Alignment", type: "select", options: [{ value: "left", label: "Left" }, { value: "center", label: "Center" }, { value: "right", label: "Right" }] },
             { tab: "content", path: "data.fullWidth", label: "Full Width Button", type: "toggle" },
             ...COMMON_TYPOGRAPHY_STYLE,
@@ -122,6 +129,8 @@ const RAW_STUDIO_ELEMENTS = [
             { tab: "content", path: "data.alt", label: "Alt Text", type: "text" },
             { tab: "content", path: "data.caption", label: "Caption", type: "text" },
             { tab: "content", path: "data.ratio", label: "Aspect Ratio", type: "select", options: [{ value: "auto", label: "Auto" }, { value: "square", label: "Square (1:1)" }, { value: "landscape", label: "Landscape (16:10)" }, { value: "portrait", label: "Portrait (3:4)" }, { value: "wide", label: "Wide (21:9)" }] },
+            { tab: "content", path: "data.objectFit", label: "Object Fit", type: "select", options: [{ value: "cover", label: "Cover" }, { value: "contain", label: "Contain" }, { value: "fill", label: "Fill" }, { value: "none", label: "None" }, { value: "scale-down", label: "Scale Down" }] },
+            { tab: "content", path: "data.objectPosition", label: "Object Position", type: "select", options: [{ value: "center", label: "Center" }, { value: "top", label: "Top" }, { value: "bottom", label: "Bottom" }, { value: "left", label: "Left" }, { value: "right", label: "Right" }] },
             ...COMMON_TEXT_LAYOUT,
         ],
     },

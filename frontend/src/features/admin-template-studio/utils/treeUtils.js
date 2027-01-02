@@ -19,6 +19,7 @@ import {
     hasCircularPathContainment,
     isContainerNode,
     resolveNodeLayoutForViewport,
+    resolveNodeStylesForViewport,
     setNodeChildrenList,
     syncNavbarChildrenToLegacyFields,
 } from "./layoutEngine";
@@ -1108,13 +1109,11 @@ export function applyViewportProjection(projectedConfig, viewport = "desktop") {
         const bpPatch = el?.responsive?.[viewport] || {};
         const elHidden = Boolean(el?.responsive?.[hideKey]);
         const resolvedLayout = resolveNodeLayoutForViewport(el, viewport);
+        const resolvedStyles = resolveNodeStylesForViewport(el, viewport);
         return {
             ...el,
             visible: elHidden ? false : el.visible,
-            styles: {
-                ...(el.styles || {}),
-                ...(bpPatch.fontSize ? { fontSize: bpPatch.fontSize } : {}),
-            },
+            styles: resolvedStyles,
             layout: {
                 ...resolvedLayout,
                 ...(bpPatch.textAlign ? { textAlign: bpPatch.textAlign } : {}),
@@ -1134,6 +1133,7 @@ export function applyViewportProjection(projectedConfig, viewport = "desktop") {
     const nextNavbar = projectedConfig.navbar
         ? {
               ...projectedConfig.navbar,
+              styles: resolveNodeStylesForViewport(projectedConfig.navbar, viewport),
               layout: resolveNodeLayoutForViewport(projectedConfig.navbar, viewport),
               ...(Array.isArray(projectedConfig.navbar.children)
                   ? { children: projectedConfig.navbar.children.map(projectElementNode) }
@@ -1156,8 +1156,10 @@ export function applyViewportProjection(projectedConfig, viewport = "desktop") {
         }
         const secHidden = Boolean(secCfg?.responsive?.[hideKey]);
         const resolvedSecLayout = resolveNodeLayoutForViewport(secCfg, viewport);
+        const resolvedSecStyles = resolveNodeStylesForViewport(secCfg, viewport);
         const nextSec = {
             ...secCfg,
+            styles: resolvedSecStyles,
             layout: resolvedSecLayout,
             ...(resolvedSecLayout?.mode ? { layoutMode: resolvedSecLayout.mode } : {}),
             ...(secHidden ? { visible: false } : {}),
@@ -1167,10 +1169,7 @@ export function applyViewportProjection(projectedConfig, viewport = "desktop") {
             nextSec.elements = secCfg.elements.map(projectElementNode);
         } else if (secCfg.type === "element") {
             const bpPatch = secCfg?.responsive?.[viewport] || {};
-            nextSec.styles = {
-                ...(secCfg.styles || {}),
-                ...(bpPatch.fontSize ? { fontSize: bpPatch.fontSize } : {}),
-            };
+            nextSec.styles = resolvedSecStyles;
             nextSec.layout = {
                 ...resolvedSecLayout,
                 ...(bpPatch.textAlign ? { textAlign: bpPatch.textAlign } : {}),

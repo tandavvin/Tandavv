@@ -175,6 +175,8 @@ export default function PropertiesPanel({
                         nodeData={nodeInfo?.data}
                         schema={schema}
                         studioConfig={studioConfig}
+                        viewport={viewport}
+                        onChangeViewport={onChangeViewport}
                         onUpdate={handleUpdate}
                         onUpdateTheme={onUpdateTheme}
                     />

@@ -96,6 +96,21 @@ export default function AdvancedProperties({
                 />
             </div>
 
+            {nodeInfo?.nodeType !== "page" && (
+                <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                        CSS Class Name
+                    </label>
+                    <input
+                        type="text"
+                        value={nodeData?.className || ""}
+                        onChange={(e) => onUpdate((d) => { d.className = e.target.value; })}
+                        placeholder="custom-card highlight"
+                        className={inputCls}
+                    />
+                </div>
+            )}
+
             {nodeInfo?.nodeType === "element" && (
                 <div>
                     <label className="mb-1 block text-[11px] font-semibold text-slate-600">

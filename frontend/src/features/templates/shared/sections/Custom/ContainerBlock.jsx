@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { ArrowDown, ArrowUp, Copy, Plus, Trash2 } from "lucide-react";
 import SectionHeader from "../../components/SectionHeader";
-import { sectionTheme, spacingClass } from "../../utils/sectionStyles";
+import { buildInlineStyle, sectionTheme, spacingClass } from "../../utils/sectionStyles";
 import {
     buildChildLayoutStyle,
     buildContainerLayoutStyle,
@@ -41,7 +41,13 @@ function ContainerSurface({
         containerNode || { layoutMode },
         mergedLayout
     );
-    const surfaceStyle = buildContainerLayoutStyle(mergedLayout, layoutMode, gap);
+    const surfaceStyle = {
+        ...buildContainerLayoutStyle(mergedLayout, layoutMode, gap),
+        ...buildInlineStyle({
+            styles: containerNode?.styles || {},
+            customCss: containerNode?.customCss || "",
+        }),
+    };
 
     const handleDragOver = (e) => {
         if (!editor) return;
